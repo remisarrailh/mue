@@ -1606,7 +1606,7 @@ function look(i,slow=false){
 }
 function grown(){return !!net.forge?.nerve?.alive}
 function limbs(){
- return net.forge.organs??={feed:[false,false],power:[0,0],level:[0,0],focus:[0,5,1],mirror:[1,4,0],cord:[0,0,0,0,0],test:0,crack:0,done:[false,false],lift:0}
+ return net.forge.organs??={feed:[false,false],power:[0,0],level:[0,0],focus:[0,5,1],mirror:[1,4,0],cord:[0,0,0,0,0],radius:nextRadius(),test:0,crack:0,done:[false,false],lift:0}
 }
 const focal=[4,1,3],aim=[3,2,4],grasp=[3,5,2,4,3]
 // A shared monochrome image projected by the three optical paths.
@@ -1705,9 +1705,16 @@ function columnOutput(f){
 }
 let limbsShell=null
 const knuckles=[Math.PI-.17,Math.PI+.69,Math.PI*1.5,Math.PI*2-.69,Math.PI*2+.17]
+// The pads have 14 pixels of give. Consecutive grip ranges must never overlap.
+function nextRadius(previous){
+ const options=[]
+ for(let r=44;r<=76;r++)if(previous==null||Math.abs(r-previous)>14)options.push(r)
+ return options[Math.floor(Math.random()*options.length)]
+}
+const padTravel=[18,22,17,20,19]
+function targetGrip(o,j){return grasp[j]+(62-(o.radius??62))/padTravel[j]}
 function contact(o,j){
- // Cable travel first takes up slack, then compresses the fingertip.
- const load=(o.cord[j]-grasp[j])*18+7
+ const load=(o.cord[j]-targetGrip(o,j))*padTravel[j]+7
  return {gap:Math.max(0,-load),squeeze:Math.max(0,load-14),load}
 }
 function holdState(o){
@@ -1764,6 +1771,8 @@ function fracture(o){
  if(o.broken||o.done[0])return
  o.broken=.001;o.test=0;o.crack=0
  o.recoil=o.cord.slice()
+ o.oldRadius=o.radius??62
+ o.radius=nextRadius(o.oldRadius)
  if(grip?.part.startsWith('cord')||grip?.part==='pull')grip=null
  glassSound('break');dirty=true
 }
@@ -1772,10 +1781,13 @@ function replaceGlass(o,dt){
  let last=o.broken
  o.broken+=dt
  let k=Math.min(1,o.broken/.38)
- o.cord=o.recoil.map((v,j)=>v>grasp[j]+7/18?v-(v-grasp[j]+1.6)*k*(2-k):v)
+ o.cord=o.recoil.map((v,j)=>{
+ const limit=targetGrip(o,j)
+ return v>limit+7/padTravel[j]?v-(v-Math.max(0,limit-1.6))*k*(2-k):v
+ })
  if(last<.95&&o.broken>=.95&&wide&&lens.target===4)clank(96,.56)
  if(o.broken>=2.35){
- o.broken=0;delete o.recoil
+ o.broken=0;delete o.recoil;delete o.oldRadius
  glassSound('seat');dirty=true;write()
  }
 }
@@ -2534,7 +2546,8 @@ if(h.ready){
  let tryLift=live&&!o.done[0]?o.test:0
  let lift=Math.round(o.lift*76+tryLift*(condition==='held'?36:condition==='slip'?24:5))
  let slip=condition==='slip'?tryLift:0
- let x0=650,y0=384-lift,ballY=y0+Math.round(24*slip+264*(1-rise))
+ const radius=o.radius??62
+ let x0=650,y0=446-radius-lift,ballY=y0+Math.round(24*slip+264*(1-rise))
  let looseSide=knuckles.reduce((v,angle,j)=>v+Math.cos(angle)*Math.min(1,contact(o,j).gap/16),0)
  let ballX=x0+Math.round(slip*(looseSide*6+Math.sin(t*21)*3))
  let selected=grip?.part.startsWith('cord')?grip.index:-1
@@ -2552,8 +2565,9 @@ if(h.ready){
  }
  if(age){
  for(let side of [-1,1]){let a=650+side*83;rect(a,481,5,73,rim)}
- if(ballY<490)panel(635,ballY+62,30,Math.max(4,494-ballY),iron)
- if(ballY<490)panel(597,ballY+62,106,14,edge)
+ let base=ballY+radius
+ if(base<552)panel(635,base,30,556-base,iron)
+ if(base<552)panel(597,base,106,14,edge)
  }
 
  let tips=[]
@@ -2570,7 +2584,7 @@ if(h.ready){
  for(let k=-1;k<=1;k++)rect(a+k*9,b-5,3,9,steel)
  let angle=knuckles[j]
  let flex=q.squeeze>0?Math.min(16,3+q.squeeze*.54):0
- let dist=live?79+Math.min(63,q.gap*.83)+(q.gap>0?3:0)-Math.min(4,Math.max(0,q.load)*.29)-flex:142
+ let dist=live?radius+17+Math.min(63,q.gap*.83)+(q.gap>0?3:0)-Math.min(4,Math.max(0,q.load)*.29)-flex:142
  dist+=recoil*(152-dist)
  let u=x0+Math.cos(angle)*dist,v=y0+Math.sin(angle)*dist
  tips.push([tx,ty,u,v,col])
@@ -2588,17 +2602,17 @@ if(h.ready){
  if(!age||rise>0){
  p.save();p.beginPath();p.rect(450,192,361,365);p.clip()
  // Draw the shell in radial strips. Each stressed pad dents only its contact patch.
- const radius=62,stress=knuckles.map((_,j)=>live?contact(o,j).squeeze:0)
+ const stress=knuckles.map((_,j)=>live?contact(o,j).squeeze:0)
  const dent=stress.map(v=>v>0?Math.min(16,3+v*.54):0)
  let shell=limbsShell
- let sig=dent.map(v=>v.toFixed(2)).join(',')
+ let sig=radius+"|"+dent.map(v=>v.toFixed(2)).join(',')
  if(!shell||shell.sig!==sig){
- let image=document.createElement('canvas');image.width=image.height=130
+ let image=document.createElement('canvas');let center=radius+3,core=radius-20;image.width=image.height=center*2
  let ctx=image.getContext('2d')
- function spot(a,b,c){ctx.fillStyle=c;ctx.fillRect(64+Math.round(a),64+Math.round(b),2,2)}
- for(let j=-42;j<=42;j++){
- let a=Math.floor(Math.sqrt(42**2-j*j))
- ctx.fillStyle='#103434';ctx.fillRect(65-a,65+j,2*a+1,1)
+ function spot(a,b,c){ctx.fillStyle=c;ctx.fillRect(center-1+Math.round(a),center-1+Math.round(b),2,2)}
+ for(let j=-core;j<=core;j++){
+ let a=Math.floor(Math.sqrt(core**2-j*j))
+ ctx.fillStyle='#103434';ctx.fillRect(center-a,center+j,2*a+1,1)
  }
  for(let k=0;k<440;k++){
  let a=k*Math.PI/220,dx=Math.cos(a),dy=Math.sin(a),deform=0
@@ -2608,18 +2622,18 @@ if(h.ready){
  }
  let r=radius-deform
  let light=dx+dy<-.65
- for(let d=40;d<=r;d++){
+ for(let d=core-2;d<=r;d++){
  let c=d>r-3?(light?paper:green[2]):d>r-8?green[1]:d>r-13?'#1e565a':'#103434'
  spot(dx*d,dy*d,c)
  }
  }
  shell=limbsShell={sig,image}
  }
- p.drawImage(shell.image,Math.round(ballX)-65,Math.round(ballY)-65)
+ p.drawImage(shell.image,Math.round(ballX)-radius-3,Math.round(ballY)-radius-3)
  let drift=slip*6*Math.sin(t*15)
- for(let j=0;j<7;j++)for(let k=0;k<10;k++){let a=t*.3+j+k*.03;rect(ballX+40*Math.cos(a),ballY+drift+40*Math.sin(a),2,2,green[2])}
+ for(let j=0;j<7;j++)for(let k=0;k<10;k++){let a=t*.3+j+k*.03;rect(ballX+radius*.65*Math.cos(a),ballY+drift+radius*.65*Math.sin(a),2,2,green[2])}
  dot(ballX,ballY+drift,19,red[0]);dot(ballX,ballY+drift,10+Math.round(3*Math.sin(t*4)),ruby)
- dot(ballX-22,ballY-30,7,pale);dot(ballX-32,ballY-19,3,pale)
+ dot(ballX-radius*.35,ballY-radius*.48,7,pale);dot(ballX-radius*.52,ballY-radius*.31,3,pale)
  for(let j=0;j<5;j++){
  let a=knuckles[j],dx=Math.cos(a),dy=Math.sin(a),q=contact(o,j)
  if(!live||age||q.gap>0)continue
@@ -2627,7 +2641,7 @@ if(h.ready){
  let width=5+Math.round(Math.min(14,q.load)*.44)
  rod(u-dy*width,v+dx*width,u+dy*width,v-dx*width,4,bone)
  if(stress[j]<=0)continue
- let length=16+stress[j]*3.7
+ let length=(16+stress[j]*3.7)*radius/62
  let x=u,y=v
  for(let k=1;k<=5;k++){
  let offset=k%2?4:-3,dist=length*k/5
@@ -2646,10 +2660,11 @@ if(h.ready){
  // Each shard follows its own ballistic arc, then bounces on the steel worktop.
  let rand=j=>{let z=Math.sin(j*73.42+8.8)*6381;return z-Math.floor(z)}
  p.save();p.beginPath();p.rect(446,65,363,494);p.clip()
- if(age<.08)dot(650,384,Math.floor(61+age*140),pale)
+ let oldR=o.oldRadius??62
+ if(age<.08)dot(650,446-oldR,Math.floor(oldR-1+age*140),pale)
  for(let j=0;j<83;j++){
- let angle=j*2.39996,r=56*Math.sqrt(rand(j)),vx=Math.cos(angle)*(60+rand(j+1)*320),vy=Math.sin(angle)*(95+rand(j+8)*259)-158
- let x=650+Math.cos(angle)*r+vx*age,y=384+Math.sin(angle)*r
+ let angle=j*2.39996,r=oldR*.9*Math.sqrt(rand(j)),vx=Math.cos(angle)*(60+rand(j+1)*320),vy=Math.sin(angle)*(95+rand(j+8)*259)-158
+ let x=650+Math.cos(angle)*r+vx*age,y=446-oldR+Math.sin(angle)*r
  let floor=x>554&&x<747&&age<.8?445:552
  let hit=(-vy+Math.sqrt(vy*vy+1340*(floor-y)))/670
  let u=age-hit
