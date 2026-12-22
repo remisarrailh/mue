@@ -1312,7 +1312,7 @@ get covered(){return id===0&&tray},get config(){return c},get draft(){return dra
 load(data){if(data&&valid(data.c)){c=data.c;s=data.s;mode=data.mode}},
 get stash(){return {s,c,mode}},get dragging(){return !!drag},setSound(v){audioOn=v;if(ac)master.gain.setTargetAtTime(0,ac.currentTime,.02)},activate(){audio();hover=-1}}
 }
-const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
+const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
 let active=0,paused=false,sound=true,devMode=false,net,group,stamp=0,painted=0,savedAt=0,dirty=true,devWasPaused=false,announce='',until=0
 const defaults=[6,4,24,18,30,22,2.24,1200,32,2,12,3,3,3],fields=['Distillation (ml/s)','Absorption (ml/s)','Réserve (ml)','Coût moteur','Coût distillation','Coût absorption','Hausse du coût ×','Première mue (échos)','Levage (impulsions)','Transmission auxiliaire ×','Cuve centrale (ml)','Sérum par battement (ml)','Battements requis (1–6)','Rendement du cœur ×']
 function networkFields(values){$('tuning').innerHTML=fields.map((name,i)=>'<label>'+name+'<input type="number" step="any" value="'+values[i]+'"></label>').join('')}
@@ -1463,7 +1463,7 @@ function wakeMusic(){
  let wet=a.createGain();wet.gain.value=.42
  bus.connect(room).connect(wet).connect(out)
  bus.connect(out).connect(a.destination)
- chamber={bus,out,last:[-1,-1,-1,-1]}
+ chamber={bus,out,last:[-1,-1,-1,-1,-1]}
  updateMusic()
 }
 for(let event of ['pointerdown','keydown'])window.addEventListener(event,wakeMusic,{capture:true})
@@ -1480,21 +1480,22 @@ const motifs=[
  [50,57,62,65,64,57,53,57,50,57,60,65,69,65,64,57],
  [74,69,77,76,69,72,65,69],
  [38,38,34,36,38,41,34,33],
- [81,77,76,74,72,69,72,76]
+ [81,77,76,74,72,69,72,76],
+ [50,57,62,64,65,69,72,69,65,64,57,74]
 ]
 function score(id,count,pure){
  if(!chamber?.level||!sound||paused||fxAudio.state!=='running')return
  let a=fxAudio,t=a.currentTime
- if(t-chamber.last[id]<.14)return
+ if(t-chamber.last[id]<(id===4?.07:.14))return
  chamber.last[id]=t
  let h=net.h,line=motifs[id],index=Math.abs(count|0)%line.length
  let midi=line[index]
  if(id===0&&h.valves[0])midi=line[(line.length-index)%line.length]
  if(id===1&&(!pure||h.valves[1]))midi-=12
  let f=440*2**((midi-69)/12),pan=a.createStereoPanner()
- pan.pan.value=[-.34,.36,.06,-.12][id];pan.connect(chamber.bus)
- let volume=[.067,.056,.092,.047][id]*(wide||active===id?1:.52)
- let length=[1.55,2.4,2.65,2.9][id],attack=[.013,.009,.21,.065][id]
+ pan.pan.value=[-.34,.36,.06,-.12,(index-5.5)/9][id];pan.connect(chamber.bus)
+ let volume=[.067,.056,.092,.047,.068][id]*(wide||active===id?1:.52)
+ let length=[1.55,2.4,2.65,2.9,.85][id],attack=[.013,.009,.21,.065,.016][id]
  function partial(ratio,gain,duration,rise){
   let o=a.createOscillator(),v=a.createGain()
   o.frequency.value=f*ratio
@@ -1603,6 +1604,97 @@ function scene(p,dt){
  p.translate(480,297);p.scale(lens.z,lens.z);p.translate(-lens.x,-297)
 }
 function targetDie(f){return [1,-1,0,-1,1,0][f.steps%6]}
+const spineX=i=>140+60*i
+function nerves(){
+ return forge().nerve??={
+  nodes:[0,1,2,3,1,0,2,1,3,0,1,2].map((turn,i)=>({turn,pin:false,open:i===0,gap:i===0?1:0,lock:0,rot:turn,hit:0,fault:0})),
+  signals:[],alive:false,wake:0,time:0
+ }
+}
+function spineY(n,i){
+ let node=n.nodes[i],q=n.wake
+ return 295-Math.round(q*32*Math.sin((i+1)*Math.PI/13))+
+ Math.round((2+node.hit*7+q*7)*Math.sin(n.time*3-i*.66)+node.fault*6*Math.sin(n.time*44))
+}
+function spineOK(v){return v.open&&v.turn%4===0}
+function nerveTick(dt){
+ let n=nerves(),audible=wide&&lens.target===2&&!fly
+ n.time+=dt
+ if(n.alive)n.wake=Math.min(1,n.wake+dt*.72)
+ for(let v of n.nodes){
+ v.gap+=(+v.open-v.gap)*(1-Math.exp(-dt*13))
+ v.lock+=(+v.pin-v.lock)*(1-Math.exp(-dt*20))
+ v.rot+=(v.turn-v.rot)*(1-Math.exp(-dt*18))
+ v.hit=Math.max(0,v.hit-dt*1.6);v.fault=Math.max(0,v.fault-dt*1.35)
+ }
+ for(let w of n.signals){
+ w.x+=dt*6.2
+ while(w.next<12&&w.x>=w.next){
+ let i=w.next++,v=n.nodes[i]
+ if(!spineOK(v)){
+ v.fault=1;w.dead=true
+ if(audible)clank(64,.27)
+ break
+ }
+ v.hit=1
+ if(audible)score(4,i)
+ }
+ if(!w.dead&&w.x>=12){
+ w.dead=true
+ if(!n.alive&&n.nodes.every(spineOK)){
+ n.alive=true
+ for(let v of n.nodes){v.hit=1;v.pin=true}
+ if(audible){clank(88,1.3);score(3,0)}
+ dirty=true;write()
+ }
+ }
+ }
+ n.signals=n.signals.filter(w=>!w.dead)
+}
+function spineHit(a,b){
+ if(net.forge?.bones!==12)return ''
+ let n=nerves(),i=Math.round((a-2060)/60)
+ if(n.alive||i<0||i>11)return ''
+ let v=n.nodes[i],y=b-spineY(n,i)
+ if(!v.open&&Math.abs(y)<125)return (y<0?'ribU':'ribD')+i
+ if(!v.open)return ''
+ if(Math.abs(y)<34)return 'gear'+i
+ if(y>34&&y<118)return 'stop'+i
+ return ''
+}
+function spineGrip(d){
+ let i=Number(d.part.slice(4)),x=1920+spineX(i),y=spineY(nerves(),i)
+ d.j=i;d.cx=x;d.cy=y;d.angle=Math.atan2(d.b-y,d.a-x);d.spin=0
+ d.center=Math.hypot(d.a-x,d.b-y)<12
+}
+function spineMove(d){
+ if(!d.part.startsWith('gear'))return
+ if(d.center){d.spin=(d.x-d.a)/27;return}
+ let a=Math.atan2(d.y-d.cy,d.x-d.cx),da=a-d.angle
+ d.angle=a
+ if(Math.hypot(d.x-d.cx,d.y-d.cy)>8)d.spin+=Math.atan2(Math.sin(da),Math.cos(da))/(Math.PI/2)
+}
+function spineRelease(d,a,b){
+ let n=nerves(),i=d.j,v=n.nodes[i]
+ if(n.alive)return
+ d.x=a;d.y=b;spineMove(d)
+ if(d.part.startsWith('rib')){
+ if((b-d.b)*(d.part[3]==='U'?-1:1)>21){v.open=true;clank(178,.38)}
+ else{v.fault=.55;clank(74)}
+ }else if(d.part.startsWith('stop')){
+ if((b-d.b)*(v.pin?1:-1)>15){v.pin=!v.pin;clank(v.pin?328:172,.22)}
+ else clank(82)
+ }else if(!v.pin&&Math.abs(d.spin)>.42){
+ let step=Math.sign(d.spin)*Math.min(4,Math.max(1,Math.round(Math.abs(d.spin))))
+ for(let j=i-1;j<=i+1;j++){
+ let l=n.nodes[j]
+ if(l&&!l.pin)l.turn+=j===i?step:-step
+ }
+ clank(spineOK(v)?388:165,.17)
+ }else{v.fault=.5;clank(79)}
+ dirty=true;write()
+}
+
 function expand(dt){
  if(!net.h.ready)return
  let f=forge()
@@ -1612,10 +1704,11 @@ function expand(dt){
  f.lit=Math.max(0,f.lit-dt*.42);f.hit=Math.max(0,f.hit-dt*2)
  for(let q of f.packets){
  q.x+=dt*370
- if(q.x>=680){f.power=Math.min(90,f.power+q.v);f.lit=1}
+ if(q.x>=680){if(f.bones===12)nerves().signals.push({x:-1,next:0});f.power=Math.min(90,f.power+q.v);f.lit=1}
  }
  f.packets=f.packets.filter(q=>q.x<680)
  if(f.locks>=3)f.slide+=(targetDie(f)-f.slide)*Math.min(1,dt*8)
+ if(f.bones===12)nerveTick(dt)
  if(!f.turn&&f.power>=6){f.power-=6;f.turn=.001}
  if(!f.turn)return
  let old=f.turn
@@ -1629,7 +1722,7 @@ function expand(dt){
  if(f.locks<3)f.locks++
  else{
  f.bones=Math.min(12,f.bones+1)
- let payout=3*f.bones*2**net.moult
+ let payout=(f.nerve?.alive?6:3)*f.bones*2**net.moult
  net.credit+=payout;net.sum+=payout
  }
  }
@@ -1644,6 +1737,7 @@ function pointerHall(e){
 function roomHit(e){
  let [a,b]=pointerHall(e)
  if(lens.target<0||lens.anim)return ''
+ if(lens.target===2)return spineHit(a,b)
  if(lens.target===1&&b>=347&&b<=467&&Math.abs(a-1320-forge().slide*106)<172&&forge().locks<3)return 'die'
  for(let i=0;i<3;i++)if(Math.hypot(a-taps[i][0],b-taps[i][1])<=35)return 'v'+i
  if(net.h.ready&&a>=588&&a<=743&&b>=258&&b<=285)return 'split'
@@ -1655,6 +1749,7 @@ function operate(e){
  if(!part||paused||devMode||fly||e.button||grip||!wide)return
  let [a,b]=pointerHall(e)
  grip={part,a,b,start:net.forge?.slide,id:e.pointerId,x:a,y:b}
+ if(lens.target===2)spineGrip(grip)
  world.setPointerCapture(e.pointerId)
  focus=-1;hotPart=part;clank(135,.09)
 }
@@ -1663,6 +1758,7 @@ function releaseValve(e){
  let d=grip,h=net.h;grip=null;clickBlock=performance.now()+240
  if(!wide||paused||e.type==='pointercancel')return
  let [a,b]=pointerHall(e),dx=a-d.a,dy=b-d.b
+ if(d.j!=null){spineRelease(d,a,b);return}
  if(d.part==='die'){
  let f=forge()
  if(f.locks<3)f.slide=Math.max(-1,Math.min(1,Math.round((Math.abs(dx)<6?1320-a:106*d.start+dx)/106)))
@@ -1945,24 +2041,103 @@ if(h.ready){
  bay(0,'VI    ·    LA COLONNE')
  pipe([[0,541],[62,541],[62,292],[106,292]],amber,f.spin*38,!!f.turn)
  shaft(91,287,61,f.spin,amber[1])
+ const n=nerves(),activeSpine=f.bones===12,hot=grip?.j!=null?grip:null
+ const clamp01=u=>Math.min(1,Math.max(0,u))
+ const levels=n.nodes.map((v,i)=>spineY(n,i))
+ let prefix=0
+ while(prefix<12&&spineOK(n.nodes[prefix]))prefix++
  for(let j=0;j<f.bones;j++){
- let x=155+j*62,y=287+Math.round(9*Math.sin(f.spin-j*.65)),r=90+Math.sin((j+1)*.24)*91
+ let v=n.nodes[j],x=spineX(j),y=levels[j],d=hot?.j===j?hot:null
+ let slide=d?d.y-d.b:0,gap=activeSpine?v.gap:0
+ if(d?.part.startsWith('rib'))gap=clamp01(slide*(d.part[3]==='U'?-1:1)/55)
+ let fault=v.fault>0,lit=v.hit>0,colour=fault?'#ff6047':lit?'#e1fff0':spineOK(v)?green[2]:amber[1]
+ let radius=105+Math.round(Math.sin((j+1)*.233)*62)
+ let breath=Math.sin(n.time*3-j*.65)*n.wake*12
+ let stretch=Math.round(radius+32*gap-19*n.wake+breath-26*v.hit-39*v.fault*Math.abs(Math.sin(n.time*24)))
+ if(n.alive&&n.wake<.52)stretch-=Math.round(54*Math.sin(n.wake*6))
  for(let side of [-1,1]){
- for(let k=0;k<r;k++){
- let a=x+Math.sin(k/r*3.1)*34,b=y+side*k
- rect(a-10,b,20,3,ink);rect(a-7,b,14,2,iron);rect(a-6,b,5,2,bone)
+ let len=Math.max(105,stretch)
+ for(let k=27;k<len;k++){
+ let a=x+Math.sin(k/len*3.14)*(15+6*v.hit),b=y+side*k
+ rect(a-9,b,19,1,ink);rect(a-6,b,13,1,iron);rect(a-5,b,5,1,bone)
+ rect(a+2,b,2,1,lit&&Math.abs(k/len-(1-v.hit)*2)<.18?green[2]:red[0])
  }
- dot(x,y+side*r,11,ink);dot(x,y+side*r,7,ruby)}
- panel(x-32,y-34,66,68,iron)
- shaft(x,y,25,f.spin-j*.65,amber[2]);dot(x,y,6,f.hit?red[2]:ruby)
+ let tip=y+side*len
+ dot(x,tip,10,ink);dot(x,tip,7,iron);dot(x,tip,4,fault?ruby:lit?green[2]:red[0])
+ if(n.alive){
+ for(let k=0;k<23*n.wake;k++){
+ rect(x+Math.sin(k*.17+j)*3-2,tip+side*(k+7),4,2,k<17?red[1]:red[2])
  }
- let x=155+62*(f.bones-1)
- dot(x,287,43,ink);dot(x,287,39,ruby);dot(x,287,31,red[0])
- let eye=2
- for(let i=-25;i<=25;i++){let d=Math.round(eye*(1-i*i/625));rect(x+i,287-d,1,1+2*d,bone)}
- rect(x-4,287-eye,9,eye*2,ink)
- if(f.bones===12){p.save();p.translate(-1920,0);iris(p,5,28,t);p.restore()}
- plate(480,530,220,f.bones+' / 12    ×    '+number(3*f.bones*2**net.moult),amber[2])
+ }
+ }
+ panel(x-30,y-34,61,69,iron)
+ let rot=v.rot
+ if(hot?.part.startsWith('gear')&&!n.nodes[hot.j].pin&&!v.pin&&Math.abs(hot.j-j)<=1)rot+=hot.spin*(j===hot.j?1:-1)
+ let ang=rot*Math.PI/2
+ dot(x,y,30,ink)
+ for(let q=0;q<12;q++){
+ let r=ang+q*Math.PI/6
+ rect(x+Math.cos(r)*26-3,y+Math.sin(r)*26-3,7,7,v.pin?edge:amber[1])
+ }
+ dot(x,y,24,v.pin?edge:amber[1]);dot(x,y,21,ink);dot(x,y,18,steel)
+ for(let side of [-1,1]){
+ beam(x,y,27,ang+(side<0?Math.PI:0),10,ink)
+ beam(x,y,27,ang+(side<0?Math.PI:0),5,colour)
+ rect(x+28*side-2,y-4,5,9,spineOK(v)?green[2]:edge)
+ }
+ let ax=x+Math.cos(ang)*15,ay=y+Math.sin(ang)*15
+ for(let side of [-1,1])beam(ax,ay,11,ang+Math.PI+side*.74,3,paper)
+ dot(x,y,6,ink);dot(x,y,3,lit?paper:colour)
+ if(v.open){
+ let lock=d?.part.startsWith('stop')?clamp01(+v.pin-slide/40):v.lock
+ let py=y+94-Math.round(lock*44)
+ panel(x-10,y+32,21,76,steel);rect(x-5,y+35,11,67,ink)
+ rect(x-3,py-22,7,25,bone);panel(x-16,py-8,33,17,v.pin?green[1]:amber[0])
+ rect(x-10,py-2,20,3,v.pin?green[2]:amber[2])
+ if(v.pin)rect(x-4,y+24,9,7,green[2])
+ if(!v.pin&&spineOK(v)){let yy=y+76-Math.floor(t*13)%12;for(let k=0;k<5;k++)rect(x-k,yy+k,1+k*2,1,green[2])}
+ }
+ if(gap<.99){
+ for(let side of [-1,1]){
+ let cy=y+side*Math.round(19+gap*54)
+ panel(x-23,cy-16,47,33,fault?ruby:iron)
+ for(let k=-1;k<=1;k++)rect(x+9*k-2,cy-10,4,21,ink)
+ panel(x-20,cy-side*9-4,40,9,bone)
+ if(activeSpine&&(fault||j===prefix||hotPart==='rib'+(side<0?'U':'D')+j)){
+ let yy=cy+side*(24+Math.floor(t*20)%14)
+ for(let k=0;k<7;k++)rect(x-k,yy-side*k,2*k+1,2,amber[2])
+ }
+ }
+ }
+ if(fault)for(let k=0;k<9;k++){
+ let a=k*2.4,r=24+(1-v.fault)*31
+ rect(x+r*Math.cos(a),y+r*Math.sin(a),3,3,k%2?ruby:amber[2])
+ }
+ }
+ if(activeSpine){
+ for(let w of n.signals){
+ let u=w.x,j=Math.floor(u),a=spineX(0)+u*60,b=(levels[j]??295)*(1-u+j)+(levels[j+1]??295)*(u-j)
+ dot(a,b,10,green[1]);dot(a,b,6,green[2]);dot(a,b,3,'#ffffff')
+ }
+ let ey=287-Math.round(n.wake*14)
+ panel(830,ey-9,58,18,iron);rect(830,ey-2,52,5,n.alive?green[2]:red[0])
+ dot(887,ey,47,ink);dot(887,ey,42,ruby);dot(887,ey,36,red[0])
+ eyes[5][1]=ey
+ if(n.alive){p.save();p.translate(-1920,0);iris(p,5,Math.min(29,Math.round(4+n.wake*32)),t);p.restore()}
+ else{rect(861,ey-2,53,5,ink);rect(866,ey-1,43,1,bone)}
+ }
+ panel(288,528,384,32,iron)
+ for(let i=0;i<12;i++){
+ let v=n.nodes[i]
+ rect(302+i*30,536,24,14,ink)
+ rect(305+i*30,539,18,8,!activeSpine?i<f.bones?amber[1]:steel:v.fault?ruby:v.hit?paper:i<prefix?green[2]:steel)
+ }
+ plate(777,544,160,(activeSpine?prefix:f.bones)+' / 12    × '+number((n.alive?6:3)*f.bones*2**net.moult),n.alive?green[2]:amber[2])
+
+
+
+
+
  p.restore()
  }
 }
@@ -1972,14 +2147,14 @@ p.restore()
 function shadowColor(){return '#252023'}
 }
 const camera=$('camera'),brush=camera.getContext('2d')
-const gaze=[],eyes=[[160,57],[166,84],[157,89],[465,205],[1750,480],[2757,287]]
+const gaze=[],eyes=[[160,57],[166,84],[157,89],[465,205],[1750,480],[2807,287]]
 function awake(i){
  if(i===0)return net.unlocked[1]&&group[0].complete()
  if(i===1)return net.unlocked[2]
  if(i===2)return net.autonomous
  if(i===3)return net.h.ready
  if(i===4)return net.forge?.bones>0
- return net.forge?.bones===12
+ return !!net.forge?.nerve?.alive
 }
 function nearEye(i,a,b){
  let [u,v]=eyes[i]
@@ -2140,9 +2315,15 @@ let [a,b]=pointerHall(e)
 return boxes.findIndex(([x,y])=>a>=x-9&&a<=x+329&&b>=y-30&&b<=y+209)
 }
 world.onpointerdown=operate
-world.onpointerup=world.onpointercancel=releaseValve
+world.onpointercancel=releaseValve
+world.onpointerup=e=>{
+ if(!grip&&e.pointerType==='touch'&&hallEye(e)===5&&lens.target===2){
+ blockTap=performance.now()+450;followEye(5);return
+ }
+ releaseValve(e)
+}
 world.onlostpointercapture=()=>{grip=null}
-world.onpointermove=e=>{if(grip){[grip.x,grip.y]=pointerHall(e);if(grip.part==='die'&&forge().locks<3)forge().slide=Math.max(-1,Math.min(1,grip.start+(grip.x-grip.a)/106));if(grip.part=='split')net.h.split=Math.max(0,Math.min(1,Math.round((grip.x-604)/15)/8))}hotPart=roomHit(e);focus=which(e);world.style.cursor=lens.target===-1?'zoom-in':grip?'grabbing':hotPart?'grab':focus<0?'default':net.unlocked[focus]?'zoom-in':'not-allowed'}
+world.onpointermove=e=>{if(grip){[grip.x,grip.y]=pointerHall(e);if(grip.j!=null)spineMove(grip);if(grip.part==='die'&&forge().locks<3)forge().slide=Math.max(-1,Math.min(1,grip.start+(grip.x-grip.a)/106));if(grip.part=='split')net.h.split=Math.max(0,Math.min(1,Math.round((grip.x-604)/15)/8))}hotPart=roomHit(e);focus=which(e);world.style.cursor=lens.target===-1?'zoom-in':grip?'grabbing':hotPart?'grab':focus<0?'default':net.unlocked[focus]?'zoom-in':'not-allowed'}
 world.addEventListener('pointermove',e=>{
  let p=pointerHall(e)
  for(let i=3;i<6;i++)gaze[i]=p
@@ -2282,6 +2463,12 @@ if(location.hash==='#convoyeur'){
  Object.assign(group[2].state,{air:87,sleeve:40/51,work:5,cycles:3,doors:1,gear:1,speed:1,chain:4})
  net.autonomous=true
  for(let j=0;j<620;j++)step(.025)
+ if(location.hash==='#colonne'){
+ Object.assign(net.h,{bolted:true,lift:1,cell:12,split:.5,teeth:3,ready:true,valves:[true,true,true]})
+ Object.assign(forge(),{bones:12,locks:3,steps:15,seen:3})
+ step(.025)
+ lens={x:2400,z:1,target:2}
+ }
  if(location.hash==='#seuil'){
  Object.assign(net.h,{bolted:true,lift:1,cell:12,split:.5,teeth:2,valves:[true,true,true],waves:[]})
  }
