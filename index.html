@@ -3115,37 +3115,143 @@ function grove(){
  s.grove={dark:false,loan:'',tree:0,rock:541,snail:677,cleared:false,awake:false}
  if(s.x>625){s.x=605;s.y=171}
  }
- return s.grove
+ return forestCombo(s.grove)
 }
 function freeLights(){
  let v=grove()
- return [1,2,4].filter(k=>ending().seeds&k).length-(v.awake?0:v.tree)-Number(!!v.loan)-Number(!!v.cap)-Number(!!v.flight)
+ return [1,2,4].filter(k=>ending().seeds&k).length-(v.awake?0:v.tree)-Number(!!v.loan)-Number(!!v.cap)-Number(!!v.flight)-Number(!!v.spring)-Number(!!v.frog)-Number(!!v.bait)
+}
+function forestCombo(v){
+ // Existing saves keep their opened passage and collected fruit.
+ if(v.gate==null){
+ v.gate=v.rock>=603
+ v.swarm=1131
+ if(v.flight){v.flight=0}
+ if(v.feast){v.feast=0;v.loan=''}
+ }
+ if(v.gate&&v.rock<603)v.rock=603
+ return v
+}
+const buoy=772
+function fruitStage(v){
+ let u=v.flight||0
+ if(!u)return [buoy,52]
+ if(u<1.6)return [buoy,52]
+ if(u<2.4)return [buoy,52+Math.pow((u-1.6)/.8,2)*117]
+ return [buoy,170+(u-2.4)*43]
+}
+function groveMechanisms(dt,v,s,h){
+ if(!v.gate&&v.loan==='beetle'&&!v.dark&&v.rock<603){
+ let blocked=v.spring&&v.rock>=566
+ if(!blocked){
+ v.rock=Math.min(603,v.rock+dt*34)
+ if(v.rock===603){clank(75,.67);write()}
+ }else if(!h.bump||h.bump<worldClock){
+ h.bump=worldClock+.85;clank(95,.22)
+ }
+ }
+ if(!v.gate&&!v.launch&&v.loan!=='beetle'&&v.rock>541)v.rock=Math.max(541,v.rock-dt*43)
+ if(v.launch){
+ v.launch+=dt
+ if(v.launch>=.66&&!v.gate){
+ v.gate=true;v.spring=false;v.loan='';clank(66,.95);clank(211,.35);write()
+ }
+ if(v.launch>1.55)v.launch=0
+ }
+ if(v.flight){
+ let before=v.flight
+ v.flight+=dt
+ if(v.flight>=1.6&&before<1.6)clank(721,.28)
+ if(!v.delivery&&!(s.seeds&4)&&!v.cargo){
+ if(v.flight>2.2&&before<=2.2&&Math.abs(v.snail-buoy)<22){
+ v.cargo=true;clank(947,.5)
+ }
+ if(v.flight>2.4&&before<=2.4&&!v.cargo)clank(89,.42)
+ }
+ if(v.flight>=3.2){
+ if(v.delivery)v.bait=true
+ v.delivery=false;v.flight=0;write()
+ }
+ }
+ if(v.cargo&&Math.abs(h.x-v.snail)<26&&h.y<152&&h.y>109){
+ v.cargo=false;s.seeds|=4;clank(952,.65);write()
+ }
+ if(!v.cleared){
+ // A moving light draws the insects out. A fixed lamp keeps them at tongue height.
+ if(!v.dark)v.follow=false
+ if(v.dark&&freeLights()>0&&Math.abs(h.x-v.swarm)<25)v.follow=true
+ if(v.follow&&(!freeLights()||Math.abs(h.x-v.swarm)>88))v.follow=false
+ if(v.dark&&v.bait&&v.swarm<1080)v.lured=true
+ if(!v.dark||!v.bait)v.lured=false
+ let goal=v.lured?1031:v.follow?Math.max(1048,h.x):1131
+ v.swarm+=Math.max(-83*dt,Math.min(83*dt,goal-v.swarm))
+ if(v.dark&&v.frog&&v.lured&&v.swarm<1055&&!v.feast){v.feast=.001;clank(230,.29)}
+ if(v.feast){
+ v.feast+=dt
+ if(v.feast>=1.8){v.cleared=true;v.frog=v.bait=v.lured=v.follow=false;v.feast=0;clank(128,.73);write()}
+ }
+ }
+}
+function raftStep(dt,v,h,s){
+ if(v.loan!=='shell'||v.dark)return
+ if(h.ride&&!v.sailing&&!v.docked&&!v.moored)v.sailing=v.snail<buoy?1:-1
+ if(v.sailing){
+ let last=v.snail,target=v.mooring?buoy:v.sailing>0?869:677
+ v.snail+=Math.max(-48*dt,Math.min(48*dt,target-v.snail))
+ if(h.ride)h.x+=v.snail-last
+ if(v.snail===target){
+ v.moored=!!v.mooring;v.mooring=false;v.sailing=0;v.docked=true
+ if(h.ride&&!v.moored){s.x=v.snail;s.y=145}
+ clank(235,.42);write()
+ }
+ }
+ if(!h.ride&&!v.sailing&&!v.moored)v.docked=false
 }
 function focusGrove(h,v){
- let list=[['bed',225],['cap',296],['beetle',v.rock-25],['shell',v.snail],['bird',921],['bed',994],['frog',1064],['tree',1255]]
+ if(h.ride&&v.sailing)return 'moor'
+ if(h.ride&&v.moored)return 'sail'
+ if(v.moored||v.sailing||v.snail<700&&h.x>850||v.snail>840&&h.x<693){
+ if(h.y>=140&&(Math.abs(h.x-675)<26||Math.abs(h.x-865)<26))return 'call'
+ }
+ let list=[['bed',225],['cap',296],['beetle',v.rock-25],['spring',610],['shell',v.snail],['bird',921],['bed',994],['frog',1064],['tree',1255]]
  if(v.cap&&Math.abs(h.x-296)<44)return 'cap'
  if(h.ground&&Math.abs(h.y-66)<2&&Math.abs(h.x-1255)<38&&v.tree===3&&!v.awake)return 'crown'
  if(h.ground&&Math.abs(h.y-137)<2&&h.x>=1180&&h.x<1245&&v.tree===1)return 'tree'
  if(h.ground&&Math.abs(h.y-102)<2&&h.x>1263&&h.x<1337&&v.tree===2)return 'tree'
  if(h.x>1180&&h.y<160)return ''
+ if(!v.gate&&Math.abs(h.x-610)<25)return 'spring'
  if(h.y<133)return ''
- return list.filter(([id,x])=>Math.abs(h.x-x)<34&&!(id==='tree'&&v.awake||id==='frog'&&v.cleared||id==='beetle'&&v.rock>=603||id==='bird'&&(ending().seeds&4))).sort((a,b)=>Math.abs(a[1]-h.x)-Math.abs(b[1]-h.x))[0]?.[0]||''
+ return list.filter(([id,x])=>Math.abs(h.x-x)<34&&!(id==='tree'&&v.awake||id==='frog'&&v.cleared||id==='beetle'&&v.gate||id==='spring'&&v.gate||id==='bird'&&v.cleared&&(ending().seeds&4))).sort((a,b)=>Math.abs(a[1]-h.x)-Math.abs(b[1]-h.x))[0]?.[0]||''
 }
 function groveSignal(h,kind){
  h.hint=kind;h.hintTime=1.45;clank(96,.23)
 }
 function useGrove(){
- let h=hero,v=grove()
- if(!h||night||h.sleep>0||v.flight||v.feast)return
+ let h=hero,v=grove(),s=ending()
+ if(!h||night||h.sleep>0||v.feast||v.launch)return
  let id=focusGrove(h,v)
+ if(id==='moor'){
+ v.mooring=true;clank(311,.35);return
+ }
+ if(id==='call'||id==='sail'){
+ if(v.dark)return groveSignal(h,'sun')
+ if(v.loan!=='shell'){if(!freeLights()||v.loan)return groveSignal(h,'light');v.loan='shell'}
+ v.moored=v.mooring=false
+ v.sailing=id==='call'?(h.x<buoy?-1:1):h.face
+ clank(460,.38);return
+ }
  if(id==='bed'){
+ if(v.sailing||v.flight)return groveSignal(h,'light')
  h.sleep=1.25;h.vx=0;clank(v.dark?560:190,.62);return
  }
  if(id==='crown'){
  v.awake=true;h.roar=4;clank(44,3);clank(89,2);write();return
  }
  if(!id)return groveSignal(h,v.loan||'light')
- if(id==='cap'&&v.cap){v.cap=false;clank(533,.39);write();return}
+ if(id==='bird'&&v.flight)return
+ if(id==='cap'&&v.cap||id==='frog'&&v.frog||id==='spring'&&v.spring||id==='bird'&&v.bait){
+ v[id==='bird'?'bait':id]=false;clank(533,.39);write();return
+ }
  if(id===v.loan){
  if(id==='shell'&&v.sailing)return
  v.loan='';clank(533,.39);write();return
@@ -3153,18 +3259,15 @@ function useGrove(){
  if(id==='tree'&&v.tree&&!v.awake&&h.y>=160){
  v.tree=0;clank(215,.36);write();return
  }
- if(id==='tree'&&v.awake)return
  if(id==='frog'&&!v.dark)return groveSignal(h,'moon')
  if((id==='shell'||id==='beetle'||id==='bird')&&v.dark)return groveSignal(h,'sun')
- if(id!=='tree'&&id!=='bird'&&v.loan)return groveSignal(h,v.loan)
  if(!freeLights())return groveSignal(h,v.cap?'cap':v.loan||'light')
- if(id==='cap')v.cap=true
+ if(id==='cap'||id==='frog'||id==='spring')v[id]=true
  else if(id==='tree')v.tree++
- else{
- if(id==='bird')v.flight=.001
- else v.loan=id
- if(id==='frog')v.feast=.001
- }
+ else if(id==='bird'){
+ v.delivery=!!(s.seeds&4)||v.cargo
+ v.flight=.001
+ }else if(!v.loan){v.loan=id;if(id==='shell')v.docked=false}
  h.hintTime=0;clank(364,.32);write()
 }
 function walkInput(e,x,y){
@@ -3199,55 +3302,33 @@ function forestStep(dt){
  if(h.sleep>=.625&&h.sleep-dt<.625){v.dark=!v.dark;write()}
  h.sleep-=dt;return
  }
- if(v.loan==='beetle'&&v.rock<603&&!v.dark){
- v.rock=Math.min(603,v.rock+dt*35)
- if(v.rock===603){v.loan='';clank(75,.67);write()}
- }
- if(v.flight){
- v.flight+=dt
- if(v.flight>=4.2){s.seeds|=4;v.flight=0;clank(912,.73);write()}
- }
- if(v.feast){
- v.feast+=dt
- if(v.feast>=1.8){v.cleared=true;v.loan='';v.feast=0;clank(128,.73);write()}
- }
+ groveMechanisms(dt,v,s,h)
  let down=k=>forestKeys.has(k)||[...pads.values()].includes(k)
  let dir=Number(down('right'))-Number(down('left'))
  if(dir)h.face=dir
  if(down('jump')&&!h.jump)h.buffer=.14
  h.jump=down('jump')
  h.buffer-=dt;h.coyote-=dt
- if(h.buffer>0&&h.coyote>0){h.vy=-210;h.buffer=0;h.coyote=0;clank(424,.19)}
- if(!v.sailing&&Math.abs(v.snail-h.x)>150&&((h.x<690&&v.snail>800)||(h.x>854&&v.snail<700))){
- v.snail=h.x<690?677:869;v.docked=false
- }
- if(v.loan==='shell'&&!v.dark){
- if(h.ride&&!v.sailing&&!v.docked)v.sailing=v.snail<760?1:-1
- if(v.sailing){
- let last=v.snail
- v.snail=Math.min(869,Math.max(677,v.snail+v.sailing*48*dt))
- if(h.ride)h.x+=v.snail-last
- if(v.snail===869||v.snail===677){
- if(!h.ride&&Math.abs(h.x-v.snail)>100)v.snail=v.snail===869?677:869
- else if(h.ride){s.x=v.snail;s.y=145}
- v.sailing=0;v.docked=true;clank(235,.42);write()}
- }
- if(!h.ride&&!v.sailing)v.docked=false
- }
+ if(h.buffer>0&&h.coyote>0){h.vy=h.ride&&v.moored?-266:-210;h.buffer=0;h.coyote=0;clank(424,.19)}
+ raftStep(dt,v,h,s)
  h.vx+=(dir*94-h.vx)*Math.min(1,dt*19)
- h.x=Math.max(9,Math.min(v.rock<603?626:!v.cleared?1113:1410,h.x+h.vx*dt))
+ h.x=Math.max(9,Math.min(!v.gate?626:!v.cleared?1113:1410,h.x+h.vx*dt))
  let last=h.y
  h.vy+=dt*470;h.y+=h.vy*dt;h.ground=false;h.ride=false
- let platforms=[...banks,...limbsOfTree(v),[v.snail-23,v.snail+23,145,'shell'],[275,317,v.cap?143:162,'cap'],[v.rock-13,v.rock+13,145]]
+ let platforms=[...banks,...limbsOfTree(v),[v.snail-23,v.snail+23,145,'shell'],[275,317,v.cap?143:162,'cap'],]
+ if(!v.gate&&!v.launch)platforms.push([v.rock-15,v.rock+15,v.rock===603?(v.spring?130:137):145,'rock'])
  for(let [x,X,y,kind] of platforms)if(h.x>=x-3&&h.x<=X+3&&last<=y&&h.y>=y&&h.vy>=0){
  h.y=y;h.vy=0;h.ground=true;h.coyote=.105
+ if(kind==='rock'&&v.loan==='beetle'&&v.spring&&v.rock===603&&last<y){
+ v.launch=.001;h.vy=-238;h.ground=false;h.coyote=0;clank(348,.4)
+ }
  if(kind==='cap'&&v.cap){h.vy=-306;h.ground=false;h.coyote=0;clank(680,.29)}
  h.ride=kind==='shell'
  if(h.x<688||h.x>857){s.x=h.x;s.y=h.y}
  }
  if(h.y>201){
- if(v.sailing){v.snail=v.sailing>0?677:869;v.sailing=0;v.docked=false}
- h.x=v.snail<772?652:893;h.y=130;h.vx=h.vy=0;clank(115,.4)
+ if(v.sailing){v.snail=v.sailing>0?677:869;v.sailing=0;v.docked=v.mooring=false}
+ h.x=v.moored?(s.x<buoy?652:893):v.snail<772?652:893;h.y=130;h.vx=h.vy=0;clank(115,.4)
  }
  for(let i=0;i<2;i++){
  let [x,y]=spores[i]
@@ -3257,7 +3338,7 @@ function forestStep(dt){
  }
 }
 function drawForest(g,t){
- let s=ending(),h=hero||{x:s.x,y:s.y??171,face:1,vx:0,ground:true},cam=Math.max(0,Math.min(1100,Math.round(h.x-127)))
+ let s=ending(),h=hero||{x:s.x,y:s.y??171,face:1,vx:0,ground:true},cam=Math.max(0,Math.min(1100,Math.round(h.x-127-68*smoothHull((h.x-795)/103)*(1-smoothHull((h.x-951)/110)))))
  let seed=18
  function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
  function r(x,y,w,b,c){g.fillStyle=c;g.fillRect(Math.floor(x),Math.floor(y),Math.ceil(w),Math.ceil(b))}
@@ -3391,19 +3472,55 @@ function drawForest(g,t){
  for(let j=-1;j<=1;j++)oval(cap+j*11,cy+Math.abs(j),3,2,sun)
  if(active('cap'))spark(cap,cy+9)
  let rock=v.rock-cam,beet=rock-25
- r(596-cam,169,27,5,'#723a24')
- oval(rock,159,14,14,'#2a4243');oval(rock-2,156,11,10,'#7c826c');r(rock-8,151,10,3,'#b4b084')
+ if(!v.gate){
+ let y=v.spring?158:168
+ r(596-cam,y,14,171-y,'#ebc488')
+ oval(603-cam,y,21,5,'#913642');oval(603-cam,y-3,21,5,'#ff7548')
+ for(let j=-1;j<=1;j++)oval(603-cam+j*11,y-4,3,2,sun)
+ if(v.spring)spark(603-cam,164)
+ if(v.rock===603){
+ if(v.spring&&!v.launch)for(let k=0;k<3;k++){
+ let x=rock+4+k*5,Y=105-7*k-(t*13%7)
+ stroke(x-3,Y+1,x+1,Y-3,1,sun);stroke(x+1,Y-3,x+4,Y,1,sun)
+ }
+ }
+ let launch=Math.min(1,(v.launch||0)/.66)
+ let X=rock+launch*40,Y=157-(v.rock===603?(v.spring?13:6):0)-launch*70-30*Math.sin(launch*Math.PI)
+ oval(X,Y,14,14,'#2a4243');oval(X-2,Y-3,11,10,'#7c826c');r(X-8,Y-8,10,3,'#b4b084')
+ }
+ if(v.launch&&v.gate)for(let j=0;j<20;j++){
+ let age=v.launch-.66
+ r(643-cam+Math.sin(j*87)*age*96,74+Math.cos(j*2)*age*84+184*age*age,4,4,j%2?'#9d8763':'#733722')
+ }
+ if(v.spring&&v.rock>=565&&v.rock<603&&active('beetle'))beet+=Math.sin(t*21)*3
  for(let j=-1;j<=1;j++)stroke(beet+j*6,164,beet+j*7-3+(active('beetle')?Math.sin(t*21)*3:0),170,2,'#19252c')
  oval(beet,159,13,9,'#292035');oval(beet-3,157,9,6,'#714680');r(beet-7,153,6,2,'#d0817f')
  stroke(beet+8,158,beet+13,146,2,'#282032');face(beet+7,157,D)
  if(active('beetle'))spark(beet,148)
- if(v.rock<603){
+ if(!v.gate){
  for(let i=0;i<6;i++){
  let x=637-cam+i*3
  r(x,84+i*3,4,87-i*3,'#503733')
  for(let j=0;j<4;j++)stroke(x,109+j*15,x+(i%2?7:-7),100+j*15,2,'#a04c3a')
  }
+ oval(643-cam,78,13,13,'#6a362d');oval(643-cam,78,9,9,'#dc623a')
+ stroke(644-cam,68,639-cam,78,2,dark);stroke(639-cam,78,645-cam,83,2,dark)
  }
+ // Moored under the fruit, the shell is a floating basket.
+ let branch=buoy-cam
+ if(!(s.seeds&4)){
+ stroke(branch-56,-2,branch-21,24,7,'#553c32');stroke(branch-21,24,branch+26,18,5,'#553c32')
+ for(let j=-2;j<3;j++)leaves(branch+j*12,18,12,7,'#34774d',lime)
+ r(branch-1,21,3,25,'#83522c')
+ if(!v.cargo){
+ let [X,Y]=fruitStage(v)
+ if(Y<174)spark(X-cam,Y)
+ else for(let j=-3;j<=3;j++)r(branch+j*5,170+Math.sin(7*j)*5,3,2,'#c7faf8')
+ if(!v.flight)for(let j=0;j<6;j++)r(branch,64+(t*22+j*16)%94,1,3,'#ffe899')
+ }
+ }
+ r(branch-5,167,11,4,'#ba543f');r(branch-2,159,5,9,sun)
+ if(v.moored||v.mooring)stroke(v.snail-cam,145,branch,165,2,'#ffc561')
  let snail=v.snail-cam,dir=v.sailing||(v.snail<760?1:-1)
  oval(snail,169,27,6,'#eaa44e')
  for(let i of [15,22]){
@@ -3415,29 +3532,40 @@ function drawForest(g,t){
  r(snail-22,144,45,3,'#703b2c');r(snail-20,143,41,2,'#ffa35e')
  if(active('shell'))spark(snail,156)
  if(D)sleepMark(snail+17,137)
- for(let X of [594,921]){
+ if(v.cargo)spark(snail,134)
+ for(let X of [921,1031]){
  let x=X-cam
  r(x-2,145,4,26,'#664734');oval(x,144,15,5,'#633730')
  for(let j=-2;j<3;j++)stroke(x+j*5,145,x+j*5+5,141,2,'#d99b59')
  }
- let f=(v.flight||0)/4.2,bx=921-cam-327*Math.sin(Math.PI*f),by=133-46*Math.sin(Math.PI*f)-Math.sin(t*5)*1.5
- if(!(s.seeds&4))spark(f>.5?bx:594-cam,f>.5?by+9:136)
+ let f=(v.flight||0)/3.2,u=Math.sin(Math.PI*f)
+ let bx=921-cam+(v.delivery?110:-149)*u,by=133-(v.delivery?0:91)*u-28*Math.sin(f*2*Math.PI)**2-Math.sin(t*5)*1.5
  oval(bx,by,10,8,'#452c3c');oval(bx,by+2,7,5,'#e56b3f')
  let wing=v.flight?Math.sin(t*24)*9:2
  stroke(bx-1,by-2,bx+10,by+wing,4,'#73354f');face(bx-5,by-2,D);r(bx-13,by,6,3,'#f4af44')
- if(v.flight&&f<.5)spark(bx,by+8)
+ if(v.flight&&(!v.delivery||f<.5))spark(bx,by+8)
+ if(D)sleepMark(bx+9,by-12)
+ if(v.bait||v.flight&&v.delivery&&f>=.5){
+ spark(1031-cam,136)
+ for(let j=0;j<8;j++)r(1031-cam+Math.sin(j*7+t)*12,136+Math.cos(j*7+t)*10,2,2,sun)
+ }
  let frog=1064-cam
  oval(frog,165,15,7,'#224538');oval(frog,160,11,8,'#77bb4e')
  for(let a of [-6,6]){oval(frog+a,154,5,5,'#99c847');face(frog+a,154,!D)}
  r(frog-5,162,12,1,dark)
+ if(v.frog)spark(frog,166)
  if(!D)sleepMark(frog,146)
  if(!v.cleared){
+ for(let j=0;j<5;j++)stroke(1121-cam,171-j*14,1136-cam,144-j*14,1,'#c7daae')
+ let swarm=v.swarm-cam,Y=v.lured?135:v.follow?Math.max(34,h.y-52):117
  for(let i=0;i<23;i++){
- let x=1131-cam+Math.sin(t*3+i*8)*12,y=165-i*3.3+Math.sin(t*7+i)*4
+ let x=swarm+Math.sin(t*3+i*8)*12,y=Y+Math.sin(t*7+i)*(v.lured?12:v.follow?19:45)
  if(v.feast&&i<12*v.feast)continue
  oval(x,y,4,4,'#292234');r(x-2,y-2,4,2,D?'#ffd84a':'#d18b4d')
  }
- if(v.feast)stroke(frog+8,161,1130-cam,165-v.feast*40,2,'#f25875')
+ if(v.follow&&!v.lured)spark(h.x-cam,h.y-31)
+ if(v.feast)stroke(frog-5,161,swarm,133+Math.sin(t*27)*10,2,'#ff7388')
+ else if(v.frog&&Math.sin(t*4)>.4)stroke(frog,162,frog+Math.sign(swarm-frog)*23,143,2,'#f25875')
  }
  let trunk=1255-cam
  for(let k=0;k<6;k++)stroke(trunk-7+k*3,71,trunk-18+k*7,170,7,k%2?'#9b683c':'#583729')
@@ -3487,9 +3615,14 @@ function drawForest(g,t){
  let id=focusGrove(h,v)
  if(id&&!(h.sleep>0)){
  let a=x,b=Math.max(24,y-43)
- let hint=h.hintTime>0?h.hint:id==='bed'?(D?'sun':'moon'):id==='frog'&&!D?'moon':D&&['bird','shell','beetle'].includes(id)?'sun':'light'
+ let hint=h.hintTime>0?h.hint:['moor','sail','call'].includes(id)?id:id==='bed'?(D?'sun':'moon'):id==='frog'&&!D?'moon':D&&['bird','shell','beetle'].includes(id)?'sun':'light'
  r(a-15,b-9,31,18,'#173832');r(a-13,b-7,27,14,'#335451')
- if(hint==='moon')moon(a-5,b)
+ if(hint==='moor'){
+ r(a-6,b-5,2,10,sun);r(a-9,b-3,8,2,sun);r(a-9,b+3,8,2,sun)
+ }else if(hint==='sail'||hint==='call'){
+ let dir=hint==='sail'?h.face:(h.x<buoy?-1:1)
+ for(let j=-4;j<=4;j++)r(a-6+dir*(3-Math.abs(j)),b+j,2,1,sun)
+ }else if(hint==='moon')moon(a-5,b)
  else if(hint==='sun')oval(a-5,b,5,5,sun)
  else if(hint==='light')spark(a-5,b)
  else{let direction=['cap','beetle','shell'].includes(hint)?-1:1;stroke(a-5,b,a-5+direction*5,b-4,2,sun);stroke(a-5,b,a-5+direction*5,b+4,2,sun)}
