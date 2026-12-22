@@ -1340,7 +1340,7 @@ get covered(){return id===0&&tray},get config(){return c},get draft(){return dra
 load(data){if(data&&valid(data.c)){c=data.c;s=data.s;mode=data.mode}},
 get stash(){return {s,c,mode}},get dragging(){return !!drag},setSound(v){audioOn=v;if(ac)master.gain.setTargetAtTime(0,ac.currentTime,.02)},activate(){audio();hover=-1}}
 }
-const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#organes','#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
+const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#main','#organes','#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
 let active=0,paused=false,sound=true,devMode=false,net,group,stamp=0,painted=0,savedAt=0,dirty=true,devWasPaused=false,announce='',until=0
 const defaults=[6,4,24,18,30,22,2.24,1200,32,2,12,3,3,3],fields=['Distillation (ml/s)','Absorption (ml/s)','Réserve (ml)','Coût moteur','Coût distillation','Coût absorption','Hausse du coût ×','Première mue (échos)','Levage (impulsions)','Transmission auxiliaire ×','Cuve centrale (ml)','Sérum par battement (ml)','Battements requis (1–6)','Rendement du cœur ×']
 function networkFields(values){$('tuning').innerHTML=fields.map((name,i)=>'<label>'+name+'<input type="number" step="any" value="'+values[i]+'"></label>').join('')}
@@ -1615,6 +1615,23 @@ function columnOutput(f){
  if(grown())for(let i=0;i<2;i++)if(limbs().done[i]&&limbs().power[i]>0)amount*=2
  return amount
 }
+let limbsShell=null
+const knuckles=[Math.PI-.17,Math.PI+.69,Math.PI*1.5,Math.PI*2-.69,Math.PI*2+.17]
+function contact(o,j){
+ // Cable travel first takes up slack, then compresses the fingertip.
+ const load=(o.cord[j]-grasp[j])*18+7
+ return {gap:Math.max(0,-load),squeeze:Math.max(0,load-14),load}
+}
+function holdState(o){
+ let loose=false
+ for(let j=0;j<5;j++){
+ let q=contact(o,j)
+ if(q.squeeze>0)return 'crush'
+ if(q.gap>0)loose=true
+ }
+ return loose?'slip':'held'
+}
+
 function organTick(dt){
  let o=limbs()
  for(let i=0;i<2;i++)o.level[i]=Math.max(0,Math.min(1,o.level[i]+dt*(o.power[i]>0?.86:-1.6)))
@@ -1665,7 +1682,13 @@ function organMove(d){
  if(d.base==null)return
  let rail=d.part.startsWith('lens'),mirror=d.part.startsWith('glass')
  let a=rail?o.focus:mirror?o.mirror:o.cord
- let next=Math.max(0,Math.min(rail||mirror?5:6,Math.round(d.base+(rail?dx/44:mirror?dy/20:dy/43))))
+ if(!rail&&!mirror){
+ let next=Math.max(0,Math.min(6,d.base+dy/43))
+ if(Math.floor(next)!==Math.floor(a[j]))clank(152,.07)
+ a[j]=next
+ return
+ }
+ let next=Math.max(0,Math.min(5,Math.round(d.base+(rail?dx/44:dy/20))))
  if(next!==a[j]){a[j]=next;clank(125+next*37,.08)}
 }
 function organRelease(d,x,y){
@@ -1676,8 +1699,8 @@ function organRelease(d,x,y){
  }
  if(d.part==='return'){look(-1);return}
  if(d.part==='pull'&&o.power[0]>0&&o.test>.8&&!o.done[0]){
- if(grasp.every((v,i)=>v===o.cord[i]))finishOrgan(0)
- else {o.crack=o.cord.some((v,i)=>v>grasp[i])?1.5:0;clank(o.crack?833:74,.4)}
+ if(holdState(o)==='held'){o.lift=o.test*36/76;finishOrgan(0)}
+ else {o.crack=holdState(o)==='crush'?1.5:0;clank(o.crack?833:74,.4)}
  }
  dirty=true;write()
 }
@@ -2337,7 +2360,14 @@ if(h.ready){
  }
  function hand(){
  bay(0,'VIII    ·    LA MAIN')
- let live=o.level[0]>.96,lift=Math.round(o.lift*76),x0=650,y0=397-lift
+ let live=o.level[0]>.96,condition=holdState(o)
+ let tryLift=live&&!o.done[0]?o.test:0
+ let lift=Math.round(o.lift*76+tryLift*(condition==='held'?36:condition==='slip'?24:5))
+ let slip=condition==='slip'?tryLift:0
+ let x0=650,y0=384-lift,ballY=y0+Math.round(24*slip)
+ let looseSide=knuckles.reduce((v,angle,j)=>v+Math.cos(angle)*Math.min(1,contact(o,j).gap/16),0)
+ let ballX=x0+Math.round(slip*(looseSide*6+Math.sin(t*21)*3))
+ let selected=grip?.part.startsWith('cord')?grip.index:-1
  cable([[0,119],[169,119],[169,183],[399,183]],amber,o.power[0]>0)
  cable([[500,0],[500,70],[650,70],[650,139]],red,live);plate(480,34,330,"VIII    ·    LA MAIN",bone)
  socket(0)
@@ -2346,17 +2376,19 @@ if(h.ready){
  for(let k=0;k<9;k++)rect(563+k*21,457,8,14,ink)
  let tips=[]
  for(let j=0;j<5;j++){
- let a=78+82*j,b=244+o.cord[j]*43,delta=o.cord[j]-grasp[j]
- let col=!live?rim:delta>0?red[2]:delta<0?amber[2]:green[2]
+ let a=78+82*j,b=244+o.cord[j]*43,q=contact(o,j)
+ let col=!live?rim:selected===j?bone:amber[1]
  panel(a-28,220,56,310,cold);rect(a-8,231,16,283,ink)
- for(let k=0;k<7;k++)rect(a+11,242+k*43,10,3,rim)
+ for(let k=0;k<=24;k++)rect(a+11,243+k*10.75,7,2,rim)
  rect(a-3,198,6,b-198,col)
  let tx=542+53*j,ty=166-lift
  rod(a,193,tx,ty,7,ink);rod(a,193,tx,ty,3,col)
  shaft(a,191,19,o.cord[j]*.85,col)
  panel(a-26,b-14,52,28,iron);rect(a-20,b-6,40,11,col)
  for(let k=-1;k<=1;k++)rect(a+k*9,b-5,3,9,steel)
- let angle=[3.04,3.83,4.71,5.58,6.35][j],dist=live?Math.max(51,64-delta*14):120
+ let angle=knuckles[j]
+ let flex=q.squeeze>0?Math.min(16,3+q.squeeze*.54):0
+ let dist=live?79+Math.min(63,q.gap*.83)+(q.gap>0?3:0)-Math.min(4,Math.max(0,q.load)*.29)-flex:142
  let u=x0+Math.cos(angle)*dist,v=y0+Math.sin(angle)*dist
  tips.push([tx,ty,u,v,col])
  }
@@ -2370,11 +2402,59 @@ if(h.ready){
  dot(xx,zz,17,ink);dot(xx,zz,13,edge);bolt(xx,zz)}
  dot(u,v,17,ink);dot(u,v,14,c);dot(u,v,8,iron);bolt(u,v)
  }
- dot(x0,y0,51,ink);dot(x0,y0,48,green[1]);dot(x0,y0,44,'#113437')
- for(let j=0;j<7;j++)for(let k=0;k<10;k++){let a=t*.3+j+k*.03;rect(x0+35*Math.cos(a),y0+35*Math.sin(a),2,2,green[2])}
- dot(x0,y0,18,red[0]);dot(x0,y0,10+Math.round(3*Math.sin(t*4)),ruby)
- dot(x0-17,y0-21,6,pale)
- if(o.crack>0)for(let j=0;j<7;j++)beam(x0,y0,46,j*.9,2,red[2])
+ // Draw the shell in radial strips. Each stressed pad dents only its contact patch.
+ const radius=62,stress=knuckles.map((_,j)=>live?contact(o,j).squeeze:0)
+ const dent=stress.map(v=>v>0?Math.min(16,3+v*.54):0)
+ let shell=limbsShell
+ let sig=dent.map(v=>v.toFixed(2)).join(',')
+ if(!shell||shell.sig!==sig){
+ let image=document.createElement('canvas');image.width=image.height=130
+ let ctx=image.getContext('2d')
+ function spot(a,b,c){ctx.fillStyle=c;ctx.fillRect(64+Math.round(a),64+Math.round(b),2,2)}
+ for(let j=-42;j<=42;j++){
+ let a=Math.floor(Math.sqrt(42**2-j*j))
+ ctx.fillStyle='#103434';ctx.fillRect(65-a,65+j,2*a+1,1)
+ }
+ for(let k=0;k<440;k++){
+ let a=k*Math.PI/220,dx=Math.cos(a),dy=Math.sin(a),deform=0
+ for(let j=0;j<5;j++)if(dent[j]){
+ let align=dx*Math.cos(knuckles[j])+dy*Math.sin(knuckles[j])
+ if(align>.91)deform+=dent[j]*((align-.91)/.09)**2
+ }
+ let r=radius-deform
+ let light=dx+dy<-.65
+ for(let d=40;d<=r;d++){
+ let c=d>r-3?(light?paper:green[2]):d>r-8?green[1]:d>r-13?'#1e565a':'#103434'
+ spot(dx*d,dy*d,c)
+ }
+ }
+ shell=limbsShell={sig,image}
+ }
+ p.drawImage(shell.image,Math.round(ballX)-65,Math.round(ballY)-65)
+ let drift=slip*6*Math.sin(t*15)
+ for(let j=0;j<7;j++)for(let k=0;k<10;k++){let a=t*.3+j+k*.03;rect(ballX+40*Math.cos(a),ballY+drift+40*Math.sin(a),2,2,green[2])}
+ dot(ballX,ballY+drift,19,red[0]);dot(ballX,ballY+drift,10+Math.round(3*Math.sin(t*4)),ruby)
+ dot(ballX-22,ballY-30,7,pale);dot(ballX-32,ballY-19,3,pale)
+ for(let j=0;j<5;j++){
+ let a=knuckles[j],dx=Math.cos(a),dy=Math.sin(a),q=contact(o,j)
+ if(!live||q.gap>0)continue
+ let r=radius-dent[j],u=ballX+r*dx,v=ballY+r*dy
+ let width=5+Math.round(Math.min(14,q.load)*.44)
+ rod(u-dy*width,v+dx*width,u+dy*width,v-dx*width,4,bone)
+ if(stress[j]<=0)continue
+ let length=22+Math.min(19,stress[j]*1.3)+o.crack*9
+ let x=u,y=v
+ for(let k=1;k<=5;k++){
+ let offset=k%2?4:-3,dist=length*k/5
+ let a1=u-dx*dist-dy*offset,b1=v-dy*dist+dx*offset
+ rod(x,y,a1,b1,4,ink);rod(x,y,a1,b1,2,pale)
+ if(k===2||k===4){
+ let branch=(k===2?1:-1)*length*.36
+ rod(a1,b1,a1-dx*9-dy*branch,b1-dy*9+dx*branch,2,paper)
+ }
+ x=a1;y=b1
+ }
+ }
  panel(812,315,120,222,iron);rect(861,342,17,162,ink)
  let y=357+Math.round(o.test*98)
  panel(823,y-16,98,36,live?ruby:steel);rect(835,y-6,72,9,red[0])
@@ -2726,15 +2806,19 @@ if(location.hash==='#convoyeur'){
  Object.assign(group[2].state,{air:87,sleeve:40/51,work:5,cycles:3,doors:1,gear:1,speed:1,chain:4})
  net.autonomous=true
  for(let j=0;j<620;j++)step(.025)
- if(location.hash==='#colonne'||location.hash==='#organes'){
+ if(location.hash==='#colonne'||['#main','#organes'].includes(location.hash)){
  Object.assign(net.h,{bolted:true,lift:1,cell:12,split:.5,teeth:3,ready:true,valves:[true,true,true]})
  Object.assign(forge(),{bones:12,locks:3,steps:15,seen:3})
  step(.025)
  lens={x:2400,z:1,target:2}
- if(location.hash==='#organes'){
+ if(['#main','#organes'].includes(location.hash)){
  let n=nerves();n.alive=true;n.wake=1
  n.nodes.forEach(v=>Object.assign(v,{pin:true,lock:1,open:true,gap:1,rot:0,turn:0}))
  lens={x:1440,z:1/3,target:-1}
+ if(location.hash==='#main'){
+ let o=limbs();o.feed[0]=true;o.level[0]=1;step(.025)
+ lens={x:2400,y:891,z:1,target:4}
+ }
  }
  }
  if(location.hash==='#seuil'){
