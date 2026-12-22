@@ -1340,7 +1340,7 @@ get covered(){return id===0&&tray},get config(){return c},get draft(){return dra
 load(data){if(data&&valid(data.c)){c=data.c;s=data.s;mode=data.mode}},
 get stash(){return {s,c,mode}},get dragging(){return !!drag},setSound(v){audioOn=v;if(ac)master.gain.setTargetAtTime(0,ac.currentTime,.02)},activate(){audio();hover=-1}}
 }
-const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#main','#organes','#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
+const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#oeil','#main','#organes','#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
 let active=0,paused=false,sound=true,devMode=false,net,group,stamp=0,painted=0,savedAt=0,dirty=true,devWasPaused=false,announce='',until=0
 const defaults=[6,4,24,18,30,22,2.24,1200,32,2,12,3,3,3],fields=['Distillation (ml/s)','Absorption (ml/s)','Réserve (ml)','Coût moteur','Coût distillation','Coût absorption','Hausse du coût ×','Première mue (échos)','Levage (impulsions)','Transmission auxiliaire ×','Cuve centrale (ml)','Sérum par battement (ml)','Battements requis (1–6)','Rendement du cœur ×']
 function networkFields(values){$('tuning').innerHTML=fields.map((name,i)=>'<label>'+name+'<input type="number" step="any" value="'+values[i]+'"></label>').join('')}
@@ -1609,7 +1609,95 @@ function limbs(){
  return net.forge.organs??={feed:[false,false],power:[0,0],level:[0,0],focus:[0,5,1],mirror:[1,4,0],cord:[0,0,0,0,0],test:0,crack:0,done:[false,false],lift:0}
 }
 const focal=[4,1,3],aim=[3,2,4],grasp=[3,5,2,4,3]
-function aligned(o,j){return o.focus[j]===focal[j]&&o.mirror[j]===aim[j]}
+// A shared monochrome image projected by the three optical paths.
+let negatives
+function develop(){
+ const side=128,raw=new Float32Array(side*side)
+ function ink(x,y,value){
+ x=Math.round(x)+64;y=Math.round(y)+64
+ if(x>=0&&x<side&&y>=0&&y<side)raw[y*side+x]=value
+ }
+ for(let sign of [-1,1]){
+ for(let y=-42;y<=39;y++)for(let x=0;x<=53;x++){
+ let v=0
+ if(x<4&&y>=-22&&y<=26)v=y%4===0?94:212
+ if(x>=4){
+ let top=-10-.96*x+.005*x*x,bottom=12-.3*x
+ if(y>=top&&y<=bottom&&x<49-.013*(y+31)**2){
+ let d=(y-top)/(bottom-top)
+ v=62
+ if(d<.09||d>.91||x>46-.013*(y+31)**2)v=226
+ if(Math.abs(Math.sin(d*13+x*.038))<.15)v=152
+ let r=Math.hypot(x-30,(y+15)*1.13)
+ if(r<10)v=r>8?243:r>5?58:r>2?226:0
+ }
+ let h=Math.hypot((x-18)*.9,(y-16)*1.2)
+ if(h<15&&y>bottom+1)v=h>12?203:h<4?247:Math.sin(x*.71+y*.5)>.74?116:43
+ if(y>21&&y<38&&Math.abs(x-21-(y-21)*.48)<1.9)v=200
+ }
+ if(v)ink(x*sign,y,v)
+ }
+ for(let k=0;k<23;k++){
+ let x=2+k*.69,y=-21-k+Math.pow(k/8,2)
+ ink(sign*x,y,238);ink(sign*x,y+1,158)
+ }
+ for(let j=0;j<=14;j++)for(let y=-8;y<=8;y++){
+ let h=8-j*j/26
+ if(Math.abs(y)<=h)ink(j*sign,y,Math.abs(y)>h-2?242:j<3?0:204)
+ }
+ }
+ let scans=[]
+ for(let rad=0;rad<=10;rad++){
+ let image=raw.slice()
+ for(let pass=0;pass<4&&rad;pass++){
+ let output=new Float32Array(image.length),r=pass<2?rad:Math.ceil(rad*.5)
+ for(let y=0;y<side;y++)for(let x=0;x<side;x++){
+ let sum=0
+ for(let k=-r;k<=r;k++){
+ let a=pass%2?x:x+k,b=pass%2?y+k:y
+ if(a>=0&&b>=0&&a<side&&b<side)sum+=image[b*side+a]
+ }
+ output[y*side+x]=sum/(2*r+1)
+ }
+ image=output
+ }
+ scans.push(image)
+ }
+ let c=document.createElement('canvas');c.width=c.height=128
+ let ctx=c.getContext('2d')
+ return {scans,c,ctx,map:ctx.createImageData(128,128)}
+}
+function rayError(o,j){
+ let d=o.focus[j]-focal[j],e=o.mirror[j]-aim[j]
+ return {d,e,spread:Math.min(10,Math.abs(d)*2.8),shift:Math.round(e*10),scale:1+d*.08}
+}
+function expose(ctx,o){
+ let cache=negatives??=develop(),key=o.focus.concat(o.mirror).join(',')
+ if(cache.key!==key){
+ let colours=[[1,.12,.08],[.05,.74,1],[.58,.48,.06]],rgba=cache.map.data
+ rgba.fill(0)
+ for(let j=0;j<3;j++){
+ let {spread,shift,scale}=rayError(o,j)
+ let a=Math.floor(spread),k=spread-a,lo=cache.scans[a],hi=cache.scans[Math.min(10,a+1)]
+ for(let y=-64;y<64;y++)for(let x=-64;x<64;x++){
+ if(x*x+y*y>62*62)continue
+ let dst=((y+64)*128+x+64)*4
+ if(!j){rgba[dst]=12;rgba[dst+1]=12;rgba[dst+2]=18;rgba[dst+3]=255}
+ let u=64+Math.round(x/scale),v=64+Math.round((y-shift)/scale)
+ if(u<0||u>=128||v<0||v>=128)continue
+ let idx=v*128+u,amount=(lo[idx]*(1-k)+hi[idx]*k)*.88
+ for(let c=0;c<3;c++)rgba[dst+c]+=amount*colours[j][c]
+ }
+ }
+ cache.ctx.putImageData(cache.map,0,0);cache.key=key
+ }
+ ctx.drawImage(cache.c,617,162,256,256)
+}
+
+function aligned(o,j){
+ let {d,e}=rayError(o,j)
+ return Math.abs(d)<.34&&Math.abs(e)<.36
+}
 function columnOutput(f){
  let amount=(f.nerve?.alive?6:3)*f.bones*2**net.moult
  if(grown())for(let i=0;i<2;i++)if(limbs().done[i]&&limbs().power[i]>0)amount*=2
@@ -1638,7 +1726,11 @@ function organTick(dt){
  o.crack=Math.max(0,o.crack-dt)
  if(o.test>0&&!o.done[0]&&grip?.part!=='pull')o.test=Math.max(0,o.test-dt*1.7)
  o.lift+=(Number(o.done[0]&&o.power[0]>0)-o.lift)*Math.min(1,dt*3)
- if(o.power[1]>0&&o.level[1]>=1&&!o.done[1]&&focal.every((_,j)=>aligned(o,j)))finishOrgan(1)
+ if(!o.done[1]){
+ let clear=o.power[1]>0&&o.level[1]>=1&&focal.every((_,j)=>aligned(o,j))
+ o.exposure=clear&&!grip?(o.exposure||0)+dt:0
+ if(o.exposure>.65){o.focus=focal.slice();o.mirror=aim.slice();finishOrgan(1)}
+}
 }
 function finishOrgan(i){
  let o=limbs()
@@ -1688,8 +1780,9 @@ function organMove(d){
  a[j]=next
  return
  }
- let next=Math.max(0,Math.min(5,Math.round(d.base+(rail?dx/44:dy/20))))
- if(next!==a[j]){a[j]=next;clank(125+next*37,.08)}
+ let next=Math.max(0,Math.min(5,d.base+(rail?dx/44:dy/20)))
+ if(Math.floor(next)!==Math.floor(a[j]))clank(153,.075)
+ a[j]=next
 }
 function organRelease(d,x,y){
  let o=limbs();d.x=x;d.y=y;organMove(d)
@@ -2319,7 +2412,7 @@ if(h.ready){
  let rays=['#ff6756','#61e8dc','#ffcd57']
  for(let j=0;j<3;j++){
  let col=on?rays[j]:edge,b=135+155*j,l=168+44*o.focus[j],m=b-50+20*o.mirror[j],dr=o.focus[j]-focal[j],dy=o.mirror[j]-aim[j]
- let x0=center+dr*23,y0=cy+dy*24
+ let x0=center,y0=cy+dy*20
  panel(133,b-66,288,133,steel);rect(141,b-57,273,113,ink)
  panel(430,b-65,99,130,iron);rect(448,b-54,60,108,ink)
  for(let k=0;k<6;k++){
@@ -2330,8 +2423,8 @@ if(h.ready){
  if(on){
  for(let k of [-1,0,1]){
  rod(153,b+k*8,l,b+k*15,2,col)
- rod(l,b+k*15,477,m+dr*k*4,2,col)
- rod(477,m+dr*k*4,x0,y0+dr*k*5,2,col)
+ rod(l,b+k*15,477,m+dr*k*3,2,col)
+ rod(477,m+dr*k*3,x0,y0+dr*k*13,2,col)
  }
  for(let k=0;k<4;k++){let q=((t*1.35+k*.25)%1);rect(476+q*(x0-477),m+q*(y0-m),4,4,pale)}
  }
@@ -2341,10 +2434,21 @@ if(h.ready){
  panel(469,b-61,15,122,steel)
  let angle=(dy*5+10*(j-1))
  rod(456,m+angle,497,m-angle,11,ink);rod(456,m+angle,497,m-angle,6,on?glass:edge);dot(477,m,7,col);bolt(477,m)
- dot(410,b-54,6,aligned(o,j)&&on?green[2]:ink)
- if(on&&!o.done[1]){
- for(let k=0;k<100;k++){let a=k*.06283,r=26+Math.abs(dr)*5;rect(x0+r*Math.cos(a),y0+r*Math.sin(a),3,3,col)}
- dot(x0,y0,5,col)}
+ }
+ if(on){
+ expose(p,o)
+ for(let side of [-1,1]){
+ rect(center+side*123-6,cy-1,13,2,bone)
+ if(!o.done[1]){
+ for(let k=0;k<8;k++)rect(center+side*(43+10*k),cy,4,1,'#b8b2a1')
+ for(let k=-13;k<=13;k++){
+ let w=30-Math.round(k*k*.085)
+ rect(center+side*w,cy+k,2,1,'#d9cbb1')
+ }
+ rect(center+side*31-3,cy,7,1,pale)
+ }
+ rect(center-1,cy+side*123-6,2,13,bone)
+ }
  }
  socket(1)
  for(let j=0;j<12;j++){
@@ -2352,10 +2456,7 @@ if(h.ready){
  let x=center+Math.cos(a)*153,y=cy+Math.sin(a)*153
  rod(x,y,center+Math.cos(a+s)*126,cy+Math.sin(a+s)*126,12,iron);bolt(x,y)}
  if(o.done[1]&&on){
- dot(center,cy,119,red[0])
- for(let j=0;j<26;j++)beam(center,cy,117,j*Math.PI/13+t*.04,3,ruby)
- dot(center,cy,92,ink)
- p.save();p.translate(-1920,594);iris(p,6,81,t);p.restore()
+ p.save();p.translate(-1920,594);iris(p,6,27,t);p.restore()
  }else if(!on){rect(center-105,cy-5,210,10,iron);rect(center-93,cy,186,3,bone)}
  }
  function hand(){
@@ -2806,15 +2907,19 @@ if(location.hash==='#convoyeur'){
  Object.assign(group[2].state,{air:87,sleeve:40/51,work:5,cycles:3,doors:1,gear:1,speed:1,chain:4})
  net.autonomous=true
  for(let j=0;j<620;j++)step(.025)
- if(location.hash==='#colonne'||['#main','#organes'].includes(location.hash)){
+ if(location.hash==='#colonne'||['#oeil','#main','#organes'].includes(location.hash)){
  Object.assign(net.h,{bolted:true,lift:1,cell:12,split:.5,teeth:3,ready:true,valves:[true,true,true]})
  Object.assign(forge(),{bones:12,locks:3,steps:15,seen:3})
  step(.025)
  lens={x:2400,z:1,target:2}
- if(['#main','#organes'].includes(location.hash)){
+ if(['#oeil','#main','#organes'].includes(location.hash)){
  let n=nerves();n.alive=true;n.wake=1
  n.nodes.forEach(v=>Object.assign(v,{pin:true,lock:1,open:true,gap:1,rot:0,turn:0}))
  lens={x:1440,z:1/3,target:-1}
+ if(location.hash==='#oeil'){
+ let o=limbs();o.feed[1]=true;o.level[1]=1;step(.025)
+ lens={x:2400,y:-297,z:1,target:3}
+ }
  if(location.hash==='#main'){
  let o=limbs();o.feed[0]=true;o.level[0]=1;step(.025)
  lens={x:2400,y:891,z:1,target:4}
