@@ -1340,7 +1340,7 @@ get covered(){return id===0&&tray},get config(){return c},get draft(){return dra
 load(data){if(data&&valid(data.c)){c=data.c;s=data.s;mode=data.mode}},
 get stash(){return {s,c,mode}},get dragging(){return !!drag},setSound(v){audioOn=v;if(ac)master.gain.setTargetAtTime(0,ac.currentTime,.02)},activate(){audio();hover=-1}}
 }
-const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#volume','#oeil','#main','#organes','#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
+const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#tendons','#volume','#oeil','#main','#organes','#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
 let active=0,paused=false,sound=true,devMode=false,net,group,stamp=0,painted=0,savedAt=0,dirty=true,devWasPaused=false,announce='',until=0
 const defaults=[6,4,24,18,30,22,2.24,1200,32,2,12,3,3,3],fields=['Distillation (ml/s)','Absorption (ml/s)','Réserve (ml)','Coût moteur','Coût distillation','Coût absorption','Hausse du coût ×','Première mue (échos)','Levage (impulsions)','Transmission auxiliaire ×','Cuve centrale (ml)','Sérum par battement (ml)','Battements requis (1–6)','Rendement du cœur ×']
 function networkFields(values){$('tuning').innerHTML=fields.map((name,i)=>'<label>'+name+'<input type="number" step="any" value="'+values[i]+'"></label>').join('')}
@@ -2943,7 +2943,7 @@ let dt=Math.min(.25,(t-stamp)/1000);stamp=t;let elapsed=dt
 while(dt>0&&!paused){let slice=Math.min(.025,dt);step(slice);dt-=slice}
 hullTick(elapsed)
 $('hull').hidden=!orbit
-$('hull').textContent='← Façade'
+$('hull').textContent=['inside','pass'].includes(orbit?.mode)?'← Extérieur':'← Façade'
 if(orbit){$('pan').hidden=true;$('zoom').hidden=true}
 let refresh=dirty||t-painted>=100
 for(let i=0;i<3;i++){
@@ -2981,6 +2981,222 @@ function sendFirst(){
 function forgetFirst(){clearTimeout(waiting?.timer);waiting=null}
 // The five rooms keep their live canvas coordinates on the front plane.
 // All other surfaces share a small procedurally painted pixel atlas.
+// Four service doors. The same local axes drive the mesh and touch coordinates.
+const doors=[
+ [[972,275,430],[0,0,1],[0,1,0]],
+ [[276,275,430],[0,0,-1],[0,1,0]],
+ [[624,14,430],[-1,0,0],[0,0,1]],
+ [[624,556,430],[-1,0,0],[0,0,-1]]
+]
+function retina(){return net.retina??={locks:[false,false,false,false],entered:false}}
+function eyePose(o){
+ let s=Math.sin(o.a),c=Math.cos(o.a),h=Math.cos(o.b),v=Math.sin(o.b)
+ let dx=s*h-144/1490,dy=v-22/1490,back=-c*h
+ const locks=retina().locks
+ let pull=[dx,-dx,dy,-dy].map((n,i)=>locks[i]?0:smoothHull((n-.27-.055*locks.filter(Boolean).length)/.45)*smoothHull((back+.11)/.34))
+ return {pull,dx,dy,back,locks,open:locks.every(Boolean)}
+}
+function doorPoint(i,u,v){
+ let [center,right,down]=doors[i]
+ return center.map((x,j)=>x+(u-64)*1.5*right[j]+(v-64)*1.5*down[j])
+}
+function hullProject(o,[x,y,z]){
+ x-=480;y-=297;z-=224
+ let c=Math.cos(o.a),s=Math.sin(o.a),h=Math.cos(o.b),v=Math.sin(o.b),d=c*z-s*x
+ let scale=o.z/(1+(d*h+y*v)/1490)
+ return [480+(c*x+s*z)*scale,297+(h*y-v*d)*scale]
+}
+function doorUV(o,i,x,y){
+ // Inverse perspective using a ray from the camera to the selected door.
+ let c=Math.cos(o.a),s=Math.sin(o.a),h=Math.cos(o.b),v=Math.sin(o.b)
+ let cam=[480+1490*s*h,297-1490*v,224-1490*c*h]
+ let X=(x-480)/o.z,Y=(y-297)/o.z
+ let ray=[c*X+s*v*Y-1490*s*h,h*Y+1490*v,s*X-c*v*Y+1490*c*h]
+ let [center,right,down]=doors[i],axis=i<2?0:1
+ let gap=center[axis]-cam[axis]
+ if(gap*[ -1,1,1,-1 ][i]<120)return null
+ let r=gap/ray[axis]
+ if(r<=0)return null
+ let delta=center.map((a,j)=>cam[j]+r*ray[j]-a)
+ return [right,down].map(axis=>64+axis.reduce((sum,n,j)=>sum+n*delta[j],0)/1.5)
+}
+function catchTendon(o,x,y){
+ let pose=eyePose(o)
+ for(let i=0;i<4;i++){
+ let uv=doorUV(o,i,x,y)
+ if(!uv||pose.locks[i])continue
+ let [u,v]=uv
+ if(u<0||u>128||v<0||v>128)continue
+ let radius=Math.hypot(u-64,v-64)
+ if(!(i===0?radius>15&&radius<62:i===1?Math.abs(u-64)<47&&v<65:i===2?Math.abs(u-64)<46&&v>62:Math.abs(u-64)>8&&Math.abs(v-64)<42))continue
+ if(pose.pull[i]<.62){clank(63,.36);o.strain={i,t:roomTime};o.drag=true;return}
+ o.tool={i,u,v,angle:Math.atan2(v-64,u-64),travel:0,q:0}
+ clank(164,.14);return
+ }
+}
+function pullTendon(o,x,y){
+ let m=o.tool,uv=doorUV(o,m.i,x,y)
+ if(!uv||m.q===1)return
+ let [u,v]=uv,last=m.q
+ if(m.i===0){
+ let a=Math.atan2(v-64,u-64),d=a-m.angle
+ if(Math.hypot(u-64,v-64)>11)m.travel+=Math.atan2(Math.sin(d),Math.cos(d))
+ m.angle=a;m.q=hullUnit(Math.abs(m.travel)/3.7)
+ }else m.q=hullUnit(m.i===1?(v-m.v)/61:m.i===2?(m.v-v)/60:(u-m.u)*Math.sign(m.u-64)/30)
+ if(m.q===1){
+ retina().locks[m.i]=true;clank(94,.8);clank(356,.45);write()
+ if(retina().locks.every(Boolean)){o.unseal=roomTime;clank(48,2.4)}
+ }else if(Math.floor(m.q*7)!==Math.floor(last*7))clank(110+m.i*35+m.q*85,.1)
+}
+function pupilPath(o,dt){
+ let pose=eyePose(o)
+ if(!pose.open||pose.back<.32||o.mode!=='free')return
+ let error=Math.hypot(pose.dx,pose.dy),a=o.align||0
+ if(error<.068&&!o.points.size){
+ o.align=Math.min(1,a+dt*1.12)
+ const targetB=Math.asin(22/1490),targetA=Math.PI-Math.asin(144/1490/Math.cos(targetB))
+ o.a+=Math.atan2(Math.sin(targetA-o.a),Math.cos(targetA-o.a))*Math.min(1,dt*4)
+ o.b+=(targetB-o.b)*Math.min(1,dt*4)
+ }
+ else o.align=Math.max(0,a-dt*3)
+ if(a<.3&&o.align>=.3)clank(336,.7)
+ if(o.align===1){
+ o.mode='pass';o.t=0;o.entry=[...hullProject(o,[624,275,528]),o.z];hullRumble();clank(76,2)
+ }
+}
+function drawPupil(o){
+ let pose=eyePose(o)
+ if(!pose.open||pose.back<.31||o.f<.99)return
+ let p=pen,t=roomTime,going=o.mode==='pass'||o.mode==='inside'
+ let u=going?(o.reduced?1:hullUnit(o.t/4.6)):0
+ let q=smoothHull(u*2.7),dolly=going?Math.max(0,(u-.32)/.68):0
+ let [cx,cy]=hullProject(o,[624,275,528])
+ let zoom=1+q*1.8
+ let X=cx+(480-cx)*q,Y=cy+(297-cy)*q
+ let distance=1186-1700*smoothHull(dolly),focal=o.z*1490*zoom
+ // Project the same coaxial rings through the aperture, then fly along their axis.
+ function project(x,y,depth){
+ if(!going)return hullProject(o,[624-x,275+y,528-depth])
+ let [rx,ry]=hullProject(o,[624-x,275+y,528-depth])
+ let scale=focal/Math.max(1,distance+depth)
+ return [X+(rx-cx)*zoom*(1-q)+x*scale*q,Y+(ry-cy)*zoom*(1-q)+y*scale*q]
+ }
+ function path(depth,r){
+ p.beginPath()
+ for(let j=0;j<64;j++){
+ let a=j*Math.PI/32
+ let [x,y]=project(r*Math.cos(a),r*Math.sin(a),depth)
+ p.lineTo(Math.round(x),Math.round(y))
+ }
+ p.closePath()
+ }
+ p.save()
+ if(going&&distance>0){
+ let frameScale=zoom*1186/Math.max(100,distance)
+ p.translate(X,Y);p.scale(frameScale,frameScale);p.translate(-cx,-cy)
+ p.drawImage(world,0,0);p.restore();p.save()
+ }
+ if(distance>0){
+ let iris=o.reduced?1:smoothHull((roomTime-(o.unseal??-1))/.7)
+ path(0,6+78*iris);p.clip()
+ }
+ p.fillStyle='#07060b';p.fillRect(0,0,960,594)
+ for(let j=0;j<=4;j++){
+ let depth=j*106
+ if(distance+depth<=0)continue
+ let r=76-j*7
+
+ for(let k=0;k<24;k++){
+ let a=k*Math.PI/12
+ p.beginPath();p.moveTo(...project((r+9)*Math.cos(a),(r+9)*Math.sin(a),depth))
+ p.lineTo(...project((r+9)*Math.cos(a),(r+9)*Math.sin(a),depth+106))
+ p.lineWidth=Math.max(1,3*focal/(distance+depth))
+ p.strokeStyle=k%3?'#3c2226':'#754136';p.stroke()
+ }
+ for(let [w,color] of [[11,'#211922'],[7,'#85513a'],[3,j%2?'#ffb056':'#ba5741']]){
+ path(depth,r+w);pathInner(depth,r)
+ p.fillStyle=color;p.fill('evenodd')
+ }
+ for(let k=0;k<12;k++){
+ let a=k*Math.PI/6+t*(j%2?-.08:.08)
+ let [x,y]=project((r+4)*Math.cos(a),(r+4)*Math.sin(a),depth)
+ let w=Math.max(2,Math.round(4*focal/(distance+depth)))
+ p.fillStyle=o.align>.1?'#fff5ce':k%3?'#3e2525':'#ffd797'
+ p.fillRect(Math.round(x-w/2),Math.round(y-w/2),w,w)
+ }
+ path(depth,r);p.clip()
+ }
+ let [ix,iy]=project(0,0,424)
+ let size=Math.min(1,Math.max(.05,52*focal/Math.max(1,distance+424)/297))
+ p.save();p.translate(ix,iy);p.scale(size,size);p.translate(-480,-297)
+ innerRoom(p,t,o);p.restore()
+ function pathInner(depth,r){
+ for(let j=0;j<64;j++){
+ let a=j*Math.PI/32,pt=project(r*Math.cos(a),r*Math.sin(a),depth)
+ if(!j)p.moveTo(...pt);else p.lineTo(...pt)
+ }
+ p.closePath()
+ }
+ p.restore()
+ if(going&&u===1&&o.mode==='pass'){
+ o.mode='inside';retina().entered=true;write();clank(45,2)
+ }
+}
+let innerCanvas
+function innerRoom(p,t,o){
+ if(!innerCanvas){innerCanvas=document.createElement('canvas');innerCanvas.width=320;innerCanvas.height=198}
+ let g=innerCanvas.getContext('2d')
+ function rect(x,y,w,h,c){g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)}
+ function line(x,y,a,b,w,c){
+ let n=Math.max(Math.abs(a-x),Math.abs(y-b),1)
+ for(let j=0;j<=n;j++)rect(x+(a-x)*j/n-w/2,y+(b-y)*j/n-w/2,w,w,c)
+ }
+ function disc(x,y,r,c){for(let j=-r;j<=r;j++){let w=Math.floor(Math.sqrt(r*r-j*j));rect(x-w,y+j,w*2+1,1,c)}}
+ let pulse=Math.pow(Math.max(0,Math.sin(t*4.7)),6),dx=o.peekX||0,dy=o.peekY||0
+ let x=160+dx,y=99+dy+Math.round(2*Math.sin(t*2)),ink='#0b080f'
+ rect(0,0,320,198,ink)
+ for(let j=0;j<36;j++){
+ let a=j*Math.PI/18
+ line(160,99,160+211*Math.cos(a),99+211*Math.sin(a),j%2?4:9,j%2?'#211620':'#341e25')
+ }
+ for(let r of [90,78,59]){
+ disc(160+dx*.32,99+dy*.32,r,'#674135');disc(160+dx*.32,99+dy*.32,r-2,ink)
+ for(let j=0;j<36;j++){
+ let a=j*Math.PI/18+t*(r%2?-.07:.05)
+ rect(158+dx*.32+r*Math.cos(a),97+dy*.32+r*Math.sin(a),4,4,j%3?'#41242a':'#ffc775')
+ }
+ }
+ for(let side of [-1,1]){
+ for(let j=0;j<7;j++){
+ let end=160+side*(45+18*j)+dx*1.5,top=j%2?199:0
+ for(let k=0;k<92;k++){
+ let u=k/91,X=x+(end-x)*u,Y=y+(top-y)*u*u+(j-3)*9*Math.sin(Math.PI*u)
+ rect(X-3,Y-3,7,7,j%2?'#702b2c':'#2d4b4c')
+ rect(X-2,Y-3,4,2,(k+Math.floor(t*23))%34<3?'#ffdd9b':j%2?'#c65237':'#59807a')
+ }
+ }
+ for(let j=0;j<3;j++){
+ let a=side<0?j*14-3:307-j*14
+ rect(a,0,14,198,ink);rect(a+1,0,10,198,'#34272a');rect(a+2,0,2,198,'#947155')
+ for(let k=0;k<5;k++)rect(a,7+j*8+k*41,13,5,'#61463b')
+ }
+ }
+ let r=32+Math.round(pulse*4)
+ disc(x,y,r+6,ink);disc(x,y,r+3,'#da7346');disc(x,y,r+1,'#481c25')
+ for(let j=-r;j<=r;j++){
+ let w=Math.round(Math.sqrt(r*r-j*j))
+ rect(x-w,y+j,w*2,1,j%5?'#902d2c':'#531d24')
+ rect(x-w+2,y+j,Math.round(w*.36),1,j%5?'#e65935':'#962528')
+ }
+ for(let j=-22;j<=22;j++){
+ let h=Math.round(Math.sqrt(1-(j/22)**2)*(10+pulse*5))
+ rect(x+j,y-h,1,2*h+1,'#ffdb85')
+ }
+ disc(x,y,9,ink);disc(x-3,y-3,2,'#fff7dd')
+ for(let j=0;j<40;j++)rect((j*79+Math.sin(t+j)*8)%320,198-(t*8+j*37)%199,1,1,'#efa65d')
+ p.imageSmoothingEnabled=false;p.drawImage(innerCanvas,0,0,960,594)
+}
+
 function makeHull(){
  const surface=document.createElement('canvas')
  surface.width=960;surface.height=594
@@ -3075,11 +3291,66 @@ function makeHull(){
  }
  wheel(64,64,51,-t*.14)
  for(let [r,c] of [[40,black],[37,'#61232b'],[31,'#af4031'],[26,black]])disc(64,64,r,c)
- for(let j=-24;j<=24;j++){
- let h=Math.round((1-(j/24)**2)*14*Math.min(1,Math.abs(Math.sin(t*.65))*7))
- rect(64+j,64-h,1,2*h,ivory)
+ let {dx,dy,locks,open}=eyePose(orbit)
+ let blink=Math.min(1,Math.abs(Math.sin(t*.65))*10)
+ let ax=64-Math.round(Math.max(-1,Math.min(1,dx*1.6))*(locks[dx>0?0:1]?0:15))
+ let ay=64-Math.round(Math.max(-1,Math.min(1,dy*1.6))*(locks[dy>0?2:3]?0:12))
+ for(let i=0;i<4;i++){
+ let x=[13,115,64,64][i],y=[64,64,13,115][i]
+ disc(x,y,9,black);disc(x,y,7,locks[i]?gold:'#913933');disc(x,y,4,iron)
+ if(locks[i])rect(x-6,y-2,12,4,ivory)
  }
- rect(60+5*Math.sin(t*.7),48,8,32,black)
+ if(!open){
+ for(let j=-38;j<=38;j++){
+ let w=Math.sqrt(1-(j/38)**2),top=Math.round(w*(locks[2]?32:21*blink)),bottom=Math.round(w*(locks[3]?32:21*blink))
+ for(let y=64-top;y<=64+bottom;y++){
+ let dist=Math.hypot(j+64-ax,y-ay)
+ rect(j+64,y,1,1,dist<9?black:dist<12?'#ab422b':dist<16?'#ff9b40':Math.abs(j)>31?'#c37851':ivory)
+ }
+ }
+ rect(ax-5,ay-6,4,4,ivory)
+ }else disc(64,64,39,black)
+ }else if(k>=10&&k<=13){
+ let i=k-10,pose=eyePose(orbit),locked=pose.locks[i],m=orbit.tool
+ let q=locked?1:m?.i===i?m.q:0,slack=pose.pull[i],red=locked?gold:'#df5141'
+ rect(4,4,120,120,black);rect(6,6,116,116,iron);rect(10,10,108,108,black)
+ for(let x of [6,122])for(let y of [6,122])disc(x,y,3,rim)
+ let shake=orbit.strain?.i===i&&t-orbit.strain.t<.4
+ let point=(x,y)=>i===0?[128-y,x]:i===1?[y,x]:i===2?[x,128-y]:[x,y]
+ let prev=point(64,0)
+ for(let j=1;j<=16;j++){
+ let bend=Math.sin(j*Math.PI/16)*(slack*30+(1-slack)*Math.sin(t*35+j*.9)*(shake?9:1))
+ let next=point(64+bend,j*4)
+ line(...prev,...next,8,'#61232b');line(...prev,...next,4,red);prev=next
+ }
+ if(i===0){
+ let a=m?.i===0?m.travel:q*3.7
+ wheel(64,64,43,a)
+ let x=64+39*Math.cos(a),y=64+39*Math.sin(a)
+ line(64,64,x,y,8,gold);disc(x,y,10,black);disc(x,y,8,ivory)
+ }else if(i===1||i===2){
+ let y=Math.round(i===1?32+q*61:94-q*60)
+ for(let x of [29,94]){rect(x,16,6,96,rim);rect(x+1,16,2,96,ivory)}
+ if(i===1){rect(56,12,16,y-8,rim);rect(58,12,4,y-8,ivory)}
+ else for(let j=12;j<y;j+=8){rect(45,j,6,6,gold);rect(77,j,6,6,gold)}
+ rect(20,y-16,88,32,iron);rect(21,y-15,86,28,gold);rect(24,y-12,80,22,'#734231')
+ for(let j=-1;j<=1;j++)line(54,y-4*j,75,y-4*j,2,ivory)
+ if(i===2)for(let x=28;x<104;x+=12)line(x,y+14,x+7,y+6,5,black)
+ }else{
+ for(let side of [-1,1]){
+ let x=64+side*(4+q*30)
+ rect(x-(side<0?36:0),33,36,64,rim)
+ for(let j=38;j<=92;j+=12)rect(x-(side<0?4:3),j,7,6,ivory)
+ rect(x+side*18-6,40,12,49,gold);rect(x+side*18-2,43,4,43,ivory)
+ }
+ }
+ // The ratchet physically lifts out of the way as the tendon goes slack.
+ for(let side of [-1,1]){
+ let y=64+side*(locked?43:32+slack*27)
+ rect(48,y-5,32,11,black);rect(50,y-4,28,8,locked?gold:'#8f3433')
+ rect(52,y-4,24,2,locked?ivory:'#ff7960')
+ }
+ if(locked){rect(36,59,56,11,black);rect(38,60,52,7,gold);disc(64,64,7,ivory);disc(64,64,4,iron)}
  }else if(k>=5&&k<=8){
  let colors=[['#623829','#bf7951','#ffd990'],['#174749','#42aca2','#c0fff3'],['#53212b','#b54537','#ff9164'],['#262028','#514249','#91806b']][k-5]
  rect(0,0,128,128,colors[0]);rect(13,0,82,128,colors[1]);rect(23,0,13,128,colors[2])
@@ -3144,8 +3415,8 @@ function makeHull(){
  for(let i=0;i<4;i++){
  let x=65+i*24,y=246+i*31
  box(x,256,256,15,y-238,15,7,7)
- box(x,y,256,15,15,194,7,7,7,7)
- box(x,y,450,482-x,15,15,7,7,7,7)
+ box(x,y,256,15,15,54,7,7,7,7)
+ box(x,y,310,482-x,15,15,7,7,7,7)
  box(913-i*20,337,314,13,96+i*24,13,6,6)
  }
  for(let i=0;i<3;i++){
@@ -3153,8 +3424,34 @@ function makeHull(){
  box(675+i*32,12,228,24,24,131,5,5,5,5)
  box(675+i*32,12,359,24,84,24,5,5)
  }
+ // The exposed cable bends under its own weight when the eye turns.
+ function tendons(){
+ let pose=eyePose(orbit)
+ for(let i=0;i<4;i++){
+ let dx=[1,-1,0,0][i],dy=[0,0,-1,1][i],end=doors[i][0]
+ let rest=pose.locks[i],slack=pose.pull[i],shake=orbit.strain?.i===i&&roomTime-orbit.strain.t<.4
+ let prev
+ for(let j=0;j<=16;j++){
+ let u=j/16,sag=Math.sin(u*Math.PI),wobble=rest?0:(shake?9:2)*(1-slack)*Math.sin(j*.7+roomTime*31)
+ let x=(624+dx*107)*(1-u)+end[0]*u+(dy?slack*32:0)*sag
+ let y=(275+dy*107)*(1-u)+end[1]*u+(dx?slack*45:0)*sag
+ let z=540-6*u+sag*(slack*25+wobble)
+ let w=rest?6:9
+ let row=[[x-dy*w,y+dx*w,z],[x,y,z+6],[x+dy*w,y-dx*w,z]]
+ if(prev)for(let k=0;k<2;k++)quad(prev[k],prev[k+1],row[k+1],row[k],rest?5:7,k?.78:1.28)
+ prev=row
+ }
+ }
+ }
+ for(let i=0;i<4;i++){
+ let [x,y,z]=doors[i][0]
+ if(i<2)box(i?x+1:x-131,y-96,z-96,130,192,192,8,8,0)
+ else box(x-96,i===2?y+1:y-120,z-96,192,119,192,8,8,0)
+ quad(...[[0,0],[128,0],[128,128],[0,128]].map(([u,v])=>doorPoint(i,u,v)),10+i)
+ }
+ const fixed=data.length
  const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
- gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW)
+ gl.bufferData(gl.ARRAY_BUFFER,(fixed+4*16*2*36)*4,gl.DYNAMIC_DRAW);gl.bufferSubData(gl.ARRAY_BUFFER,0,new Float32Array(data))
  for(let [n,size,offset] of [['pos',3,0],['uv',2,12],['light',1,20]]){
  let i=gl.getAttribLocation(program,n);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,24,offset)
  }
@@ -3171,6 +3468,7 @@ function makeHull(){
  }
  }
  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+ data.length=fixed;tendons();gl.bufferSubData(gl.ARRAY_BUFFER,fixed*4,new Float32Array(data.slice(fixed)))
  gl.drawArrays(gl.TRIANGLES,0,data.length/6)
  // Slow parallax in the shaft behind the hull.
  pen.fillStyle='#08090e';pen.fillRect(0,0,960,594)
@@ -3232,6 +3530,9 @@ function openHull(){
 function closeHull(id){
  const o=orbit
  if(!o||paused||o.mode==='return')return
+ if(o.mode==='inside'||o.mode==='pass'){
+ o.mode='free';o.align=0;o.points.clear();o.a=Math.PI-.38;o.b=.19;o.z=.72;o.rumble?.disconnect();clank(96,.4);return
+ }
  if(o.mode==='free')lastView=[Math.atan2(Math.sin(o.a),Math.cos(o.a)),o.b,o.z]
  o.rumble?.disconnect();o.mode='return';o.id=id;o.t=0;o.points.clear()
  o.from=[Math.atan2(Math.sin(o.a),Math.cos(o.a)),o.b,o.z,o.f??0]
@@ -3278,7 +3579,9 @@ function drawHull(dt){
  }
  }
  pen.save();pen.globalAlpha=smoothHull(o.f*4)
- hullDraw(o.a,o.b,o.z,o.f,roomTime)
+ pupilPath(o,paused?0:dt)
+ if(o.mode==='inside')innerRoom(pen,roomTime,o)
+ else {hullDraw(o.a,o.b,o.z,o.f,roomTime);drawPupil(o)}
  pen.restore()
 }
 function hullTap(x,y){
@@ -3296,12 +3599,18 @@ function hullInput(e){
  let o=orbit
  if(!o||e.target!==world)return
  e.preventDefault();e.stopImmediatePropagation()
- if(paused||devMode||o.mode!=='free')return
+ if(paused||devMode||!['free','inside'].includes(o.mode))return
  let r=world.getBoundingClientRect(),x=(e.clientX-r.left)*960/r.width,y=(e.clientY-r.top)*594/r.height
  let pts=o.points,id=e.pointerId
+ if(o.mode==='inside'){
+ if(e.type==='pointerdown')world.setPointerCapture(id)
+ if(e.type==='pointermove'||e.type==='pointerdown'){o.peekX=(x-480)/28;o.peekY=(y-297)/24}
+ return
+ }
  if(e.type==='wheel'){o.z=Math.max(.36,Math.min(1.65,o.z*Math.exp(-e.deltaY*.001)));return}
  if(e.type==='pointerdown'){
- world.setPointerCapture(id);pts.set(id,[x,y]);o.start=[x,y];o.drag=pts.size>1
+ world.setPointerCapture(id);pts.set(id,[x,y]);o.start=[x,y];o.drag=pts.size>1;o.tool=null
+ if(!o.drag&&eyePose(o).back>-.12)catchTendon(o,x,y)
  world.style.cursor='grabbing';return
  }
  if(!pts.has(id))return
@@ -3309,7 +3618,8 @@ function hullInput(e){
  let [a,b]=pts.get(id)
  if(pts.size===1){
  if(Math.hypot(x-o.start[0],y-o.start[1])>6)o.drag=true
- if(o.drag){o.a+=(x-a)*.006;o.b=Math.max(-1.48,Math.min(1.48,o.b-(y-b)*.006))}
+ if(o.tool)pullTendon(o,x,y)
+ else if(o.drag){o.a+=(x-a)*.006;o.b=Math.max(-1.48,Math.min(1.48,o.b-(y-b)*.006))}
  }else if(pts.size===2){
  let [u,v]=[...pts].find(([j])=>j!==id)[1]
  o.z=Math.max(.36,Math.min(1.65,o.z*Math.hypot(x-u,y-v)/Math.max(1,Math.hypot(a-u,b-v))))
@@ -3317,7 +3627,8 @@ function hullInput(e){
  pts.set(id,[x,y])
  }else{
  pts.delete(id);world.style.cursor='grab'
- if(!o.drag&&e.type==='pointerup')hullTap(x,y)
+ if(!o.drag&&!o.tool&&e.type==='pointerup')hullTap(x,y)
+ o.tool=null
  }
 }
 for(let event of ['pointerdown','pointermove','pointerup','pointercancel','wheel','click'])
@@ -3406,16 +3717,17 @@ if(location.hash==='#convoyeur'){
  Object.assign(group[2].state,{air:87,sleeve:40/51,work:5,cycles:3,doors:1,gear:1,speed:1,chain:4})
  net.autonomous=true
  for(let j=0;j<620;j++)step(.025)
- if(location.hash==='#colonne'||['#volume','#oeil','#main','#organes'].includes(location.hash)){
+ if(location.hash==='#colonne'||['#tendons','#volume','#oeil','#main','#organes'].includes(location.hash)){
  Object.assign(net.h,{bolted:true,lift:1,cell:12,split:.5,teeth:3,ready:true,valves:[true,true,true]})
  Object.assign(forge(),{bones:12,locks:3,steps:15,seen:3})
  step(.025)
  lens={x:2400,z:1,target:2}
- if(['#volume','#oeil','#main','#organes'].includes(location.hash)){
+ if(['#tendons','#volume','#oeil','#main','#organes'].includes(location.hash)){
  let n=nerves();n.alive=true;n.wake=1
  n.nodes.forEach(v=>Object.assign(v,{pin:true,lock:1,open:true,gap:1,rot:0,turn:0}))
  lens={x:1440,z:1/3,target:-1}
- if(location.hash==='#volume'){
+ if(location.hash==='#tendons'){net.exterior=true;lastView=[Math.PI,.05,.694]}
+ if(['#volume','#tendons'].includes(location.hash)){
  Object.assign(limbs(),{done:[true,true],level:[1,1],feed:[true,true],lift:1,focus:focal.slice(),mirror:aim.slice()})
  limbs().cord=grasp.map((_,j)=>targetGrip(limbs(),j))
  lens={x:2400,y:891,z:1,target:4}
@@ -3463,6 +3775,7 @@ window.onpagehide=write
 window.onhashchange=()=>location.reload()
 group.forEach(o=>o.paint(performance.now()))
 wide=true;document.body.classList.add('wide');group.forEach(o=>o.cv.hidden=true);world.hidden=false;$('zoom').textContent='＋ Machine'
+if(location.hash==='#tendons'){lens={x:1440,z:1/3,target:-1};openHull()}
 if(location.hash==='#convoyeur')zoom(false,1)
 if(['#yeux','#tiroir','#eau','#auto'].includes(location.hash))zoom(false,0)
 requestAnimationFrame(frame)
