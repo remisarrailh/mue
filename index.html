@@ -3108,13 +3108,17 @@ function breeze(amount){
 }
 const ledges=[[0,1160,171],[130,212,143],[242,307,119],[355,448,148],[472,548,125],[573,640,102],[677,752,128],[789,895,146],[932,1000,122],[1048,1140,145]]
 const spores=[[276,109],[610,92],[960,112]]
+let showPads=matchMedia('(pointer: coarse) and (hover: none)').matches
 function walkInput(e,x,y){
+ if(e.pointerType!=='touch'&&e.pointerType!=='pen')return
+ if(e.type==='pointerdown')showPads=true
  if(e.type==='pointerdown'){world.setPointerCapture(e.pointerId);pads.set(e.pointerId,x<51?'left':x<151?'right':'jump')}
  if(e.type==='pointerup'||e.type==='pointercancel')pads.delete(e.pointerId)
 }
 function walkKey(e,down){
  let k={KeyA:'left',KeyQ:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',KeyZ:'jump',ArrowUp:'jump',Space:'jump'}[e.code]
  if(!k||!inEye()||!ending().walk)return false
+ if(down&&!pads.size)showPads=false
  e.preventDefault();if(down)forestKeys.add(k);else forestKeys.delete(k)
  return true
 }
@@ -3248,6 +3252,7 @@ function drawForest(g,t){
  r(X,Y,i%4?1:2,1,sun)
  }
  for(let i=0;i<3;i++){let x=144+i*16;oval(x,12,5,5,dark);oval(x,12,3,3,s.seeds&1<<i?sun:'#769981')}
+ if(!showPads)return
  for(let [x,k] of [[24,'left'],[76,'right'],[294,'jump']]){
  g.globalAlpha=[...pads.values()].includes(k)?.94:.65
  oval(x,175,17,17,'#112e34');oval(x,175,15,15,'#2a5651')
