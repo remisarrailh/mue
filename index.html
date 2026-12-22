@@ -82,7 +82,7 @@ body.magnified #fit{display:block;color:#9ff9d9}
 @media (display-mode:fullscreen){body{background:#09090b}}
 
 </style>
-<canvas id=camera width=960 height=594 hidden></canvas><main><header><h1>LA MUE</h1><button id=zoom onclick="zoom(!wide)" title="Vue générale ou machine active (molette, − / +)">− Salle</button><button id=hull hidden onclick="openHull()" style="order:-3">⟳ Extérieur</button><button id=pan hidden onclick="look(lens.target===-1?0:-1)">− Ensemble</button><button id=full onclick="fullGame()">⛶ Plein écran</button><button id=fit onclick="adjust()" aria-label="Réinitialiser le zoom">↺</button><button id=units onclick="document.body.classList.toggle('showUnits')">Machines</button><b id=demo hidden>Démo</b><small id=station></small><b class=push id=echo></b><button id="music" title="Volume de la musique" onclick="cycleMusic()">♫ 50 %</button><button onclick="mute()" id=sound>Son ✓</button><button onclick="pauseNet()" id=pause>Pause</button><button onclick="openDev()">Dév</button><button title="Recommencer la chaîne" aria-label="Recommencer la chaîne" onclick="askReset()">↻</button></header>
+<canvas id=camera width=960 height=594 hidden></canvas><main><header><h1>LA MUE</h1><button id=zoom onclick="zoom(!wide)" title="Vue générale ou machine active (molette, − / +)">− Salle</button><button id=hull hidden onclick="openHull()" style="order:-3">⟳ Extérieur</button><button id=pan hidden onclick="stepOut()">− Ensemble</button><button id=full onclick="fullGame()">⛶ Plein écran</button><button id=fit onclick="adjust()" aria-label="Réinitialiser le zoom">↺</button><button id=units onclick="document.body.classList.toggle('showUnits')">Machines</button><b id=demo hidden>Démo</b><small id=station></small><b class=push id=echo></b><button id="music" title="Volume de la musique" onclick="cycleMusic()">♫ 50 %</button><button onclick="mute()" id=sound>Son ✓</button><button onclick="pauseNet()" id=pause>Pause</button><button onclick="openDev()">Dév</button><button title="Recommencer la chaîne" aria-label="Recommencer la chaîne" onclick="askReset()">↻</button></header>
 <div id=layout><div id=game><canvas id=world width=960 height=594 hidden aria-label="Salle des machines. Touches 1 à 3 pour entrer dans une machine alimentée."></canvas><canvas width=320 height=198 id=machine0></canvas><canvas width=320 height=198 id=machine1 hidden></canvas><canvas width=320 height=198 id=machine2 hidden></canvas><div id=over hidden></div></div><div id=rail></div></div>
 <footer><span id=notice></span><div id=goal><small id=label></small><div id=track><div id=fill></div></div><b id=score></b></div></footer>
 </main><section id=dev><div class=row><strong>RÉGLAGES</strong><button class=push onclick="closeDev()">Retour</button></div><p>Simulation en pause. Les modifications restent en brouillon jusqu’à application. Modifier les mécanismes réinitialise la partie.</p>
@@ -2855,10 +2855,18 @@ function ride(time){
 }
 
 function bounds(e){let r=e.getBoundingClientRect();return [r.left,r.top,r.width,r.height]}
+function exteriorReady(){return net.exterior&&unlockedHull()&&!unavailable}
+function stepOut(){
+ if(orbit||paused||devMode||fly||grip)return
+ if(!wide){zoom(true);return}
+ if(lens.target!==-1)look(-1)
+ else if(exteriorReady())openHull()
+ else look(0)
+}
 function zoom(out,i=active){
 if(orbit)return
 if(wide&&net.h.ready&&!paused&&!fly&&!grip){
- if(out||i===-1){look(lens.target===-1?0:-1);return}
+ if(out||i===-1){stepOut();return}
  if(lens.target!==0||lens.anim){look(0);return}
 }
 if(grip||paused||devMode||group.some(m=>m.dragging)||fly)return
@@ -2918,7 +2926,7 @@ e.preventDefault()
 if(performance.now()<wheelDelay||fly)return
 if(wide&&net.h.ready){
  if(e.deltaY>0||lens.target===-1){
- let [x,y]=pointerHall(e);look(e.deltaY>0?-1:zoneAt(x,y));wheelDelay=performance.now()+600;return}
+ let [x,y]=pointerHall(e);if(e.deltaY>0){if(lens.target!==-1||exteriorReady())stepOut()}else look(zoneAt(x,y));wheelDelay=performance.now()+600;return}
 }
 if(!wide&&e.deltaY>0){zoom(true);wheelDelay=performance.now()+640}
 else if(wide&&e.deltaY<0){let i=which(e);if(i>=0)zoom(false,i);wheelDelay=performance.now()+640}
@@ -2926,16 +2934,16 @@ else if(wide&&e.deltaY<0){let i=which(e);if(i>=0)zoom(false,i);wheelDelay=perfor
 
 function frame(t){
 updateMusic()
-$('zoom').hidden=wide&&net.h.ready&&lens.target===-1
+$('zoom').hidden=wide&&net.h.ready&&lens.target===-1&&!exteriorReady()
 if(!net.h.ready){lens={x:480,z:1,target:0};delete net.forge}
 $('pan').hidden=!wide||!net.h.ready
-$('pan').textContent=lens.target===-1?'＋ Salle':'− Ensemble'
-if(wide&&net.h.ready)$('zoom').textContent=lens.target===0?'＋ Machine':'← Salle'
+$('pan').textContent=lens.target===-1?(exteriorReady()?'− Vue 3D':'＋ Salle'):'− Ensemble'
+if(wide&&net.h.ready)$('zoom').textContent=lens.target===0?'＋ Machine':lens.target===-1?'＋ Salle':'← Salle'
 let dt=Math.min(.25,(t-stamp)/1000);stamp=t;let elapsed=dt
 while(dt>0&&!paused){let slice=Math.min(.025,dt);step(slice);dt-=slice}
 hullTick(elapsed)
-$('hull').hidden=!wide||!unlockedHull()||unavailable||(!net.exterior&&!orbit)
-$('hull').textContent=orbit?'← Façade':'⟳ Extérieur'
+$('hull').hidden=!orbit
+$('hull').textContent='← Façade'
 if(orbit){$('pan').hidden=true;$('zoom').hidden=true}
 let refresh=dirty||t-painted>=100
 for(let i=0;i<3;i++){
@@ -3204,7 +3212,7 @@ function hullRumble(){
  }
  orbit.rumble=gain
 }
-let hullDraw,orbit=null,revealWait=0,unavailable=false
+let lastView,hullDraw,orbit=null,revealWait=0,unavailable=false
 const unlockedHull=()=>grown()&&limbs().done.every(Boolean)
 const hullUnit=x=>Math.max(0,Math.min(1,x))
 const smoothHull=x=>{x=hullUnit(x);return x*x*(3-2*x)}
@@ -3217,19 +3225,20 @@ function openHull(){
  }
  look(-1,true)
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
- if(!reduced)lens.anim.d=lens.z>.34?1.65:.01
+ if(!reduced)lens.anim.d=lens.z>.34?(net.exterior?.54:1.65):.01
  orbit={a:0,b:0,z:1,t:0,mode:'pull',points:new Map(),reduced}
- clank(83,2.1)
+ if(net.exterior)clank(127,.32);else clank(83,2.1)
 }
 function closeHull(id){
  const o=orbit
  if(!o||paused||o.mode==='return')return
+ if(o.mode==='free')lastView=[Math.atan2(Math.sin(o.a),Math.cos(o.a)),o.b,o.z]
  o.rumble?.disconnect();o.mode='return';o.id=id;o.t=0;o.points.clear()
  o.from=[Math.atan2(Math.sin(o.a),Math.cos(o.a)),o.b,o.z,o.f??0]
  clank(127,.48)
 }
 function hullTick(dt){
- if(!unlockedHull()){orbit=null;revealWait=0;return}
+ if(!unlockedHull()){lastView=null;orbit=null;revealWait=0;return}
  if(!orbit&&!unavailable&&!net.exterior&&!paused&&wide&&!grip&&!fly&&!lens.anim&&!devMode&&!fingers.size){
  revealWait+=dt
  if(revealWait>.95)openHull()
@@ -3242,7 +3251,15 @@ function drawHull(dt){
  o.t+=paused?0:dt
  if(o.mode==='pull'){
  if(lens.anim)return
- o.mode='turn';o.t=0;hullRumble();clank(51,3.8);clank(103,2.4)
+ o.t=0
+ if(net.exterior)o.mode='resume'
+ else {o.mode='turn';hullRumble();clank(51,3.8);clank(103,2.4)}
+ }
+ if(o.mode==='resume'){
+ let u=o.reduced?1:smoothHull(o.t/.72)
+ let [a,b,z]=lastView??[-.68,.31,.605]
+ o.f=u;o.a=a*u;o.b=b*u;o.z=1+(z-1)*u
+ if(u===1)o.mode='free'
  }
  if(o.mode==='turn'){
  let u=o.reduced?1:hullUnit(o.t/4.7)
@@ -3330,11 +3347,19 @@ function touchGame(e){
  blockTap=performance.now()+450
  if(e.type==='pointermove'&&fingers.size===2){
  let m=pair(),z=Math.min(4,Math.max(1,pinch.mag*m.d/pinch.d))
+ if(exteriorReady()&&pinch.mag<=1.035&&pinch.d-m.d>32&&m.d<pinch.d*.73)pinch.out=true
+ if(m.d>pinch.d*.86)pinch.out=false
  adjust(z,m.x-(pinch.x-pinch.tx)*z/pinch.mag,m.y-(pinch.y-pinch.ty)*z/pinch.mag)
  }
  if(e.type!=='pointermove'){
  fingers.delete(id)
- if(!fingers.size){pinch=null;if(mag<1.035)adjust()}
+ if(e.type==='pointercancel')pinch.out=false
+ if(!fingers.size){
+ let out=pinch.out
+ pinch=null
+ if(mag<1.035)adjust()
+ if(out&&mag===1)stepOut()
+ }
  else if(fingers.size===2)pinch={...pair(),mag,tx,ty}
  }
  return
@@ -3421,6 +3446,7 @@ if(orbit&&!paused&&e.key!=='p'){if(e.key==='Escape')closeHull(-1);return}
 if(!wide&&!paused&&e.key==='Escape'&&current().dismiss())return
 if(e.key=='p'||(e.key=='Escape'&&paused)){pauseNet();return}
 if(!paused&&!e.ctrlKey&&!e.metaKey){
+if(exteriorReady()&&['-','Subtract','Escape'].includes(e.key)){stepOut();return}
 if(wide&&net.h.ready&&['Escape','ArrowLeft','ArrowRight','-'].includes(e.key)){
  look(e.key.startsWith('Arrow')?Math.max(0,Math.min(rooms()-1,lens.target+(e.key==='ArrowRight'?1:-1))):lens.target===-1?0:-1);return}
 if(wide&&grown()&&(e.key==='ArrowUp'||e.key==='ArrowDown')){
