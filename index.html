@@ -1364,7 +1364,7 @@ v.states.forEach((data,i)=>group[i].load(data));net=v.net;net.h??=manifold();net
 if(group[0].mode==='lost'){active=0;group[0].reset()}
 }catch{message('Impossible de reprendre cette sauvegarde.')}
 }
-function mute(){sound=!sound;group.forEach(o=>o.setSound(sound));if(sound)wakeMusic();updateMusic();$('sound').textContent=sound?'Son ✓':'Son ×';write()}
+function mute(){sound=!sound;if(glassBus)glassBus.gain.value=sound?1:0;group.forEach(o=>o.setSound(sound));if(sound)wakeMusic();updateMusic();$('sound').textContent=sound?'Son ✓':'Son ×';write()}
 function select(i){
 if(fly)return
 if(wide){zoom(false,i);return}
@@ -1720,10 +1720,70 @@ function holdState(o){
  return loose?'slip':'held'
 }
 
+let glassBus,glassNoise
+function glassSound(kind,finger=2){
+ if(!sound||!wide||lens.target!==4||!window.AudioContext)return
+ const a=fxAudio??=new AudioContext(),t=a.currentTime
+ if(a.state==='suspended')a.resume()
+ if(!glassBus){
+ glassBus=a.createGain();glassBus.connect(a.destination)
+ glassNoise=a.createBuffer(1,a.sampleRate*.24,a.sampleRate)
+ let data=glassNoise.getChannelData(0)
+ for(let j=0;j<data.length;j++)data[j]=Math.random()*2-1
+ }
+ function play(src,delay,gain,len,pan){
+ let v=a.createGain(),p=a.createStereoPanner()
+ p.pan.value=pan;src.connect(v);v.connect(p);p.connect(glassBus)
+ let at=t+delay
+ v.gain.setValueAtTime(0,at);v.gain.linearRampToValueAtTime(gain,at+.002)
+ v.gain.exponentialRampToValueAtTime(.00005,at+len)
+ src.start(at);src.stop(at+len)
+ }
+ function ping(hz,delay,gain,len,pan=0){
+ let src=a.createOscillator();src.frequency.value=hz;play(src,delay,gain,len,pan)
+ }
+ function snap(delay,gain,len){
+ let src=a.createBufferSource();src.buffer=glassNoise;play(src,delay,gain,len,0)
+ }
+ if(kind==='touch'){
+ let f=690+finger*48
+ ping(f,0,.097,.38,finger*.22-.44);ping(f*2.68,.003,.035,.15)
+ }else if(kind==='strain'){
+ for(let j=0;j<4;j++){snap(j*.032,.045,.02);ping(1560+334*j,j*.032,.04,.074)}
+ }else if(kind==='break'){
+ snap(0,.22,.21);ping(135,0,.155,.31)
+ for(let j=0;j<36;j++){
+ let delay=j<9?Math.random()*.06:.09+Math.random()**1.5*.77
+ ping(890+Math.random()*4000,delay,.05*(1-delay),.18+Math.random()*.34,Math.random()*1.7-.85)
+ }
+ }else{
+ ping(275,0,.08,.28);ping(550,.065,.09,.43);ping(1100,.11,.047,.55)
+ }
+}
+function fracture(o){
+ if(o.broken||o.done[0])return
+ o.broken=.001;o.test=0;o.crack=0
+ o.recoil=o.cord.slice()
+ if(grip?.part.startsWith('cord')||grip?.part==='pull')grip=null
+ glassSound('break');dirty=true
+}
+function replaceGlass(o,dt){
+ if(!o.broken)return
+ let last=o.broken
+ o.broken+=dt
+ let k=Math.min(1,o.broken/.38)
+ o.cord=o.recoil.map((v,j)=>v>grasp[j]+7/18?v-(v-grasp[j]+1.6)*k*(2-k):v)
+ if(last<.95&&o.broken>=.95&&wide&&lens.target===4)clank(96,.56)
+ if(o.broken>=2.35){
+ o.broken=0;delete o.recoil
+ glassSound('seat');dirty=true;write()
+ }
+}
+
 function organTick(dt){
  let o=limbs()
  for(let i=0;i<2;i++)o.level[i]=Math.max(0,Math.min(1,o.level[i]+dt*(o.power[i]>0?.86:-1.6)))
- o.crack=Math.max(0,o.crack-dt)
+ replaceGlass(o,dt);o.crack=Math.max(0,o.crack-dt)
  if(o.test>0&&!o.done[0]&&grip?.part!=='pull')o.test=Math.max(0,o.test-dt*1.7)
  o.lift+=(Number(o.done[0]&&o.power[0]>0)-o.lift)*Math.min(1,dt*3)
  if(!o.done[1]){
@@ -1755,6 +1815,7 @@ function branchHit(x,y){
  if(x>=133&&x<=425)return 'lens'+j
  if(x>425&&x<551)return 'glass'+j
  }else{
+ if(o.broken)return ''
  if(x>808&&y>330&&y<543)return 'pull'
  let j=Math.round((x-78)/82)
  if(j>=0&&j<5&&y>213&&y<534)return 'cord'+j
@@ -1776,8 +1837,14 @@ function organMove(d){
  let a=rail?o.focus:mirror?o.mirror:o.cord
  if(!rail&&!mirror){
  let next=Math.max(0,Math.min(6,d.base+dy/43))
- if(Math.floor(next)!==Math.floor(a[j]))clank(152,.07)
+ if(o.broken)return
+ let before=contact(o,j)
  a[j]=next
+ let after=contact(o,j)
+ if(after.squeeze>=9){fracture(o);return}
+ if(after.squeeze>0&&before.squeeze===0)glassSound('strain',j)
+ else if(before.gap>0&&after.gap===0)glassSound('touch',j)
+ else if(Math.floor(before.load/18)!==Math.floor(after.load/18))clank(114,.06)
  return
  }
  let next=Math.max(0,Math.min(5,d.base+(rail?dx/44:dy/20)))
@@ -1793,7 +1860,7 @@ function organRelease(d,x,y){
  if(d.part==='return'){look(-1);return}
  if(d.part==='pull'&&o.power[0]>0&&o.test>.8&&!o.done[0]){
  if(holdState(o)==='held'){o.lift=o.test*36/76;finishOrgan(0)}
- else {o.crack=holdState(o)==='crush'?1.5:0;clank(o.crack?833:74,.4)}
+ else if(holdState(o)==='crush')fracture(o);else clank(74,.4)
  }
  dirty=true;write()
 }
@@ -2462,10 +2529,12 @@ if(h.ready){
  function hand(){
  bay(0,'VIII    ·    LA MAIN')
  let live=o.level[0]>.96,condition=holdState(o)
+ let age=o.broken||0,rise=age?easeEye(clamp01((age-1.08)/.91)):1
+ let recoil=age?clamp01(Math.min(age*6,(2.35-age)*2.6)):0
  let tryLift=live&&!o.done[0]?o.test:0
  let lift=Math.round(o.lift*76+tryLift*(condition==='held'?36:condition==='slip'?24:5))
  let slip=condition==='slip'?tryLift:0
- let x0=650,y0=384-lift,ballY=y0+Math.round(24*slip)
+ let x0=650,y0=384-lift,ballY=y0+Math.round(24*slip+264*(1-rise))
  let looseSide=knuckles.reduce((v,angle,j)=>v+Math.cos(angle)*Math.min(1,contact(o,j).gap/16),0)
  let ballX=x0+Math.round(slip*(looseSide*6+Math.sin(t*21)*3))
  let selected=grip?.part.startsWith('cord')?grip.index:-1
@@ -2473,8 +2542,20 @@ if(h.ready){
  cable([[500,0],[500,70],[650,70],[650,139]],red,live);plate(480,34,330,"VIII    ·    LA MAIN",bone)
  socket(0)
  panel(24,206,426,345,iron);rect(33,215,407,323,ink)
- panel(521,470,262,74,iron);panel(548,446,202,36,steel)
- for(let k=0;k<9;k++)rect(563+k*21,457,8,14,ink)
+  // Split cradle, with a second sphere fed from the lift below.
+ let gap=Math.round(78*clamp01(Math.min((age-.72)/.35,(2.21-age)/.26)))
+ panel(521,470,262,74,iron);rect(566,446,168,95,ink);if(!age)for(let k=0;k<8;k++)rect(580+k*19,490,7,40,steel)
+ for(let side of [-1,1]){
+ let a=650+side*gap-(side<0?102:0)
+ panel(a,446,102,35,steel)
+ for(let k=0;k<4;k++)rect(a+12+21*k,456,8,14,ink)
+ }
+ if(age){
+ for(let side of [-1,1]){let a=650+side*83;rect(a,481,5,73,rim)}
+ if(ballY<490)panel(635,ballY+62,30,Math.max(4,494-ballY),iron)
+ if(ballY<490)panel(597,ballY+62,106,14,edge)
+ }
+
  let tips=[]
  for(let j=0;j<5;j++){
  let a=78+82*j,b=244+o.cord[j]*43,q=contact(o,j)
@@ -2490,6 +2571,7 @@ if(h.ready){
  let angle=knuckles[j]
  let flex=q.squeeze>0?Math.min(16,3+q.squeeze*.54):0
  let dist=live?79+Math.min(63,q.gap*.83)+(q.gap>0?3:0)-Math.min(4,Math.max(0,q.load)*.29)-flex:142
+ dist+=recoil*(152-dist)
  let u=x0+Math.cos(angle)*dist,v=y0+Math.sin(angle)*dist
  tips.push([tx,ty,u,v,col])
  }
@@ -2503,6 +2585,8 @@ if(h.ready){
  dot(xx,zz,17,ink);dot(xx,zz,13,edge);bolt(xx,zz)}
  dot(u,v,17,ink);dot(u,v,14,c);dot(u,v,8,iron);bolt(u,v)
  }
+ if(!age||rise>0){
+ p.save();p.beginPath();p.rect(450,192,361,365);p.clip()
  // Draw the shell in radial strips. Each stressed pad dents only its contact patch.
  const radius=62,stress=knuckles.map((_,j)=>live?contact(o,j).squeeze:0)
  const dent=stress.map(v=>v>0?Math.min(16,3+v*.54):0)
@@ -2538,12 +2622,12 @@ if(h.ready){
  dot(ballX-22,ballY-30,7,pale);dot(ballX-32,ballY-19,3,pale)
  for(let j=0;j<5;j++){
  let a=knuckles[j],dx=Math.cos(a),dy=Math.sin(a),q=contact(o,j)
- if(!live||q.gap>0)continue
+ if(!live||age||q.gap>0)continue
  let r=radius-dent[j],u=ballX+r*dx,v=ballY+r*dy
  let width=5+Math.round(Math.min(14,q.load)*.44)
  rod(u-dy*width,v+dx*width,u+dy*width,v-dx*width,4,bone)
  if(stress[j]<=0)continue
- let length=22+Math.min(19,stress[j]*1.3)+o.crack*9
+ let length=16+stress[j]*3.7
  let x=u,y=v
  for(let k=1;k<=5;k++){
  let offset=k%2?4:-3,dist=length*k/5
@@ -2556,6 +2640,38 @@ if(h.ready){
  x=a1;y=b1
  }
  }
+ p.restore()
+ }
+ if(age&&age<1.53){
+ // Each shard follows its own ballistic arc, then bounces on the steel worktop.
+ let rand=j=>{let z=Math.sin(j*73.42+8.8)*6381;return z-Math.floor(z)}
+ p.save();p.beginPath();p.rect(446,65,363,494);p.clip()
+ if(age<.08)dot(650,384,Math.floor(61+age*140),pale)
+ for(let j=0;j<83;j++){
+ let angle=j*2.39996,r=56*Math.sqrt(rand(j)),vx=Math.cos(angle)*(60+rand(j+1)*320),vy=Math.sin(angle)*(95+rand(j+8)*259)-158
+ let x=650+Math.cos(angle)*r+vx*age,y=384+Math.sin(angle)*r
+ let floor=x>554&&x<747&&age<.8?445:552
+ let hit=(-vy+Math.sqrt(vy*vy+1340*(floor-y)))/670
+ let u=age-hit
+ if(u<0)y+=vy*age+335*age*age
+ else{
+ let bounce=(vy+670*hit)*(.25+.26*rand(j+12))
+ y=floor+Math.min(0,-bounce*u+335*u*u)
+ }
+ let q=angle+age*(rand(j+4)-.5)*29
+ let size=(3+rand(j+5)*12)*clamp01((1.53-age)*2.5)
+ let X=Math.cos(q),Y=Math.sin(q)
+ let sheen=Math.sin(3*q)>.65
+ for(let k=0;k<size;k++){
+ let width=(1-k/size)*size*.6
+ let a=x+X*k,b=y+Y*k
+ rod(a,b,a-Y*width,b+X*width,2,sheen?paper:j%5?green[1]:green[2])
+ rect(a,b,2,2,sheen?pale:green[2])
+ }
+ }
+ p.restore()
+ }
+
  panel(812,315,120,222,iron);rect(861,342,17,162,ink)
  let y=357+Math.round(o.test*98)
  panel(823,y-16,98,36,live?ruby:steel);rect(835,y-6,72,9,red[0])
@@ -2767,7 +2883,7 @@ world.onpointerup=e=>{
  releaseValve(e)
 }
 world.onlostpointercapture=()=>{grip=null}
-world.onpointermove=e=>{if(grip){[grip.x,grip.y]=pointerHall(e);if(grip.organ)organMove(grip);if(grip.j!=null)spineMove(grip);if(grip.part==='die'&&forge().locks<3)forge().slide=Math.max(-1,Math.min(1,grip.start+(grip.x-grip.a)/106));if(grip.part=='split')net.h.split=Math.max(0,Math.min(1,Math.round((grip.x-604)/15)/8))}hotPart=roomHit(e);focus=which(e);world.style.cursor=lens.target===-1?'zoom-in':grip?'grabbing':hotPart?'grab':focus<0?'default':net.unlocked[focus]?'zoom-in':'not-allowed'}
+world.onpointermove=e=>{if(grip){[grip.x,grip.y]=pointerHall(e);if(grip.organ)organMove(grip);if(!grip)return;if(grip.j!=null)spineMove(grip);if(grip.part==='die'&&forge().locks<3)forge().slide=Math.max(-1,Math.min(1,grip.start+(grip.x-grip.a)/106));if(grip.part=='split')net.h.split=Math.max(0,Math.min(1,Math.round((grip.x-604)/15)/8))}hotPart=roomHit(e);focus=which(e);world.style.cursor=lens.target===-1?'zoom-in':grip?'grabbing':hotPart?'grab':focus<0?'default':net.unlocked[focus]?'zoom-in':'not-allowed'}
 world.addEventListener('pointermove',e=>{
  let p=pointerHall(e)
  for(let i=3;i<8;i++)gaze[i]=p
