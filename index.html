@@ -113,7 +113,7 @@ function reset(){tray=false;unbolt=-1;if(lung)return lungReset();if(mixing)retur
 
 function overlay(t,b){$('over').innerHTML='<h1>'+t+'</h1>'+b;$('over').hidden=false}
 function pause(){pauseNet()}
-function lever(){audio();if(mode=='ready'){s.trip=0;mode='run'}else if(mode=='run')s.fast=!s.fast;thud(135);ui()}
+function lever(){audio();if(mode=='ready'){s.trip=0;s.off=false;mode='run'}else if(mode=='run')s.fast=!s.fast;thud(135);ui()}
 function rate(){return power(0)*c.g[0]*s.gain[0]*(s.fast?c.g[1]:1)}
 
 function trip(i){
@@ -683,7 +683,7 @@ function move(e){
 let [a,b]=point(e);toolX=a;toolY=b;hover=hit(e);cv.style.cursor=hover>=10&&hover<=12||hover>=60||hover===45||hover===44?drag?'grabbing':'grab':drag?'grabbing':hover<0?'default':hover<4?'grab':'pointer'
 if(!drag||drag.id!=e.pointerId)return
 let d=drag,i=d.k;if(i>=10&&i<=12)return linkMove(d,a,b);if(i>=60)return moveCover(d,a,b);if(i>=40)return benchMove(d,a,b)
-if(i==3){d.y=min(109,max(mode=='ready'?39:75,d.start+b-d.b));if(mode=='ready'&&d.y>=65)lever();if(mode=='run'&&(s.fast?d.y<87:d.y>99))lever();return}
+if(i==3){d.y=min(109,max(mode=='ready'||net.mine?.reached?39:75,d.start+b-d.b));if(mode=='ready'&&d.y>=65)lever();if(mode=='run'&&(s.fast?d.y<87:d.y>99))lever();return}
 let n
 if(i==0){let f=Math.atan2(b-164,a-58);if(d.center)n=d.start+(a-d.a+b-d.b)/38
 else{let diff=f-d.f;d.f=f;d.spin+=Math.atan2(sin(diff),cos(diff));n=d.start+d.spin/2.7}}
@@ -700,7 +700,12 @@ if(k==3||k<=2&&s.found[k]&&!auto(k)){cv.setPointerCapture(e.pointerId);let start
 if(mode!='run')return
 if(k>=10)linkStart(e,k-10,a,b);else if(k<3){s.ping[k]=s.time+2;soundAt(k,104,.23)}
 ui()}
-cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>{if(drag?.id==e.pointerId){if(drag.k>=40)return benchUp(e);if(drag.k>=10){release();clank(98);return}soundAt(drag.k,138,.12);release()}}
+cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>{if(drag?.id==e.pointerId){if(drag.k===3&&net.mine?.reached&&mode==='run'&&drag.y<=51&&drag.start>=75&&Math.abs(drag.b-drag.start)<19&&e.type==='pointerup'){
+ release();s.off=true;s.fast=false;s.v=[0,0,0];s.open=[0,0,0];s.pulse=0;mode='ready'
+ net.mine.finished=true;net.input=0;net.serum=0
+ clank(68,1.8);dirty=true;write();return
+ }
+ if(drag.k>=40)return benchUp(e);if(drag.k>=10){release();clank(98);return}soundAt(drag.k,138,.12);release()}}
 function flashColor(t){return sin(t*5)>0?gold:ivory}
 const lightBlue='#99daff'
 function ui(){}
@@ -727,8 +732,12 @@ x.restore()}
 let a=57,b=58;for(let [r,k] of [[30,black],[28,rim],[27,steel],[23,black]])O(a,b,r,k)
 for(let i=0;i<8;i++){let u=q/2+i*pi/4;L(a-1,b-1,a-1+24*cos(u),b-1+24*sin(u),steel,3);bolt(a+26*cos(u),b+26*sin(u))}
 O(a,b,9,rust);O(a,b,5,black);L(a+cos(q/2)*15,b+sin(q/2)*15,103,63+9*sin(q/2),black,6);L(a+cos(q/2)*15,b+sin(q/2)*15,103,63+9*sin(q/2),rim,3)
-B(6,29,25,97);R(15,35,6,78,black);let y=drag?.k==3?drag.y:mode=='ready'?39:s.fast?109:75;L(17,77,13,y,rim,4);B(2,y-5,30,13,hover==3||mode=='ready'&&flash?gold:rust,ivory);T(18,23,mode=='ready'?'↓':s.fast?'III':'I',gold)
-if(mode=='ready'){let b=54+Math.floor(t*13)%14;L(13,b,18,b+5,gold,2);L(23,b,18,b+5,gold,2)}
+B(6,29,25,97);R(15,35,6,78,black);let y=drag?.k==3?drag.y:mode=='ready'?39:s.fast?109:75;L(17,77,13,y,rim,4);B(2,y-5,30,13,hover==3||mode=='ready'&&flash?gold:rust,ivory);if(!s.off)T(18,23,mode=='ready'?'↓':s.fast?'III':'I',gold)
+ if(net.mine?.reached&&!s.off){
+ B(33,31,25,15,shadow);T(46,42,'OFF',gold)
+ R(27,38,7,2,gold)
+ }
+if(mode=='ready'&&!s.off){let b=54+Math.floor(t*13)%14;L(13,b,18,b+5,gold,2);L(23,b,18,b+5,gold,2)}
 let u=261+shake(),v=56+shake();for(let [r,k] of [[34,black],[32,rim],[31,steel],[28,black],[26,'#c4b38d']])O(u,v,r,k)
 for(let i=0;i<=24;i++){let f=pi*(.82+1.36*i/24);L(u+23*cos(f),v+23*sin(f),u+(i%3?20:17)*cos(f),v+(i%3?20:17)*sin(f),i>17?blood:black,i>17?2:1)}
 let f=pi*(.82+1.36*p)+shake()*.05;L(u,v,u+22*cos(f),v+22*sin(f),blood,2);O(u,v,3,black);T(u,v+14,'VAPEUR',black)
@@ -1326,8 +1335,13 @@ function tapEnd(e){
 }
 
 function paint(ts){
-now=ts; if(lung)lungDraw();else if(mixing)mixDraw();else draw();powerTap(ts/1000)
-if(awake(id)&&!(id===0&&tray))iris(x,id,id===2?14:16,ts/1000)
+now=s.off?0:ts; if(lung)lungDraw();else if(mixing)mixDraw();else draw();powerTap(ts/1000)
+if(id===0&&s.off){
+ x.fillStyle='rgba(4,6,12,.54)';x.fillRect(0,0,320,198)
+ B(91,83,138,29,shadow);T(160,96,'III   LES ENTRAILLES',gold);T(160,106,'CYCLE TERMINE',mint)
+ B(2,34,30,13,rust,ivory);T(17,44,'OFF',ivory)
+ }
+ if(awake(id)&&!(id===0&&tray))iris(x,id,id===2?14:16,ts/1000)
 if(ac){master.gain.setTargetAtTime(!paused&&active===id&&mode=='run'&&sound?.115:0,ac.currentTime,.045)
 let amount=lung?(.055+.9*s.leak+.26*s.jet):mixing?s.flush?.85:throughput()*.022:pos(0)*.62+pos(1)*.92+pos(2)*.24+s.v[1]*.001+(s.time-s.bang<.5?.7:0)
 noise.gain.setTargetAtTime(min(.86,amount),ac.currentTime,.06)
@@ -1347,7 +1361,7 @@ get covered(){return id===0&&tray},get config(){return c},get draft(){return dra
 load(data){if(data&&valid(data.c)){c=data.c;s=data.s;mode=data.mode}},
 get stash(){return {s,c,mode}},get dragging(){return !!drag},setSound(v){audioOn=v;if(ac)master.gain.setTargetAtTime(0,ac.currentTime,.02)},activate(){audio();hover=-1}}
 }
-const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#foret','#eveil','#tendons','#volume','#oeil','#main','#organes','#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
+const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#mine','#foret','#eveil','#tendons','#volume','#oeil','#main','#organes','#colonne','#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
 let active=0,paused=false,sound=true,devMode=false,net,group,stamp=0,painted=0,savedAt=0,dirty=true,devWasPaused=false,announce='',until=0
 const defaults=[6,4,24,18,30,22,2.24,1200,32,2,12,3,3,3],fields=['Distillation (ml/s)','Absorption (ml/s)','Réserve (ml)','Coût moteur','Coût distillation','Coût absorption','Hausse du coût ×','Première mue (échos)','Levage (impulsions)','Transmission auxiliaire ×','Cuve centrale (ml)','Sérum par battement (ml)','Battements requis (1–6)','Rendement du cœur ×']
 function networkFields(values){$('tuning').innerHTML=fields.map((name,i)=>'<label>'+name+'<input type="number" step="any" value="'+values[i]+'"></label>').join('')}
@@ -2952,7 +2966,7 @@ const port=i=>[i%2?238:82,i<2?32:166]
 const gate=i=>[i%2?229:91,i<2?74:124]
 const tray=i=>[i%2?291:29,i<2?48:150]
 let heldPart,drops=[],jam,night=0,worldClock=0,lastUI='',forestKeys=new Set(),pads=new Map(),hero
-function clearHands(){heldPart=null;forestKeys.clear();pads.clear()}
+function clearHands(){digHand=null;heldPart=null;forestKeys.clear();pads.clear()}
 function rebuildPanel(){
  let inside=inEye(),s=net.awakening,walking=inside&&s?.walk
  let key=[inside,s?.cut,walking,!!night].join()
@@ -3106,6 +3120,376 @@ function breeze(amount){
  }
  }
 }
+// III · Les Entrailles. Only excavated cells and inventory need saving.
+const pitW=76,pitH=107,pitFloor=103
+const oreNames=['Bois','Fibre','Pierre','Résine','Cristal','Cuivre']
+const oreColors=['#cb844d','#b2d470','#adb0bb','#ffad3d','#59eee2','#f4774c']
+const toolsIII=[
+ ['Pioche','Brise la roche',[[0,3],[2,4]]],
+ ['Corde','Maintenir saut pour remonter',[[1,4],[0,2]]],
+ ['Lanterne','Éclaire les profondeurs',[[3,3],[4,3]]],
+ ['Foreuse','Traverse les os et le métal',[[5,5],[4,2],[3,2]]]
+]
+let digHand=null,bench=false,sparksIII=[],pitCam=[0,0],mineCache
+const underground=()=>!!net?.mine?.inside
+function pitHash(x,y){
+ let a=Math.imul(x+783,354637)+Math.imul(y+384,785369)
+ a=Math.imul(a^(a>>>13),19349663)
+ return (a^(a>>>16))>>>0
+}
+function geology(x,y){
+ if(x<1||x>=pitW-1||y>=pitFloor)return 12
+ if(y<7||y>=69)return 0
+ if(y===68)return 11
+ if(y>=61)return y%5===1?10:11
+ if(y===41||y===42||y===57)return y<50?13:10
+ if(y===21||y===22)return 9
+ // Galleries cut across the strata. Veins are independent of frame rate and mining order.
+ if([[16,15,7,3],[52,13,9,3],[30,30,10,4],[57,36,9,4],[19,49,10,4],[47,51,13,5]].some(([u,v,a,b])=>((x-u)/a)**2+((y-v)/b)**2<1))return 0
+ let q=pitHash(x,y),k=pitHash(Math.floor(x/3),Math.floor(y/2))%13
+ if(y<21){
+ if(y===7)return 7
+ if(x%15===4||x%15===5)return 1
+ if(x%15===10||x%15===11)return 2
+ if(y>=13&&y<16)return 3
+ return k<3?k+1:q%11===1?4:7
+ }
+ if(y<41){
+ if(x%19===7||x%19===8)return 5
+ if(x%19===13||x%19===14)return 4
+ return k<3?4:k<6?5:q%12===1?6:9
+ }
+ if(x%16===4||x%16===5)return 6
+ return k<4?6:k===7?4:k===8?5:8
+}
+function cellIII(x,y){
+ if(x<1||x>=pitW-1||y>=pitFloor)return 12
+ if(y<0)return 0
+ return net.mine.holes[y*pitW+x]?0:mineCache[y*pitW+x]
+}
+function enterMine(){
+ net.mine??={holes:{},bag:[0,0,0,0,0,0],gear:0,x:304,y:56}
+ net.mine.inside=true;clearHands();hero=null;bench=false;sparksIII=[]
+ clank(77,.56);write()
+}
+function toForest(){
+ net.mine.inside=false;clearHands();hero=null;bench=false
+ Object.assign(ending(),{x:1350,y:171});write()
+}
+function mineTip(txt){if(hero){hero.note=txt;hero.until=worldClock+2}}
+function mineRecipe(i){
+ let m=net.mine,recipe=toolsIII[i]
+ if(m.gear&(1<<i))return
+ if(i===3&&(m.gear&7)!==7){mineTip('Pioche + corde + lanterne');clank(63);return}
+ if(!recipe[2].every(([id,n])=>m.bag[id]>=n)){mineTip('Matériaux manquants');clank(70);return}
+ for(let [id,n] of recipe[2])m.bag[id]-=n
+ m.gear|=1<<i;clank(380+i*104,.68);clank(780+i*106,.47);mineTip(recipe[1]);write()
+}
+function toggleBench(){
+ bench=!bench;clearHands();clank(173,.22)
+ if(hero)hero.until=0
+}
+function mineInput(e,x,y){
+ let id=e.pointerId
+ if(e.type==='pointerup'||e.type==='pointercancel'){
+ pads.delete(id);if(digHand?.id===id)digHand=null;return
+ }
+ if(e.type==='pointermove'){
+ if(digHand?.id===id)Object.assign(digHand,{x,y})
+ return
+ }
+ if(e.type!=='pointerdown')return
+ world.setPointerCapture(id)
+ showPads=e.pointerType!=='mouse'
+ if(y<29&&x>=240){toggleBench();return}
+ if(bench){
+ if(y>=43&&y<163&&x>18&&x<302)mineRecipe(Math.floor((y-43)/30))
+ else toggleBench()
+ return
+ }
+ if(y<29&&x<66){toForest();return}
+ if(showPads&&y>=150&&(x<103||x>217)){
+ pads.set(id,x<51?'left':x<103?'right':x<270?'dig':'jump');return
+ }
+ digHand={id,x,y}
+}
+function mineKey(e,down){
+ const k={KeyA:'left',KeyQ:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',KeyZ:'jump',ArrowUp:'jump',Space:'jump',KeyE:'dig',ArrowDown:'dig',KeyC:'bench',Escape:'esc',Digit1:'1',Digit2:'2',Digit3:'3',Digit4:'4'}[e.code]
+ if(!k)return false
+ e.preventDefault()
+ if(!down){forestKeys.delete(k);return true}
+ if(e.repeat)return true
+ showPads=false
+ if(k==='bench'||k==='esc'&&bench)toggleBench()
+ else if(k==='esc')toForest()
+ else if(bench){if(+k)mineRecipe(+k-1)}
+ else forestKeys.add(k)
+ return true
+}
+function digIII(h,m,dx,dy){
+ let l=Math.hypot(dx,dy)||1,ux=dx/l,uy=dy/l
+ let horizontal=Math.abs(dx)>Math.abs(dy)*1.3
+ if(!dx&&!dy){ux=0;uy=1}
+ let target,lock=''
+ for(let d=3;d<47&&!target;d+=2){
+ let x=Math.floor((h.x+d*ux)/8),y=Math.floor((h.y-10+d*uy)/8)
+ let rows=horizontal?[Math.floor((h.y-1)/8),Math.floor((h.y-9)/8),Math.floor((h.y-17)/8)]:[y]
+ let cols=horizontal?[x]:[Math.floor((h.x-4+d*ux)/8),Math.floor((h.x+4+d*ux)/8)]
+ for(let Y of rows)for(let X of cols){
+ let k=cellIII(X,Y)
+ if(!k)continue
+ target=[X,Y,k];break
+ }
+ }
+ if(!target)return
+ let [x,y,k]=target
+ if(k===12)lock='Paroi scellée'
+ else if(k===9&&!(m.gear&1))lock='Roche · pioche'
+ else if(k===13)lock=m.gear&4?'':'Obscurité · lanterne'
+ else if(k>=10&&!(m.gear&8))lock='Paroi · foreuse'
+
+ h.hit=[x,y,worldClock,!!lock]
+ if(lock){mineTip(lock);h.delay=.35;clank(66,.14);return}
+ h.delay=m.gear&8?.062:m.gear&1?.095:.135
+ m.holes[y*pitW+x]=1
+ if(k<=6){m.bag[k-1]++;h.found=k;h.foundAt=worldClock}
+ clank(k<=6?282+k*55:128,.085)
+ for(let j=0;j<5;j++)sparksIII.push([x*8+4,y*8,Math.random()*65-32,-Math.random()*60-8,worldClock,oreColors[k-1]||'#b8947d'])
+}
+function mineStep(dt){
+ let m=net.mine
+ if(!mineCache)mineCache=Array.from({length:pitW*pitH},(_,i)=>geology(i%pitW,Math.floor(i/pitW)))
+ let h=hero??={x:m.x,y:m.y,vx:0,vy:0,face:1,ground:false,delay:0,buffer:0,ledge:0}
+ if(bench)return
+ let down=k=>forestKeys.has(k)||[...pads.values()].includes(k)
+ let dir=Number(down('right'))-Number(down('left'))
+ if(dir)h.face=dir
+ if(down('jump')&&!h.jump)h.buffer=.14
+ h.jump=down('jump');h.buffer-=dt;h.ledge-=dt;h.delay-=dt
+ if(h.buffer>0&&h.ledge>0){h.vy=-157;h.buffer=h.ledge=0;clank(318,.12)}
+ h.climb=h.jump&&!!(m.gear&2)
+ if(h.climb)h.vy=-93
+ else h.vy=Math.min(170,h.vy+dt*462)
+ h.vx+=(dir*81-h.vx)*Math.min(1,dt*22)
+ if(h.delay<=0){
+ if(digHand)digIII(h,m,digHand.x+pitCam[0]-h.x,digHand.y+pitCam[1]-h.y+10)
+ else if(down('dig'))digIII(h,m,dir,dir?0:1)
+ }
+ function solid(x,y){
+ for(let X=Math.floor((x-4)/8);X<=Math.floor((x+3.99)/8);X++)
+ for(let Y=Math.floor((y-20)/8);Y<=Math.floor((y-.01)/8);Y++)if(cellIII(X,Y))return true
+ return false
+ }
+ let nx=h.x+h.vx*dt
+ if(!solid(nx,h.y))h.x=nx
+ else if(h.ground&&!solid(nx,h.y-8)){h.x=nx;h.y-=8}
+ else h.vx=0
+ let ny=Math.max(22,h.y+h.vy*dt)
+ h.ground=false
+ if(!solid(h.x,ny))h.y=ny
+ else{
+ if(h.vy>0){h.ground=true;h.ledge=.1;h.y=Math.floor((ny-.01)/8)*8}
+ h.vy=0
+ }
+ m.x=h.x;m.y=h.y
+ if(h.y>=579&&!m.reached){m.reached=true;clank(47,1.8);write()}
+ if(h.y>560&&!group[0].state.off){
+ group[0].run(dt)
+ if(h.y>560&&(!h.beat||h.beat<worldClock)){h.beat=worldClock+1.05;clank(72,.43)}
+ }
+}
+function drawPit(g,t){
+ let m=net.mine,h=hero,cx=Math.round(Math.max(0,Math.min(pitW*8-320,h.x-160))),cy=Math.round(Math.max(0,Math.min(pitFloor*8-174,h.y-95)))
+ pitCam=[cx,cy]
+ let ivory='#f9e3b0',amber='#ffb449',blue='#78e5d0',ink='#0d0b14',rust='#c1533b'
+ function r(x,y,w,b,c){g.fillStyle=c;g.fillRect(Math.floor(x),Math.floor(y),w,b)}
+ function line(x,y,a,b,w,c){
+ let n=Math.max(Math.abs(x-a),Math.abs(y-b),1)
+ for(let j=0;j<=n;j++)r(x+(a-x)*j/n,y+(b-y)*j/n,w,w,c)
+ }
+ function text(x,y,s,c=ivory,size=9,align='center'){
+ g.font='bold '+size+'px Consolas, monospace';g.textAlign=align;g.fillStyle=c;g.fillText(s,x,y)
+ }
+ function panel(x,y,w,b,c){r(x,y,w,b,ink);r(x+1,y+1,w-2,b-2,c);r(x+2,y+2,w-4,b-4,'#211d26')}
+ function gem(x,y,i){
+ let c=oreColors[i];r(x-4,y-2,9,5,ink);r(x-2,y-4,5,9,ink)
+ r(x-3,y-1,7,3,c);r(x-2,y-3,5,6,c);r(x-2,y-2,2,2,ivory)
+ }
+ function tool(x,y,i,c){
+ if(i===0){line(x-6,y+6,x+4,y-5,2,'#d58a45');line(x-4,y-7,x+3,y-5,3,c);line(x+3,y-5,x+6,y+2,2,c)}
+ if(i===1){for(let j=0;j<20;j++){let a=j*.45;r(x+Math.cos(a)*j*.35,y+Math.sin(a)*j*.35,2,2,c)}line(x+6,y-3,x+6,y+7,2,c)}
+ if(i===2){r(x-3,y-8,7,4,c);r(x-6,y-5,13,2,c);r(x-5,y-3,11,8,'#84472b');r(x-3,y-3,7,8,amber);r(x-1,y,3,5,ivory);r(x-6,y+5,13,2,c)}
+ if(i===3){r(x-7,y-5,9,9,rust);r(x-6,y+2,4,6,c);for(let j=0;j<4;j++)r(x+2+j*2,y-4+j,2,8-j*2,j%2?'#95847a':c)}
+ }
+ g.imageSmoothingEnabled=false
+ r(0,0,320,198,ink)
+ let reveal=smoothHull((h.y-675)/145),scale=1-.474*reveal
+ g.save()
+ g.translate(reveal*cx*.526,reveal*(29+(cy-552)*.526))
+ g.scale(scale,scale)
+ for(let i=0;i<26;i++){
+ let X=i*16-((cx*.32)%64),Y=-((cy*.25)%48)
+ r(X,Y,9,260,h.y<180?'#2a1921':h.y<331?'#15222d':'#291420')
+ r(X,Y,2,260,'#33252d')
+ for(let j=0;j<6;j++)r(X+1,Y+48*j,11,3,'#493039')
+ }
+ if(cy<56){
+ r(0,0,320,56-cy,'#264645')
+ for(let i=0;i<30;i++){
+ let a=i*13-cx%38,b=25+pitHash(i,4)%27-cy
+ r(a,0,7,b,'#183633');r(a+2,0,2,b+6,'#56925b')
+ }
+ }
+ const colors=['',['#66392b','#af6241'],['#384330','#7c9f49'],['#46404a','#938d91'],['#673133','#df722b'],['#15404d','#38b7b1'],['#57363c','#de6741'],['#43292a','#704234'],['#512433','#843342'],['#2d2939','#494259'],['#766354','#ddbd8a'],['#332f3b','#76635c'],['#1b1821','#40343b']]
+ if(cy<552){
+ // Condensation, hanging roots and luminous spores behind the excavated wall.
+ for(let i=0;i<54;i++){
+ let X=(i*117+683-Math.floor(cx*.45))%367-20
+ let Y=(i*83+1134-Math.floor(cy*.66))%225-14
+ if(i%4===0){
+ for(let j=0;j<20;j++){
+ let a=X+Math.sin(j*.19+i)*3
+ r(a,Y+j*2,2,2,h.y<180?'#3f4530':'#552532')
+ if(j%8===0)r(a-1,Y+j*2,4,1,h.y<180?'#627043':'#a34639')
+ }
+ }else{
+ let phase=(t*.23+i*.43)%1
+ r(X+Math.sin(t+i)*4,Y+phase*35,1,2,i%5?'#69484a':'#6aa893')
+ }
+ }
+ }
+ if(cy>350){
+ let x=94-cx,y=558-cy
+ r(-cx,552-cy,608,272,'#110e16')
+ for(let i=0;i<18;i++){
+ let a=12+i*34-cx
+ r(a,y-6,21,273,'#37292b');r(a+2,y-6,3,273,'#735346')
+ for(let j=0;j<7;j++)r(a-2,y+41*j,25,5,ink)
+ }
+ group[0].paint(t*1000)
+ panel(x-5,y-5,430,270,'#a98362')
+ g.drawImage(group[0].cv,x,y,420,260)
+ // The collector is on the other side of a sealed observation window.
+ for(let i=0;i<7;i++){
+ let a=x+i*70
+ r(a,y,2,260,'#aeccd032')
+ r(a+2,y,1,260,'#0b141957')
+ for(let j=0;j<3;j++)line(a+3,y+32+j*80,a+24,y+11+j*80,2,'#d3faf717')
+ }
+ r(x,y,420,260,'#122c3929')
+ panel(x+151,y+235,118,20,'#967460');text(x+210,y+249,'I · CONTREPRESSION',ivory,10)
+ if(!group[0].state.off){
+ let q=Math.floor(t*22)%38
+ for(let j=0;j<3;j++)line(x+38,y+111-q+j*7,x+42,y+107-q+j*7,2,amber)
+ }
+ }
+ let lamp=!!(m.gear&4)
+ for(let j=Math.floor(cy/8)-Math.ceil(17*reveal);j<Math.ceil((cy+198)/8)+6;j++)for(let i=reveal?0:Math.floor(cx/8);i<(reveal?pitW:Math.ceil((cx+320)/8));i++){
+ let k=cellIII(i,j),x=i*8-cx,y=j*8-cy,q=pitHash(i,j)
+ if(!k){
+ if(j>=7&&j<68&&cellIII(i,j+1)&&q%5===1){
+ r(x+3,y+3,2,5,'#80605a');r(x+1,y+2,6,3,j>42?rust:blue);r(x+2,y+1,4,2,ivory)
+ }
+ continue
+ }
+ let [base,light]=colors[k===13?10:k]
+ r(x,y,8,8,base);r(x,y,7,7,light)
+ if(k===13&&!lamp){
+ r(x,y,8,8,'#100e1b')
+ r(x,y+q%5,6,2,'#24203c')
+ r(x+q%6,y+3,1,1,'#73bcba')
+ }else if(k===11||k===12){
+ r(x+1,y+1,6,6,base);r(x+1,y+1,1,1,ivory);r(x+2,y+4,4,1,ink)
+ }else if(k===10||k===13){r(x,y+3,8,2,'#ae875f');r(x,y+1,8,1,ivory)}
+ else{
+ for(let l=0;l<4;l++)r(x+((q>>l*3)&5),y+((q>>(l*3+9))&6),2,1,base)
+ if(k===1||k===2){r(x+1,y,1,7,oreColors[k-1]);r(x+4,y,2,8,base)}
+ if(k>=3&&k<=6){r(x+2,y+2,4,4,oreColors[k-1]);r(x+2,y+2,2,1,ivory)}
+ if(k===8)r(x+1,y+1,5,1,Math.sin(t*5+i*.4+j)>.6?'#e4654c':'#a24348')
+ }
+ if(j===7){r(x,y,8,2,'#84ab48');r(x+3,y-3,1,4,'#c7dd70')}
+ if(j===7&&i>33&&i<42)r(x,y,8,2,'#b7d459')
+ if(!cellIII(i,j-1))r(x,y,8,1,k<7?oreColors[k-1]:light)
+ }
+ let x=Math.round(h.x-cx),y=Math.round(h.y-cy),d=h.face
+ if(h.y>160&&h.y<560){
+ let strength=Math.min(1,(h.y-160)/140)
+ for(let u=0;u<320;u+=4)for(let v=0;v<198;v+=4){
+ let fall=Math.hypot(u-x,v-y+10)/(lamp?150:62)
+ if(fall>.32){g.globalAlpha=Math.min(lamp?.58:.93,(fall-.32)*strength);r(u,v,4,4,ink)}
+ }
+ g.globalAlpha=1
+ }
+ if(h.climb){
+ r(x-1,0,2,y-10,'#c99d63')
+ for(let j=0;j<y-8;j+=6)r(x-2,j,4,2,'#764326')
+ }
+ let stride=h.ground?Math.round(Math.sin(h.x*.4)*3):2
+ for(let j of [-1,1])line(x-1,y-6,x+stride*j,y-2,2,ink)
+ r(x-4,y-13,9,10,'#223441');r(x-5,y-15,11,4,rust)
+ for(let j=0;j<10;j++)r(x-4*d-j*d,y-14+Math.sin(j*.5+t*6),2,2,'#f3673c')
+ r(x-6,y-22,13,10,ink);r(x-4+d,y-21,9,8,ivory)
+ for(let j of [-2,2])r(x+j+d*2,y-19,1,4,ink)
+ if(lamp){r(x-5*d-2,y-9,5,6,amber);r(x-5*d-1,y-8,3,3,ivory)}
+ if(h.hit&&t-h.hit[2]<.2){
+ let [i,j,at,locked]=h.hit,X=i*8-cx,Y=j*8-cy
+ g.strokeStyle=locked?rust:ivory;g.strokeRect(X+.5,Y+.5,8,8)
+ line(x,y-8,x+(X+4-x)*.54,y-8+(Y+12-y)*.54,2,'#c8864b')
+ if(m.gear&1)tool(x+(X+4-x)*.5,y-8+(Y+12-y)*.5,m.gear&8?3:0,ivory)
+ }
+ sparksIII=sparksIII.filter(([a,b,v,w,start,c])=>{
+ let age=t-start
+ if(age>.38)return false
+ r(a+age*v-cx,b+w*age+age*age*175-cy,2,2,c);return true
+ })
+ g.restore()
+ if(reveal>.9){
+ let a=Math.floor(3*Math.sin(t*5))
+ panel(7,48,38,19,'#9b7955');text(26,61,'OFF',amber,11)
+ line(45,57,59,57,1,amber)
+ if(!group[0].state.off){
+ line(61,62+a,61,83+a,2,amber);line(56,67+a,61,62+a,2,amber);line(61,62+a,66,67+a,2,amber)
+ }
+ }
+ panel(3,3,57,20,'#6c8c68');text(31,16,'↑ Forêt',ivory,10)
+ panel(244,3,73,20,'#b38852');text(280,16,bench?'× Fermer':showPads?'Établi':'Établi C',amber,10)
+ panel(63,3,178,20,'#53463d')
+ for(let j=0;j<6;j++){let a=71+j*29;gem(a,13,j);text(a+6,16,String(Math.min(99,m.bag[j])),h.found===j+1&&t-h.foundAt<.5?amber:ivory,9,'left')}
+ if(bench){
+ panel(10,26,300,169,'#9b7955');text(160,38,'III   ·   LES ENTRAILLES',amber,10)
+ toolsIII.forEach(([name,desc,cost],i)=>{
+ let y=43+i*30,built=m.gear&(1<<i),ok=cost.every(([id,n])=>m.bag[id]>=n)&&(i!==3||(m.gear&7)===7)
+ panel(16,y,288,29,built?'#408077':ok?amber:'#5b4641')
+ tool(32,y+13,i,built?blue:ivory)
+ text(49,y+12,name,built?blue:ivory,10,'left')
+ text(49,y+23,desc,'#c3aea3',8,'left')
+ if(built)text(269,y+18,'ÉQUIPÉ',blue,10)
+ else cost.forEach(([id,n],j)=>{let a=193+j*37;gem(a,y+14,id);text(a+7,y+17,n,m.bag[id]>=n?blue:'#ff8864',10,'left')})
+ })
+ for(let i=0;i<6;i++)text(36+49*i,174,oreNames[i],oreColors[i],9)
+ text(160,188,h.until>t?h.note:'Toucher une recette pour fabriquer',ivory,9);return
+ }
+ let depth=Math.max(0,Math.floor(h.y/8)-7)
+ if(reveal<.65){
+ r(103,23,114,14,'#110e18df')
+ text(160,33,depth+' m   ·   '+(h.y<168?'Racines':h.y<328?'Géodes':h.y<488?'Moelle':h.y<552?'Blindage':'Collecteur'),ivory)
+ }
+ if(reveal<.85&&(h.until>t||h.y<66&&!Object.keys(m.holes).length)){
+ panel(69,133,182,17,'#806344')
+ text(160,145,h.until>t?h.note:showPads?'Maintenir sur la terre':'Clic maintenu ou E pour creuser',ivory,9)
+ }
+ if(showPads)for(let [x,k] of [[24,'left'],[76,'right'],[245,'dig'],[294,'jump']]){
+ g.globalAlpha=[...pads.values()].includes(k)?.94:.78
+ panel(x-16,157,33,34,'#977655')
+ if(k==='dig')tool(x,174,0,amber)
+ else for(let j=-6;j<=6;j++){
+ if(k==='jump')r(x+j,168+Math.abs(j),2,3,ivory)
+ else r(x+(k==='left'?-1:1)*(4-Math.abs(j)),174+j,3,2,ivory)
+ }
+ g.globalAlpha=1
+ }
+}
+
 const banks=[[0,690,171],[854,1420,171],[335,419,84]]
 const spores=[[161,159],[381,73],[594,141]]
 let showPads=matchMedia('(pointer: coarse) and (hover: none)').matches
@@ -3203,6 +3587,7 @@ function raftStep(dt,v,h,s){
  if(!h.ride&&!v.sailing&&!v.moored)v.docked=false
 }
 function focusGrove(h,v){
+ if(v.awake&&Math.abs(h.x-1364)<34&&h.y>=140)return 'mine'
  if(h.ride&&v.sailing)return 'moor'
  if(h.ride&&v.moored)return 'sail'
  if(v.moored||v.sailing||v.snail<700&&h.x>850||v.snail>840&&h.x<693){
@@ -3225,6 +3610,7 @@ function useGrove(){
  let h=hero,v=grove(),s=ending()
  if(!h||night||h.sleep>0||v.feast||v.launch)return
  let id=focusGrove(h,v)
+ if(id==='mine'){enterMine();return}
  if(id==='moor'){
  v.mooring=true;clank(311,.35);return
  }
@@ -3266,6 +3652,7 @@ function useGrove(){
  h.hintTime=0;clank(364,.32);write()
 }
 function walkInput(e,x,y){
+ if(underground())return mineInput(e,x,y)
  if(e.pointerType!=='touch'&&e.pointerType!=='pen')return
  if(e.type==='pointerdown'){
  showPads=true;world.setPointerCapture(e.pointerId)
@@ -3275,6 +3662,7 @@ function walkInput(e,x,y){
  if(e.type==='pointerup'||e.type==='pointercancel')pads.delete(e.pointerId)
 }
 function walkKey(e,down){
+ if(inEye()&&underground())return mineKey(e,down)
  let k={KeyE:'use',ArrowDown:'use',KeyA:'left',KeyQ:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',KeyZ:'jump',ArrowUp:'jump',Space:'jump'}[e.code]
  if(!k||!inEye()||!ending().walk)return false
  if(down&&!pads.size)showPads=false
@@ -3607,6 +3995,13 @@ function drawForest(g,t){
  x-=cam;y+=Math.sin(t*3+i)*3
  oval(x,y,6,6,'#58834e');oval(x,y,4,4,'#f5a441');r(x-1,y-4,3,9,sun);r(x-4,y,9,1,sun)
  })
+ if(v.awake){
+ let a=1364-cam
+ for(let i=0;i<6;i++)r(a-22+i*6,168-i%2*4,11,30,'#10121b')
+ for(let j=0;j<4;j++)r(a-11,169+j*8,23,3,'#c2864a')
+ for(let side of [-1,1])r(a+side*12,155,3,44,'#e6b570')
+ for(let j=0;j<3;j++){let y=124+j*9+Math.floor(t*13)%9;stroke(a-5,y,a,y+5,2,'#ffb34e');stroke(a,y+5,a+5,y,2,'#ffb34e')}
+ }
  // Jointed stride, trailing scarf, ivory mask.
  let x=Math.round(h.x-cam),y=Math.round(h.y),d=h.face
  let stride=!h.ground?3:Math.abs(h.vx)>6?Math.round(3*Math.sin(h.x*.35)):1
@@ -3622,9 +4017,9 @@ function drawForest(g,t){
  let id=focusGrove(h,v)
  if(id&&!(h.sleep>0)){
  let a=x,b=Math.max(24,y-43)
- let hint=h.hintTime>0?h.hint:['moor','sail','call'].includes(id)?id:id==='bed'?(D?'sun':'moon'):id==='frog'&&!D?'moon':D&&['bird','shell','beetle'].includes(id)?'sun':'light'
+ let hint=id==='mine'?'mine':h.hintTime>0?h.hint:['moor','sail','call'].includes(id)?id:id==='bed'?(D?'sun':'moon'):id==='frog'&&!D?'moon':D&&['bird','shell','beetle'].includes(id)?'sun':'light'
  r(a-15,b-9,31,18,'#173832');r(a-13,b-7,27,14,'#335451')
- if(hint==='moor'){
+ if(hint==='mine'){stroke(a-10,b-2,a-6,b+3,2,sun);stroke(a-6,b+3,a-2,b-2,2,sun)}else if(hint==='moor'){
  r(a-6,b-5,2,10,sun);r(a-9,b-3,8,2,sun);r(a-9,b+3,8,2,sun)
  }else if(hint==='sail'||hint==='call'){
  let dir=hint==='sail'?h.face:(h.x<buoy?-1:1)
@@ -3665,7 +4060,7 @@ function drawForest(g,t){
 function endFrame(dt){
  let s=ending()
  worldClock+=dt
- if(!loose(0)){
+ if(!loose(0)&&!underground()){
  roomTime+=dt
  for(let d=dt;d>0;d-=.025)step(Math.min(.025,d))
  }
@@ -3676,6 +4071,13 @@ function endFrame(dt){
  night+=dt
  if(night>3.1&&!s.walk){s.walk=true;clearHands();write()}
  if(night>5.4)night=0
+ }
+ if(s.walk&&underground()){
+ breeze(0)
+ for(let left=dt;left>0;left-=.012)mineStep(Math.min(left,.012))
+ drawPit(g,worldClock)
+ pen.imageSmoothingEnabled=false;pen.drawImage(innerCanvas,0,0,960,594)
+ return
  }
  breeze(night?hullUnit((night-2.45)/1.6):Number(s.walk))
  if(s.walk){
@@ -3715,7 +4117,8 @@ rebuildPanel()
 if(inEye()){
  let dt=Math.min(.12,(t-stamp)/1000);stamp=t
  updateMusic()
- $('hull').textContent=ending().walk?'← Machine':'← Extérieur'
+ let label=ending().walk?'← Machine':'← Extérieur'
+ if($('hull').textContent!==label)$('hull').textContent=label
  if(!paused)endFrame(dt)
  if(t-savedAt>2000){savedAt=t;write()}
  requestAnimationFrame(frame);return
@@ -4302,6 +4705,21 @@ let lastView,hullDraw,orbit=null,revealWait=0,unavailable=false
 const unlockedHull=()=>grown()&&limbs().done.every(Boolean)
 const hullUnit=x=>Math.max(0,Math.min(1,x))
 const smoothHull=x=>{x=hullUnit(x);return x*x*(3-2*x)}
+// A drag on the glass can suppress the next synthesized mobile click.
+let hullTouch,handledHullTap=0
+$('hull').addEventListener('pointerdown',e=>{
+ hullTouch=e.pointerType==='touch'&&inEye()?[e.clientX,e.clientY]:null
+})
+$('hull').addEventListener('pointercancel',()=>hullTouch=null)
+$('hull').addEventListener('pointerup',e=>{
+ if(hullTouch&&Math.hypot(e.clientX-hullTouch[0],e.clientY-hullTouch[1])<9){
+ handledHullTap=performance.now()+400;openHull()
+ }
+ hullTouch=null
+})
+$('hull').addEventListener('click',e=>{
+ if(e.detail&&performance.now()<handledHullTap)e.stopImmediatePropagation()
+},true)
 function openHull(){
  if(paused||devMode||fly||grip||!wide||!unlockedHull())return
  if(orbit){closeHull(-1);return}
@@ -4320,7 +4738,7 @@ function closeHull(id){
  if(!o||paused||o.mode==='return')return
  if(o.mode==='inside'&&night)return
  if(o.mode==='inside'||o.mode==='pass'){
- if(inEye()){ending().here=false;clearHands();write()}
+ if(inEye()){ending().here=false;clearHands();bench=false;write()}
  if(!hullDraw){try{hullDraw=makeHull()}catch{}
  if(!hullDraw){orbit=null;look(-1);return}}
  o.mode='free';o.align=0;o.points.clear();o.a=Math.PI-.38;o.b=.19;o.z=.72;o.rumble?.disconnect();clank(96,.4);return
@@ -4510,12 +4928,12 @@ if(location.hash==='#convoyeur'){
  Object.assign(group[2].state,{air:87,sleeve:40/51,work:5,cycles:3,doors:1,gear:1,speed:1,chain:4})
  net.autonomous=true
  for(let j=0;j<620;j++)step(.025)
- if(location.hash==='#colonne'||['#foret','#eveil','#tendons','#volume','#oeil','#main','#organes'].includes(location.hash)){
+ if(location.hash==='#colonne'||['#mine','#foret','#eveil','#tendons','#volume','#oeil','#main','#organes'].includes(location.hash)){
  Object.assign(net.h,{bolted:true,lift:1,cell:12,split:.5,teeth:3,ready:true,valves:[true,true,true]})
  Object.assign(forge(),{bones:12,locks:3,steps:15,seen:3})
  step(.025)
  lens={x:2400,z:1,target:2}
- if(['#foret','#eveil','#tendons','#volume','#oeil','#main','#organes'].includes(location.hash)){
+ if(['#mine','#foret','#eveil','#tendons','#volume','#oeil','#main','#organes'].includes(location.hash)){
  let n=nerves();n.alive=true;n.wake=1
  n.nodes.forEach(v=>Object.assign(v,{pin:true,lock:1,open:true,gap:1,rot:0,turn:0}))
  lens={x:1440,z:1/3,target:-1}
@@ -4568,9 +4986,14 @@ window.onpagehide=write
 window.onhashchange=()=>location.reload()
 group.forEach(o=>o.paint(performance.now()))
 wide=true;document.body.classList.add('wide');group.forEach(o=>o.cv.hidden=true);world.hidden=false;$('zoom').textContent='＋ Machine'
-if(location.hash==='#foret')Object.assign(ending(),{walk:true,cut:255,fitted:15})
-if(location.hash==='#eveil'||location.hash==='#foret'){
+if(['#mine','#foret'].includes(location.hash))Object.assign(ending(),{walk:true,cut:255,fitted:15})
+if(['#mine','#eveil','#foret'].includes(location.hash)){
  limbs().done.fill(true);net.exterior=true;retina().locks.fill(true);retina().entered=true;ending().here=true
+}
+if(location.hash==='#mine'){
+ Object.assign(ending(),{seeds:7,x:1364,y:171})
+ Object.assign(grove(),{gate:true,cleared:true,tree:3,awake:true,rock:603})
+ enterMine()
 }
 if(net.awakening?.here&&unlockedHull()){
  lens={x:1440,z:1/3,target:-1}
