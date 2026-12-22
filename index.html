@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>La Mue · Le collecteur</title>
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#100f11"><title>La Mue · Le collecteur</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#e0d6bc;background:radial-gradient(ellipse at 38% 40%,#232020,#0c0d0f 78%);font:14px/1.4 Consolas,monospace;min-height:100svh;display:grid;align-content:center}
 main{width:min(97vw,1400px,calc(155vh + 36px));margin:12px auto}
@@ -46,8 +46,43 @@ body.wide main{width:min(97vw,1450px,calc((100svh - 137px)*1.6162))}
 #world{cursor:default}
 body.wide #goal{display:none}
 @media(max-aspect-ratio:6/5),(max-height:550px){body.wide main{width:96vw}}
+#game{overflow:hidden;touch-action:none;-webkit-touch-callout:none}
+#game canvas{transform-origin:0 0}
+#full,#units,#fit{display:none}
+body.magnified #fit{display:block;color:#9ff9d9}
+@media (any-pointer:coarse),(max-width:900px){
+ #full{display:block;color:#efc888}
+ header button{min-height:36px;touch-action:manipulation}
+ header{gap:5px}
+ body.magnified #fit{position:fixed;z-index:2;right:6px;bottom:max(8px,env(safe-area-inset-bottom));background:#141519e8}
+ #dev{padding-top:max(12px,env(safe-area-inset-top));padding-right:max(12px,env(safe-area-inset-right))}
+}
+@media (orientation:landscape) and (any-pointer:coarse),(orientation:landscape) and (max-height:550px){
+ body,body.wide{--side:96px;--left:max(5px,env(safe-area-inset-left));--right:max(4px,env(safe-area-inset-right));--top:env(safe-area-inset-top,0px);--bottom:env(safe-area-inset-bottom,0px);--h:calc(100dvh - var(--top) - var(--bottom));display:block;overflow:hidden;overscroll-behavior:none;height:100dvh}
+ body main,body.wide main{position:fixed;inset:var(--top) var(--right) var(--bottom) var(--left);width:auto;margin:0;display:grid;grid-template-columns:var(--side) minmax(0,1fr);grid-template-rows:100%;gap:5px}
+ header{display:flex;flex-flow:column nowrap;align-items:stretch;overflow:auto;gap:4px;padding:4px 2px 6px;margin:0;scrollbar-width:thin;overscroll-behavior:contain}
+ header h1,#station,#demo,footer{display:none}
+ header button,#full,body:not(.wide) #units{display:block;flex:none;min-height:36px;padding:4px 1px;font-size:12px}
+ #full{font-size:11px}#pause{order:-2}#full{order:-4}#zoom,#pan{order:-3}#units{order:-1}
+ #echo{margin:0;text-align:center;font-size:11px}#echo:empty{display:none}
+ #layout,body.wide #layout{display:grid;grid-template-columns:100%;place-items:center;min-width:0;min-height:0}
+ #game{width:min(calc(100% - 2px),calc((var(--h) - 6px)*1.61616 + 4px));border-width:2px}
+ #rail,body.wide #rail{display:none}
+ body.showUnits:not(.wide) #rail{display:flex;position:absolute;inset:0 auto 0 calc(var(--side) + 4px);width:min(330px,68vw);overflow:auto;flex-flow:column nowrap;justify-content:flex-start;background:#131316f7;margin:0;padding:6px;z-index:3;box-shadow:8px 0 20px #000b}
+ #rail .unit{flex:none;padding:3px}#rail .view{grid-template-columns:26% auto;padding:3px}#rail .view canvas{max-width:80px}
+ #rail .pipe{display:none}#rail #feed2{display:flex;flex:none}
+ #rail .boost{min-height:36px}#rail .boost span{display:inline;float:right}
+ #over{overflow:auto;align-content:safe center;padding:8px;gap:4px}
+ body.magnified #fit{position:static;color:#9ff9d9;order:-3}
+}
+@media (orientation:portrait) and (any-pointer:coarse){
+ body main,body.wide main{margin-top:max(6px,env(safe-area-inset-top));margin-bottom:max(6px,env(safe-area-inset-bottom))}
+ header h1{font-size:14px;letter-spacing:2px}
+}
+@media (display-mode:fullscreen){body{background:#09090b}}
+
 </style>
-<canvas id=camera width=960 height=594 hidden></canvas><main><header><h1>LA MUE</h1><button id=zoom onclick="zoom(!wide)" title="Vue générale ou machine active (molette, − / +)">− Salle</button><button id=pan hidden onclick="look(lens.target===-1?0:-1)">− Ensemble</button><b id=demo hidden>Démo</b><small id=station></small><b class=push id=echo></b><button id="music" title="Volume de la musique" onclick="cycleMusic()">♫ 50 %</button><button onclick="mute()" id=sound>Son ✓</button><button onclick="pauseNet()" id=pause>Pause</button><button onclick="openDev()">Dév</button><button title="Recommencer la chaîne" aria-label="Recommencer la chaîne" onclick="askReset()">↻</button></header>
+<canvas id=camera width=960 height=594 hidden></canvas><main><header><h1>LA MUE</h1><button id=zoom onclick="zoom(!wide)" title="Vue générale ou machine active (molette, − / +)">− Salle</button><button id=pan hidden onclick="look(lens.target===-1?0:-1)">− Ensemble</button><button id=full onclick="fullGame()">⛶ Plein écran</button><button id=fit onclick="adjust()" aria-label="Réinitialiser le zoom">↺</button><button id=units onclick="document.body.classList.toggle('showUnits')">Machines</button><b id=demo hidden>Démo</b><small id=station></small><b class=push id=echo></b><button id="music" title="Volume de la musique" onclick="cycleMusic()">♫ 50 %</button><button onclick="mute()" id=sound>Son ✓</button><button onclick="pauseNet()" id=pause>Pause</button><button onclick="openDev()">Dév</button><button title="Recommencer la chaîne" aria-label="Recommencer la chaîne" onclick="askReset()">↻</button></header>
 <div id=layout><div id=game><canvas id=world width=960 height=594 hidden aria-label="Salle des machines. Touches 1 à 3 pour entrer dans une machine alimentée."></canvas><canvas width=320 height=198 id=machine0></canvas><canvas width=320 height=198 id=machine1 hidden></canvas><canvas width=320 height=198 id=machine2 hidden></canvas><div id=over hidden></div></div><div id=rail></div></div>
 <footer><span id=notice></span><div id=goal><small id=label></small><div id=track><div id=fill></div></div><b id=score></b></div></footer>
 </main><section id=dev><div class=row><strong>RÉGLAGES</strong><button class=push onclick="closeDev()">Retour</button></div><p>Simulation en pause. Les modifications restent en brouillon jusqu’à application. Modifier les mécanismes réinitialise la partie.</p>
@@ -1141,7 +1176,7 @@ function mute(){sound=!sound;group.forEach(o=>o.setSound(sound));if(sound)wakeMu
 function select(i){
 if(wide){zoom(false,i);return}
 if(paused||!net.unlocked[i]||group.some(o=>o.dragging))return
-current().dismiss();active=i;document.activeElement?.blur();group.forEach((o,j)=>{o.release();o.cv.hidden=i!=j;o.setSound(sound)});current().activate();dirty=true;write()
+fitGame();current().dismiss();active=i;document.activeElement?.blur();group.forEach((o,j)=>{o.release();o.cv.hidden=i!=j;o.setSound(sound)});current().activate();dirty=true;write()
 }
 function buy(i){
 if(paused||!net.autonomous||net.credit<price(i)||group.some(o=>o.dragging))return
@@ -1150,7 +1185,7 @@ message(names[i]+' · '+['Puissance','Capacité de distillation','Capacité resp
 }
 function pauseNet(){
 if(devMode)return
-paused=!paused;current().release();$('over').hidden=!paused
+document.body.classList.remove('showUnits');paused=!paused;current().release();$('over').hidden=!paused
 if(paused){$('over').innerHTML='<h1>Suspension</h1><p>Toute la chaîne est en pause.</p><button onclick="pauseNet()">Reprendre</button>';write()}else current().activate()
 dirty=true
 }
@@ -1158,7 +1193,7 @@ function askReset(){if(paused)return;paused=true;current().release();$('over').h
 function restartAll(){let params=net.params;net=factoryNet();net.params=params;paused=false;group.forEach(o=>o.reset());if(wide){wide=false;document.body.classList.remove("wide");world.hidden=true;$('zoom').textContent="− Salle"}select(0)}
 function reset(){current().reset();dirty=true;write()}
 function openDev(){
-if(devMode)return;devWasPaused=paused;paused=devMode=true;current().release();current().edit();networkFields(net.params);$('netnote').textContent='';$('file').onchange=current().importFile
+document.body.classList.remove('showUnits');if(devMode)return;devWasPaused=paused;paused=devMode=true;current().release();current().edit();networkFields(net.params);$('netnote').textContent='';$('file').onchange=current().importFile
 }
 function hideDev(){devMode=false;paused=devWasPaused;$('dev').style.display='none';dirty=true}
 function closeDev(){hideDev()}
@@ -1365,7 +1400,7 @@ function rooms(){return net.forge?.bones?3:net.h.ready?2:1}
 function look(i,slow=false){
  if(!net.h.ready||!wide||grip||paused||fly)return
  let n=rooms()
- lens.target=i
+ fitGame();lens.target=i
  lens.anim={t:0,d:matchMedia('(prefers-reduced-motion: reduce)').matches?.01:slow?2.8:.54,x:lens.x,z:lens.z,end:i<0?480*n:480+i*960,scale:i<0?1/n:1}
  focus=-1;hotPart=''
 }
@@ -1776,7 +1811,7 @@ if(wide&&net.h.ready&&!paused&&!fly&&!grip){
 if(grip||paused||devMode||group.some(m=>m.dragging)||fly)return
 if(!out&&!net.unlocked[i]){message('Cette machine attend son alimentation.',2);return}
 if(!wide&&out)lens={x:480,z:1,target:0};if(wide===out)return
-current().dismiss();let start=bounds(wide?world:current().cv)
+fitGame();current().dismiss();let start=bounds(wide?world:current().cv)
 if(!out){wide=false;select(i)}
 current().release();wide=out;focus=-1
 document.body.classList.toggle('wide',wide)
@@ -1844,6 +1879,89 @@ if(refresh){rail();dirty=false;painted=t}
 if(t-savedAt>2000){savedAt=t;write()}
 requestAnimationFrame(frame)
 }
+const field=$('game'), fingers=new Map()
+let mag=1,tx=0,ty=0,pinch=null,waiting=null,blockTap=0
+function adjust(z=1,a=0,b=0){
+ mag=Math.min(4,Math.max(1,z))
+ tx=Math.max(field.clientWidth*(1-mag),Math.min(0,a))
+ ty=Math.max(field.clientHeight*(1-mag),Math.min(0,b))
+ for(let canvas of field.querySelectorAll('canvas'))canvas.style.transform=mag===1?'':'translate('+tx+'px,'+ty+'px) scale('+mag+')'
+ document.body.classList.toggle('magnified',mag>1)
+ $('fit').textContent='↺ '+Math.round(mag*100)+' %'
+}
+function fitGame(){adjust();document.body.classList.remove('showUnits')}
+function pair(){
+ let [a,b]=fingers.values(),r=field.getBoundingClientRect()
+ return {x:(a.clientX+b.clientX)/2-r.left-field.clientLeft,y:(a.clientY+b.clientY)/2-r.top-field.clientTop,d:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))}
+}
+function sendFirst(){
+ if(!waiting)return
+ let {e,timer}=waiting;clearTimeout(timer);waiting=null
+ if(!paused&&!fly&&!devMode&&!e.target.hidden)e.target.onpointerdown?.(e)
+}
+function forgetFirst(){clearTimeout(waiting?.timer);waiting=null}
+function touchGame(e){
+ if(e.pointerType!=='touch'||e.target.tagName!=='CANVAS')return
+ let id=e.pointerId
+ if(e.type==='pointerdown'){
+ e.stopPropagation()
+ if(document.body.classList.contains('showUnits')){fitGame();blockTap=performance.now()+400;return}
+ if(paused||fly||devMode)return
+ fingers.set(id,e)
+ if(fingers.size===1&&!pinch){
+ blockTap=0;waiting={e,timer:setTimeout(sendFirst,115)}
+ }else if(fingers.size===2){
+ forgetFirst();current().release();grip=null
+ pinch={...pair(),mag,tx,ty}
+ }
+ return
+ }
+ if(!fingers.has(id))return
+ fingers.set(id,e)
+ if(pinch){
+ e.stopPropagation();e.preventDefault()
+ blockTap=performance.now()+450
+ if(e.type==='pointermove'&&fingers.size===2){
+ let m=pair(),z=Math.min(4,Math.max(1,pinch.mag*m.d/pinch.d))
+ adjust(z,m.x-(pinch.x-pinch.tx)*z/pinch.mag,m.y-(pinch.y-pinch.ty)*z/pinch.mag)
+ }
+ if(e.type!=='pointermove'){
+ fingers.delete(id)
+ if(!fingers.size){pinch=null;if(mag<1.035)adjust()}
+ else if(fingers.size===2)pinch={...pair(),mag,tx,ty}
+ }
+ return
+ }
+ if(e.type==='pointermove'){
+ if(waiting&&Math.hypot(e.clientX-waiting.e.clientX,e.clientY-waiting.e.clientY)<4){e.stopPropagation();return}
+ sendFirst()
+ }else{
+ fingers.delete(id)
+ if(e.type==='pointercancel')forgetFirst();else sendFirst()
+ }
+}
+for(let kind of ['pointerdown','pointermove','pointerup','pointercancel'])field.addEventListener(kind,touchGame,{capture:true,passive:false})
+field.addEventListener('click',e=>{if(performance.now()<blockTap&&e.target.tagName==='CANVAS'){e.stopPropagation();e.preventDefault()}},true)
+function interruptTouch(){
+ forgetFirst();fingers.clear();pinch=null;grip=null;current()?.release()
+}
+window.addEventListener('blur',interruptTouch)
+window.addEventListener('resize',()=>{interruptTouch();fitGame()})
+function fullState(){return document.fullscreenElement||document.webkitFullscreenElement}
+function fullLabel(){$('full').textContent=fullState()?'↙ Quitter':'⛶ Plein écran'}
+async function fullGame(){
+ const root=document.documentElement
+ try{
+ if(fullState()){await (document.exitFullscreen||document.webkitExitFullscreen).call(document);return}
+ await (root.requestFullscreen||root.webkitRequestFullscreen).call(root,{navigationUI:'hide'})
+ try{await screen.orientation.lock('landscape')}catch{}
+ }catch{
+ $('full').textContent='Mode paysage'
+ alert('Tourne ton téléphone en paysage. Si le navigateur refuse le plein écran, ajoute La Mue à ton écran d’accueil puis ouvre-la depuis son icône.')
+ }
+}
+for(let type of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(type,fullLabel)
+
 function boot(){
 net=factoryNet();group=[0,1,2].map(build);
 if(location.hash==='#eau'){group[0].waterTest();$('demo').hidden=false;message('Démo · Cette session ne sera pas enregistrée.',5)}else if(location.hash==='#tiroir'){ $('demo').hidden=false;message('Démo · Cette session ne sera pas enregistrée.',5) }else if(demo){
