@@ -781,32 +781,45 @@ function cap(){return 3*c.g[0]}
 function mixReset(){release();mode='run';s={q:[0,0,0],slugs:[],rpm:0,crank:0,sync:0,lastBeat:-1,pumped:0,time:0,turn:0,pin:0,route:[true,true,true],gate:[0,0,0],loose:false,fall:0,track:0,kick:0,splash:0,lift:0,weight:0,drain:0,flush:0,win:0,level:0,bell:0,aim:null};$('over').hidden=true;mixUI()}
 function flows(){let a=c.g;return [a[1]-Math.round(s.turn)*(a[1]-a[2])/4,s.route.reduce((n,x,i)=>n+(x?a[3+i]:0),0),a[6]-s.weight*a[7]]}
 function full(){return volume()+1e-7>=cap()}
-function dump(){if(s.flush||!volume()||s.win)return;s.slugs=[];s.sync=0;s.pure=false;s.flush=c.g[8];s.before=s.q.slice();thud(85,.8);soundAt(1,270,.52);if(s.loose&&!s.lift){s.flushedPin=true;if(s.fall>=1)s.track=.001}}
+function dump(){if(s.flush||!volume()||s.win)return;s.slugs=[];s.sync=0;s.pure=false;s.flush=c.g[8];s.before=s.q.slice();thud(85,.8);soundAt(1,270,.52);if(s.loose&&!s.lift&&!s.track){s.flushedPin=true;if(s.fall>=1)s.track=.001}}
 function mixUI(){}
 function closeTo(a,b,u,v,r){return Math.hypot(a-u,b-v)<r}
 function scaleY(j){return 144+(j-1)*Math.round(s.weight*1.6)}
 function massPoint(){return s.weight?[51+15*s.weight,scaleY(s.weight)+12]:[49,180]}
 function locate(a,b){
-if(mode!='run'||s.flush)return null
-if(closeTo(a,b,241,172,19))return {type:'crank'}
+if(mode!='run')return null
+if(closeTo(a,b,241,172,21))return {type:'crank'}
+if(s.flush)return null
 if(a>261&&b>137)return {type:'drain'}
 if(s.pin<1&&a>=65&&a<104&&b>10&&b<42)return {type:'pin'}
 if(closeTo(a,b,42,30,26))return {type:'wheel'}
 if(b>=76&&b<118&&a>3&&a<101)return {type:'branch',i:min(2,max(0,Math.round((a-21)/30)))}
-if(s.loose&&!s.lift&&closeTo(a,b,162,130,16))return {type:'glass'}
+if(s.loose&&!s.lift&&!s.track&&closeTo(a,b,162,130,16))return {type:'glass'}
 if(s.lift&&closeTo(a,b,...massPoint(),16))return {type:'weight'}
 return null}
 function mixBind(){
 cv.onpointerdown=e=>{if(e.button||drag)return;let [a,b]=point(e),hit=locate(a,b);audio();if(!hit)return
 cv.setPointerCapture(e.pointerId);drag={...hit,id:e.pointerId,x:a,y:b,a,b,start:s.turn,angle:Math.atan2(b-30,a-42),spin:0}
-if(hit.type=='crank')drag.angle=Math.atan2(b-172,a-241)
+if(hit.type=='crank'){drag.angle=Math.atan2(b-172,a-241);drag.center=Math.hypot(a-241,b-172)<5}
 if(hit.type=='branch'){s.route[hit.i]=!s.route[hit.i];soundAt(0,210+hit.i*160,.27);thud(110)}
 if(hit.type=='wheel'&&s.pin<1){s.bell=.7;thud(82)}
 if(hit.type=='glass'){s.kick=1.5;soundAt(2,118,.34)}
 if(hit.type=='pin'&&s.gate.some(n=>n<1)){s.bell=1.5;thud(90)}
 if(hit.type=='weight')soundAt(2,740)}
 cv.onpointermove=e=>{let [a,b]=point(e);hover=locate(a,b);cv.style.cursor=drag?'grabbing':hover?'grab':'default';if(!drag||drag.id!=e.pointerId)return;let d=drag;d.x=a;d.y=b
-if(d.type=='crank'){let f=Math.atan2(b-172,a-241),del=f-d.angle;d.angle=f;if(Math.hypot(a-241,b-172)>3){let amount=Math.abs(Math.atan2(sin(del),cos(del)));s.rpm=min(1,s.rpm+amount*.36);s.crank+=amount}}
+if(d.type=='crank'){
+ let f=Math.atan2(b-172,a-241),del=f-d.angle;d.angle=f
+ if(Math.hypot(a-241,b-172)<=4){d.center=true;return}
+ if(d.center){d.center=false;return}
+ {
+ let angle=Math.atan2(sin(del),cos(del)),old=s.crank
+ s.crank+=angle;s.rpm=min(1,s.rpm+Math.abs(angle)*.34)
+ if(Math.floor(old*2)!==Math.floor(s.crank*2))clank(124+23*s.rpm,.08)
+ if(s.track>=.35&&s.track<1&&!s.lift){
+ s.track=max(.35,min(1,s.track+angle*c.g[10]*.65/95))
+ if(s.track===1){s.drop=0;clank(261,.16)}
+ }
+ }}
 if(d.type=='pin'){
 if(!s.gate.every(n=>n>=.999)){s.pin=min(.13,max(0,(a-d.a)/60));if(!d.warn){s.bell=1.6;thud(103);d.warn=true}return}
 s.pin=max(0,min(1,(a-d.a)/21));if(s.pin>.94){s.pin=1;s.loose=true;d.type='free';thud(155);soundAt(0,680,.25)}}
@@ -815,12 +828,12 @@ if(d.type=='drain'){s.drain=min(1,max(0,(b-d.b)/23));if(s.drain>.92)dump()}}
 cv.onpointerup=e=>{if(!drag||e.pointerId!=drag.id)return
 if(drag.type=='weight'){let [a,b]=point(e);for(let j=1;j<=3;j++)if(Math.abs(a-(51+j*15))<=8&&Math.abs(b-scaleY(j))<24){s.weight=j;thud(185);soundAt(2,285+j*100);break}
 if(closeTo(a,b,49,180,13))s.weight=0}
-if(drag.type=="crank")s.crank+=Math.atan2(sin(drag.angle-s.crank),cos(drag.angle-s.crank));s.turn=Math.round(s.turn);release()}
+s.turn=Math.round(s.turn);release()}
 cv.onpointercancel=cv.onlostpointercapture=()=>release()
 keyDown=e=>{if($('dev').style.display=='block'){if(e.key=='Escape')closeDev();return}if(e.repeat)return;if(e.key=='p'||e.key=='Escape')pause();if(e.key=='d')edit()}
 }
 // La cuve contient une file de volumes successifs. Le trop-plein évacue le plus ancien.
-function throughput(){return min(limit(1),flows().reduce((a,b)=>a+b)*c.g[9]*(1+s.rpm*c.g[10])*net.input/8)}
+function throughput(){return min(limit(1),flows().reduce((a,b)=>a+b)*c.g[9]*net.input/8)}
 function circulation(dt){
 let r=flows(),sum=r.reduce((a,b)=>a+b),amount=dt*throughput(),key=r.join('/'),last=s.slugs.at(-1),wasFull=full()
 if(!last||last.key!==key){last={key,v:0,ratio:r.map(x=>x/sum)};s.slugs.push(last)}
@@ -847,9 +860,19 @@ if(!s.loose&&n===1&&old<1){soundAt(0,320+j*99,.32);if(s.gate.every(g=>g==1)){chi
 }
 if(s.loose&&s.fall<1){
 let old=s.fall;s.fall=min(1,s.fall+dt*1.1)
-if(old<.45&&s.fall>=.45){soundAt(2,163,.38);s.splash=.6}
+let surface=141-108*volume()/cap(),touch=.36+.64*(max(0,(surface-30)/100))**.8
+if(!s.wet&&s.fall>=touch){soundAt(2,163,.38);s.splash=.6;s.surface=surface;s.wet=true}
 if(s.fall==1){thud(138);if(s.flush>0||s.flushedPin)s.track=.001}}
-if(s.track>0&&!s.lift){s.track=min(1,s.track+dt/(.82*c.g[8]));if(s.track==1){s.lift=1;chime(0)}}
+s.land=max(0,(s.land||0)-dt*2)
+if(s.track>0&&!s.lift){
+ if(s.track<.35){
+ s.track=min(.35,s.track+dt*.35/.66)
+ if(s.track===.35){s.land=1;thud(167,.23);clank(338,.21)}
+ }else if(s.track>=1){
+ s.drop=(s.drop||0)+dt
+ if(s.drop>=.48){s.lift=1;thud(128);chime(0)}
+ }
+}
 }
 function NetFeed(dt){
 net.serum=serumRoute(dt,s.pure&&!s.flush?throughput():0)
@@ -862,9 +885,9 @@ if(drag?.type!='drain')s.drain=max(0,s.drain-dt*4)
 if(s.pin<1&&drag?.type!='pin')s.pin=max(0,s.pin-dt*5)
 if(s.flush){s.flush=max(0,s.flush-dt);s.q=s.before.map(n=>n*s.flush/c.g[8]);if(!s.flush){soundAt(0,880,.4);thud(122)}}
 else if(!s.win)circulation(dt)
-s.rpm=max(0,s.rpm-dt*.42)
-if(drag?.type!='crank')s.crank+=dt*(.65+s.rpm*12)
-if(Math.floor(s.crank/pi)!=s.lastBeat){s.lastBeat=Math.floor(s.crank/pi);if(!s.flush&&throughput()>0)score(1,s.lastBeat,s.pure);if(s.rpm>.1)thud(93+s.rpm*37,.19)}
+s.rpm=max(0,s.rpm-dt*3)
+let beat=Math.floor(s.pumped/18)
+if(beat!==s.lastBeat){s.lastBeat=beat;if(!s.flush&&throughput()>0)score(1,beat,s.pure)}
 NetFeed(dt)
 mixUI()}
 
@@ -910,25 +933,115 @@ B(17,yy-5,12,31,depth[2]);R(20,yy,5,19,palette[2]);shaft(31,130,68,depth[2])
 L(20,yy,96,scaleY(3),black,5);L(20,yy,96,scaleY(3),rim,3);L(52,142,40,161,steel,4);L(52,142,61,161,steel,4);bolt(52,144)
 for(let j=1;j<=3;j++){let a=51+15*j,b=scaleY(j);O(a,b,4,black);O(a,b,2,gold);if(drag?.type=='weight')mark(a,b,mint)}
 B(11,165,83,27,black);shaft(14,176,81,steel)
-if(!s.lift){for(let j=0;j<5;j++)R(38+j*5,170,2,16,rim)}
+if(!s.lift){O(49,180,11,shadow);O(49,180,8,black)}
 else {O(49,180,11,shadow);if(s.weight==0&&s.flush)for(let j=0;j<10;j++)R(17+rnd(71),175+rnd(9),2,2,palette[j%3])}
 
 }
-function brass(a,b){
-O(a,b,9,black);O(a,b,8,gold);O(a,b,6,rust);O(a,b,4,black);R(a-4,b-6,5,1,ivory);R(a+6,b,2,3,ivory)
+function brass(a,b,angle=0){
+ O(a,b,9,black);O(a,b,8,gold);O(a,b,6,rust);O(a,b,4,black)
+ R(a-4,b-7,6,1,ivory)
+ for(let j=0;j<3;j++){
+ let f=angle+j*pi*2/3
+ O(a+cos(f)*6,b+sin(f)*6,1,j?gold:ivory)
+ }
+}
+function conveyor(t,rates){
+ let belt=s.crank*c.g[10],loaded=s.track>=.35&&s.track<1&&!s.lift
+ B(106,155,117,41,shadow)
+ for(let j=0;j<3;j++){
+ let a=[126,186,207][j]
+ O(a,164,10,black);O(a,164,9,rim);O(a,164,8,black)
+ for(let n=0;n<=8;n++){let f=pi*(.91+1.18*n/8);R(a+7*cos(f),164+7*sin(f),1,1,rim)}
+ let f=pi*(.91+1.18*rates[j]/8)
+ L(a,164,a+6*cos(f),164+6*sin(f),glints[j]);O(a,164,2,palette[j])
+ R(a-4,170,9,2,palette[j])
+ }
+ // Glass chute and sliding shutter
+ B(150,140,25,34,steel)
+ R(152,141,21,32,'#10232c')
+ for(let i=0;i<2;i++)R(153+i*17,141,1,31,'#749eac')
+ let gate=s.flush?min(1,s.flush*6):s.track>0&&s.track<.35?1:0
+ for(let j=0;j<6;j++)if(gate){
+ let b=142+(t*78+j*6)%30
+ R(155+j*3,b,2,4,glints[j%3])
+ }
+ let gap=Math.round(gate*10)
+ B(150-gap,140,13,6);B(162+gap,140,13,6)
+ for(let b of [146,170])for(let a of [149,171])B(a,b,5,4,rim)
+ B(224,147,36,49,shadow)
+ // Chain driven by the small gear meshing with the flywheel
+ R(64,186,154,11,black)
+ for(let j=0;j<2;j++){
+ let y=186+9*j
+ R(67,y,149,2,rim)
+ for(let n=0;n<19;n++){
+ let a=67+((n*8+(j?belt:-belt))%152+152)%152
+ R(a,y-1,6,3,steel);R(a,y-1,5,1,j?rim:ivory);R(a+2,y,1,1,black)
+ }}
+ for(let a of [68,91,114,137,160,183,206,216]){
+ O(a,191,6,black);O(a,191,5,rim);O(a,191,4,steel)
+ let f=-belt/4
+ L(a-3*cos(f),191-3*sin(f),a+3*cos(f),191+3*sin(f),ivory)
+ }
+ for(let [a,b,r,phase] of [[216,187,7,-belt/6],[224,179,6,belt/5],[220,169,6,-belt/5]]){
+ O(a,b,r,black);O(a,b,r-2,rust)
+ for(let j=0;j<8;j++){let f=phase+j*pi/4;R(a+(r-1)*cos(f)-1,b+(r-1)*sin(f)-1,3,3,gold)}
+ bolt(a,b)
+ }
+ O(241,172,17,black);O(241,172,15,loaded?gold:rim);O(241,172,13,black)
+ for(let j=0;j<4;j++){let f=s.crank+j*pi/2;L(240,171,240+cos(f)*13,171+sin(f)*13,steel,3)}
+ O(241,172,4,rust);bolt(241,172)
+ let knob=s.crank
+ L(240,171,240+cos(knob)*12,171+sin(knob)*12,gold,2)
+ O(241+cos(knob)*12,172+sin(knob)*12,4,black);O(241+cos(knob)*12,172+sin(knob)*12,3,ivory)
+ if(loaded){
+ for(let j=0;j<17;j++){let f=-2.7+j*.13;R(241+17*cos(f),172+17*sin(f),2,2,flashColor(t))}
+ L(250,153,256,161,ivory,2);L(249,161,256,161,ivory,2)
+ for(let j=0;j<3;j++)chevron(85+j*16-Math.floor(t*13)%12,178,-1,depth[2])
+ }
+ for(let n=0;n<6;n++)R(227+n*5,191,3,2,s.track>.35+n*.105?gold:steel)
 }
 function brassPath(t,h){
-if(!s.loose)return
-if(s.lift){let p=drag?.type=='weight'?[drag.x,drag.y]:massPoint();if(s.weight&&drag?.type!='weight')R(p[0]-1,p[1]-12,3,6,gold);brass(...p);return}
-let l=s.fall,st=s.track
-if(l<1){let u=min(l/.36,1);brass(106+56*u,30-21*sin(pi*u)+100*((l-u*.36)/.64)**1.5);return}
-if(st){let u=min(1,st*3);brass(162-113*max(0,(st-1/3)*1.5),130+50*u);return}
-let b=130+sin(t*3)*1.3
-R(154,141,16,4,black);for(let j=0;j<4;j++)R(155+j*4,141,2,4,steel)
-brass(162,b)
-if(s.kick){for(let j=0;j<9;j++)R(162+j*14,154+sin(t*8+j),3,2,gold)}
-if(h>18)for(let j=0;j<6;j++)R(155+(j*13)%16,128-(t*19+j*8)%min(42,h-12),1,2,ivory)
+ if(!s.loose)return
+ if(s.lift){
+ let p=drag?.type=='weight'?[drag.x,drag.y]:massPoint()
+ if(s.weight&&drag?.type!='weight')R(p[0]-1,p[1]-12,3,6,gold)
+ brass(...p)
+ if(!s.weight&&drag?.type!=='weight')mark(...p,flashColor(t))
+ return
+ }
+ let l=s.fall,st=s.track
+ if(s.splash>0){
+ let u=1-s.splash/.6,level=s.surface||38
+ for(let j=0;j<17;j++){
+ let y=level+96*u*u-(35+42*Math.abs(sin(j*2)))*u
+ if(y<level)R(162+sin(j*3.4)*44*u,y,2,2,glints[j%3])
+ }
+ }
+ if(l<1){
+ let u=min(l/.36,1),v=max(0,(l-.36)/.64)
+ let a=106+56*u+sin(v*pi*2)*4,b=30-19*sin(pi*u)+100*v**1.25
+ brass(a,b,l*9)
+ if(b>141-h)for(let j=0;j<7;j++)R(a+sin(j*8)*7,b-(j*5+t*37)%24,1,2,ivory)
+ return
+ }
+ if(!st){
+ brass(162,130+sin(t*3)*1.3)
+ if(s.kick)for(let j=0;j<9;j++)R(162+j*14,154+sin(t*8+j),3,2,gold)
+ if(h>18)for(let j=0;j<6;j++)R(155+(j*13)%16,128-(t*19+j*8)%min(42,h-12),1,2,ivory)
+ }else if(st<.35){
+ let u=st/.35
+ brass(162,130+46*u*u,pi*u)
+ R(155,146,1,22,'#ffffff6b')
+ }else if(st<1){
+ let d=(st-.35)/.65*95
+ brass(162-d,176-4*Math.abs(sin((s.land||0)*13))*(s.land||0),-d/8)
+ }else{
+ let u=min(1,(s.drop||0)/.48)
+ brass(67-18*u,176+4*u-8*Math.abs(sin(u*2*pi))*(1-u),-12-u*3)
+ }
 }
+
 function mixDraw(){let t=s.time,v=volume()/cap(),h=108*v,rates=flows()
 R(0,0,320,198,'#0c1012')
 for(let a=1;a<320;a+=32){B(a,0,31,198,'#192024','#313438');for(let j=0;j<3;j++)R(a+5+j*8,3,2,191,'#101417')}
@@ -946,7 +1059,7 @@ B(a-5,14,11,21);R(a-2,26,4,8,depth[i]);if(net.input&&rates[i]&&!s.win&&!s.flush)
 R(127,36,2,100,'#d7f0e838');R(131,36,1,100,'#d7f0e864')
 for(let j=0;j<=18;j++){let b=141-j*6;R(211-(j%6?4:9),b,j%6?5:10,1,j%6?rim:ivory)}
 B(112,6,111,12);B(111,142,113,13);for(let a of [119,215]){bolt(a,12);bolt(a,148)}
-for(let j=0;j<3;j++){let a=143+j*22;O(a,148,4,black);O(a,148,2,Math.abs(s.q[j]-c.g[0])<1e-5?mint:s.q[j]>c.g[0]?'#ff3e37':steel)}
+for(let j=0;j<3;j++){let a=[127,140,196][j];O(a,148,4,black);O(a,148,2,Math.abs(s.q[j]-c.g[0])<1e-5?mint:s.q[j]>c.g[0]?'#ff3e37':steel)}
 if(full()&&!s.win){for(let j=0;j<3;j++){R(221+j*3,34,2,110,depth[j]);R(221+j*3,34+(t*28*rates[j])%103,2,6,palette[j])}}
 if(s.flush){for(let i=0;i<3;i++){R(129+26*i,29,12,3,steel);R(129+26*i,29,12,1,ivory)}}if(s.iris){let r=Math.round((12+sin(t*3)*2)*s.iris);O(166,84,r,black,Math.ceil(r*.71));O(166,84,Math.floor(r*.76),ivory,Math.floor(r*.45));O(166,84,Math.floor(r*.21),blood,Math.floor(r*.43));O(166,84,2,black,Math.floor(r*.39))}
 B(231,5,85,129,'#252629')
@@ -957,21 +1070,13 @@ for(let j=0;j<=c.g[0];j++){let y=97-54*j/c.g[0];R(a-6,y,3,1,rim)}
 R(a-11,43,22,1,ok?mint:over?'#ff4930':ivory)
 T(a,113,ok?String(c.g[0]):String(Math.floor(z*10)/10),over?'#ff6553':ok?mint:ivory);T(a,125,'/'+c.g[0],rim)
 if(ok)R(a-5,129,10,2,mint)}
-B(109,158,112,38,shadow)
-for(let j=0;j<3;j++){let a=130+j*35;O(a,176,15,black);O(a,176,13,steel);O(a,176,12,black);for(let n=0;n<=8;n++){let f=pi*(.82+1.36*n/8);R(a+10*cos(f),176+10*sin(f),1,2,rim)}let f=pi*(.82+1.36*rates[j]/8);L(a,176,a+10*cos(f),176+10*sin(f),glints[j]);O(a,176,2,palette[j]);symbol(j,a,184,palette[j])}
-B(224,147,36,49,shadow)
-O(241,172,17,black);O(241,172,15,rim);O(241,172,13,black)
-for(let j=0;j<4;j++){let f=s.crank+j*pi/2;L(240,171,240+cos(f)*13,171+sin(f)*13,steel,3)}
-O(241,172,4,rust);bolt(241,172)
-let knob=drag?.type=='crank'?Math.atan2(drag.y-172,drag.x-241):s.crank
-L(240,171,240+cos(knob)*12,171+sin(knob)*12,gold,2);O(241+cos(knob)*12,172+sin(knob)*12,4,black);O(241+cos(knob)*12,172+sin(knob)*12,3,ivory)
-for(let n=0;n<6;n++)R(227+n*5,191,3,2,s.rpm*6>n?gold:steel)
+conveyor(t,rates)
 B(264,137,52,60,shadow);R(286,144,7,44,black);T(290,149,'VIDE',ivory);B(270,150+24*s.drain,40,13,blood,'#ff8366');for(let a of [274,305])bolt(a,156+24*s.drain)
 brassPath(t,h)
 if(s.drain<.5)T(290,185,'↓',full()?'#ff6745':gold)
 if(s.flush||full()&&!s.win)for(let i=0;i<7;i++)R(222+i%3*3,35+(s.pumped*3+i*18)%106,2,3,glints[i%3])
 for(let n=0;n<18;n++)R(123+n*5,10,4,3,s.sync*18>n?mint:shadow)
-if(s.sync){for(let j=0;j<3;j++)R(118+35*j,161,23,1,mint)}
+
 }
 const lungBase={g:[2.15,30,16,75,3,4,50,12,42,100,170]}
 const lungNames=['Durée du cycle (s)','Air par course (%)','Consommation par cycle (%)','Fuite (%)','Cycles pour ouvrir le carter','Cycles autonomes requis','Seuil de départ (%)','Vitesse de retour du soufflet','Grande poulie (%)','Poulie moyenne (%)','Petite poulie (%)']
@@ -1170,7 +1275,7 @@ for(let n=0;n<c.g[5];n++){let xx=157+(n-(c.g[5]-1)/2)*11;O(xx,174,5,black);O(xx,
 if(lung){
 base=copy(lungBase);c=copy(base);labels={g:lungNames};titles={g:'Soufflerie'};help='Réglages propres au troisième niveau. Appliquer et repartir remet la machine au repos.';lungBind()
 }else if(mixing){
-base={g:[12,5,3,1,2,3,8,2,1.35,.29,5,.75]};c=copy(base);labels={g:['Unités par tiers','Vanne ouverte','Vanne réduite','Dérivation A','Dérivation B','Dérivation C','Débit du balancier','Réduction par cran','Vidange (s)','Vitesse de remplissage','Accélération manivelle (+×)','Temps de retrait des verrous (s)']};titles={g:'Circuit continu'};help='La capacité totale vaut trois fois la cible. Les débits doivent avoir au moins une valeur commune. Modifier la capacité relance la machine.';mixBind()
+base={g:[12,5,3,1,2,3,8,2,1.35,.29,5,.75]};c=copy(base);labels={g:['Unités par tiers','Vanne ouverte','Vanne réduite','Dérivation A','Dérivation B','Dérivation C','Débit du balancier','Réduction par cran','Vidange (s)','Vitesse de remplissage','Convoyeur (px/radian)','Temps de retrait des verrous (s)']};titles={g:'Circuit continu'};help='La capacité totale vaut trois fois la cible. Les débits doivent avoir au moins une valeur commune. Modifier la capacité relance la machine.';mixBind()
 }
 
 reset()
@@ -1202,12 +1307,12 @@ else if(id===1){s.loose=true;s.pin=s.lift=s.fall=s.track=1
 for(let j=0;j<=4;j++)for(let k=0;k<4;k++)for(let mask=1;mask<8;mask++){
 s.turn=j;s.weight=k;s.route=[1,2,4].map(b=>!!(mask&b));if(new Set(flows()).size==1){circulation(cap()/throughput()+.1);return}}}
 }
-return {autoTest(){mode='run';s.found=[true,true,true];s.v=[78,78,78];s.wax=0;s.blown=true;s.wind=2*pi},waterTest(){mode='run';s.found[0]=true;s.v[0]=78;s.wax=0},dismiss(){if(id===0&&tray){release();closeTray();return true}return false},nominal(){return flows().reduce((a,b)=>a+b)*c.g[9]*(1+s.rpm*c.g[10])*net.input/8},ding(){chime(id)},run,paint,cv,release,reset,rate,complete,test,keyDown,keyUp,apply,addPart,renderEditor,save,restore,download,importFile,edit:startDev,base,valid,
+return {autoTest(){mode='run';s.found=[true,true,true];s.v=[78,78,78];s.wax=0;s.blown=true;s.wind=2*pi},waterTest(){mode='run';s.found[0]=true;s.v[0]=78;s.wax=0},dismiss(){if(id===0&&tray){release();closeTray();return true}return false},nominal(){return flows().reduce((a,b)=>a+b)*c.g[9]*net.input/8},ding(){chime(id)},run,paint,cv,release,reset,rate,complete,test,keyDown,keyUp,apply,addPart,renderEditor,save,restore,download,importFile,edit:startDev,base,valid,
 get covered(){return id===0&&tray},get config(){return c},get draft(){return draft},set draft(v){draft=v},get mode(){return mode},get state(){return s},
 load(data){if(data&&valid(data.c)){c=data.c;s=data.s;mode=data.mode}},
 get stash(){return {s,c,mode}},get dragging(){return !!drag},setSound(v){audioOn=v;if(ac)master.gain.setTargetAtTime(0,ac.currentTime,.02)},activate(){audio();hover=-1}}
 }
-const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
+const $=id=>document.getElementById(id),copy=structuredClone,storeKey='lamue.collecteur.v1',demo=['#convoyeur','#yeux','#demo','#seuil','#tiroir','#eau','#auto'].includes(location.hash)
 let active=0,paused=false,sound=true,devMode=false,net,group,stamp=0,painted=0,savedAt=0,dirty=true,devWasPaused=false,announce='',until=0
 const defaults=[6,4,24,18,30,22,2.24,1200,32,2,12,3,3,3],fields=['Distillation (ml/s)','Absorption (ml/s)','Réserve (ml)','Coût moteur','Coût distillation','Coût absorption','Hausse du coût ×','Première mue (échos)','Levage (impulsions)','Transmission auxiliaire ×','Cuve centrale (ml)','Sérum par battement (ml)','Battements requis (1–6)','Rendement du cœur ×']
 function networkFields(values){$('tuning').innerHTML=fields.map((name,i)=>'<label>'+name+'<input type="number" step="any" value="'+values[i]+'"></label>').join('')}
@@ -2167,7 +2272,11 @@ for(let type of ['fullscreenchange','webkitfullscreenchange'])document.addEventL
 
 function boot(){
 net=factoryNet();group=[0,1,2].map(build);group.forEach(eyeEvents);
-if(location.hash==='#eau'||location.hash==='#auto'){if(location.hash==='#auto')group[0].autoTest();else group[0].waterTest();$('demo').hidden=false;message('Démo · Cette session ne sera pas enregistrée.',5)}else if(location.hash==='#tiroir'){ $('demo').hidden=false;message('Démo · Cette session ne sera pas enregistrée.',5) }else if(demo){
+if(location.hash==='#convoyeur'){
+ group[0].test();step(.02)
+ for(let j=0;j<330;j++)step(.025)
+ group[1].state.route=[false,false,false];$('demo').hidden=false
+}else if(location.hash==='#eau'||location.hash==='#auto'){if(location.hash==='#auto')group[0].autoTest();else group[0].waterTest();$('demo').hidden=false;message('Démo · Cette session ne sera pas enregistrée.',5)}else if(location.hash==='#tiroir'){ $('demo').hidden=false;message('Démo · Cette session ne sera pas enregistrée.',5) }else if(demo){
  group[0].test();group[0].state.fast=true;step(.02)
  group[1].test();step(.02)
  Object.assign(group[2].state,{air:87,sleeve:40/51,work:5,cycles:3,doors:1,gear:1,speed:1,chain:4})
@@ -2202,6 +2311,7 @@ window.onpagehide=write
 window.onhashchange=()=>location.reload()
 group.forEach(o=>o.paint(performance.now()))
 wide=true;document.body.classList.add('wide');group.forEach(o=>o.cv.hidden=true);world.hidden=false;$('zoom').textContent='＋ Machine'
+if(location.hash==='#convoyeur')zoom(false,1)
 if(['#yeux','#tiroir','#eau','#auto'].includes(location.hash))zoom(false,0)
 requestAnimationFrame(frame)
 }
