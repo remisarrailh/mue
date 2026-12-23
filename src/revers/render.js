@@ -367,9 +367,10 @@ function drawRear(g, t, preview = false) {
     const a = r.flash ? r.angle : r.face === 1 ? 0 : Math.PI;
     const x = r.x + Math.cos(a) * 12,
       y = r.y - 9 + Math.sin(a) * 12;
-    line(r.x, r.y - 9, x, y, 4, ink);
-    line(r.x, r.y - 9, x, y, 2, r.gun === 2 ? gold : rim);
-    if (!r.gun || !r.ammo) box(x - 2, y - 3, 4, 7, steel);
+    if (r.gun) {
+      line(r.x, r.y - 9, x, y, 4, ink);
+      line(r.x, r.y - 9, x, y, 2, r.gun === 2 ? gold : rim);
+    }
     if (r.flash) {
       glow(x, y, 19, gold);
       box(x - 2, y - 2, 6, 4, cream);
@@ -389,7 +390,14 @@ function drawRear(g, t, preview = false) {
   for (let j = 0; j < 5; j++) {
     box(5 + j * 7, 4, 5, 7, j < r.hp ? red : '#472b35');
   }
-  label(44, 11, r.gun ? (r.gun === 1 ? 'Clous ' : 'Fusil ') + r.ammo + '/6' : 'Mêlée', gold, 8, 'left');
+  label(
+    44,
+    11,
+    r.gun ? (r.gun === 1 ? 'Clous ' : 'Fusil ') + r.ammo + '/6' : 'Sans arme',
+    gold,
+    8,
+    'left',
+  );
   label(151, 11, name, tint, 9);
   label(
     214,
@@ -416,7 +424,7 @@ function drawRear(g, t, preview = false) {
     );
     if (i === j) box(x + 2, y + 2, 3, 3, cream);
   });
-  if (near && !station) {
+  if (near && !station && !r.down) {
     const text = (showPads ? 'AGIR · ' : '[E] ') + rearLabel(r, near),
       w = Math.ceil(g.measureText(text).width) + 10;
     const x = Math.min(317 - w / 2, Math.max(w / 2 + 3, r.x)),
@@ -425,7 +433,7 @@ function drawRear(g, t, preview = false) {
     label(x, y, text, cream, 8);
     if (r.search) box(x - w / 2, y + 3, w * r.search, 2, mint);
   }
-  if (showPads && !station) {
+  if (showPads && !station && !r.down) {
     g.save();
     g.globalAlpha = r.y > 136 && (r.x < 64 || r.x > 215) ? 0.34 : 0.76;
     for (const [x, k] of [
@@ -446,8 +454,8 @@ function drawRear(g, t, preview = false) {
       [291, 'fire', red],
     ]) {
       oval(u, 159, 20, 20, ink);
-      oval(u, 159, 18, 18, rearHeld(k) ? c : steel);
-      label(u, 162, k === 'fire' ? 'TIR' : 'AGIR', cream, 9);
+      oval(u, 159, 18, 18, rearHeld(k) && (k !== 'fire' || r.ammo) ? c : steel);
+      label(u, 162, k === 'fire' ? (r.ammo ? 'TIR' : r.gun ? 'VIDE' : '—') : 'AGIR', cream, 9);
     }
     g.restore();
   }
@@ -467,11 +475,19 @@ function drawRear(g, t, preview = false) {
               ? 'AGIR près d’un objet'
               : 'E agir · B sac · R charger · Espace tirer';
   box(0, 185, 320, 13, ink);
-  label(160, 195, hint, r.notice ? gold : alarm ? red : cream, 8);
+  if (!r.down) label(160, 195, hint, r.notice ? gold : alarm ? red : cream, 8);
   if (station) drawStation(g, r, t, art);
   if (r.down) {
     box(0, 0, 320, 198, '#310910aa');
-    label(160, 101, 'SIGNAL PERDU', cream, 15);
+    plate(39, 36, 242, 134, ink, '#963e39');
+    label(160, 55, 'ENVELOPPE N° ' + (r.deaths || 1), rim, 9);
+    label(160, 80, 'VOUS ÊTES MORT', red, 18);
+    label(160, 99, 'Sac et butin non déposé perdus', cream, 9);
+    label(160, 114, r.banked.length + ' / 8 yeux à l’abri', mint, 9);
+    if (r.down <= 0.1) {
+      plate(72, 123, 176, 35, '#512729', gold);
+      label(160, 144, showPads ? 'Nouvelle enveloppe' : 'Nouvelle enveloppe · Entrée', cream, 10);
+    }
   }
   g.restore();
   return { x: r.x, y: r.y - 10 };

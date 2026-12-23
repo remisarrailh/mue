@@ -2,7 +2,7 @@ function drawStation(g, r, t, art) {
   const u = station;
   const { box, line, plate, oval, label, tool, eye, glow, cream, gold, mint, ink, steel, rim, red } =
     art;
-  const small = u.kind === 'load' || u.kind === 'eye',
+  const small = ['eye', 'load', 'med'].includes(u.kind),
     chest = u.kind === 'box' ? r.boxes[u.a.k] : null;
   const w = small ? 164 : 316,
     d = u.drag;
@@ -14,8 +14,8 @@ function drawStation(g, r, t, art) {
   plate(w - 27, 24, 24, 21, steel);
   label(w - 15, 39, '×', cream, 15);
   const defend = small ? 103 : 245;
-  plate(defend, 148, w - defend - 6, 25, '#892e31', red);
-  label((defend + w - 6) / 2, 164, showPads ? 'TIR' : 'ESPACE', cream, 10);
+  plate(defend, 148, w - defend - 6, 25, r.ammo ? '#892e31' : steel, r.ammo ? red : rim);
+  label((defend + w - 6) / 2, 164, !r.ammo ? 'FERMER' : showPads ? 'TIR' : 'ESPACE', cream, 10);
   function shell(x, y) {
     box(x - 5, y - 10, 10, 20, ink);
     box(x - 4, y - 8, 8, 15, '#bf4431');
@@ -142,6 +142,39 @@ function drawStation(g, r, t, art) {
       const a = d.src.side === 'pack' ? r.pack : chest.slots;
       icon(a[d.src.index], d.x, d.y);
     }
+  } else if (u.kind === 'med') {
+    label(67, 39, 'SUTURE   ' + u.a.stitches + '/3', cream, 10);
+    plate(9, 49, 146, 91, '#45212a', rim);
+    for (let i = 0; i < 3; i++) {
+      const [x, start, end] = stitchEnds(i);
+      const done = i < u.a.stitches,
+        active = i === u.a.stitches;
+      for (let j = -20; j <= 20; j += 2) {
+        const y = 95 + Math.round(2 * Math.sin((x + j) * 0.22));
+        const gap = done ? 1 : Math.round(3 + 4 * Math.cos(j / 14));
+        box(x + j, y - gap - 2, 2, gap * 2 + 5, '#aa403b');
+        box(x + j, y - gap, 2, gap * 2 + 1, ink);
+      }
+      if (done) {
+        line(x - 4, start, x + 4, end, 2, mint);
+        line(x + 4, start, x - 4, end, 2, mint);
+      }
+      for (const y of [start, end]) {
+        oval(x, y, 6, 6, ink);
+        oval(x, y, 4, 4, done ? mint : !active ? rim : y === start ? gold : cream);
+      }
+      if (active) {
+        const sign = Math.sign(end - start);
+        if (d?.needle) {
+          line(x, start, d.x, d.y, 2, cream);
+          line(d.x - 5, d.y + 6, d.x + 6, d.y - 5, 2, gold);
+        } else {
+          const y = start + sign * (12 + (Math.floor(t * 22) % 20));
+          for (const j of [-1, 1]) line(x + j * 5, y - sign * 5, x, y, 2, gold);
+        }
+      }
+    }
+    label(51, 161, '+2 PV max', mint, 9);
   } else if (u.kind === 'load') {
     label(66, 39, r.gun === 2 ? 'FUSIL' : 'CLOUEUR', gold, 11);
     for (let j = 0; j < 6; j++) box(50 + j * 11, 46, 9, 4, j < r.ammo ? gold : steel);
@@ -218,21 +251,26 @@ function drawStation(g, r, t, art) {
     glow(x + 31, 158, 30, red);
     box(x, 144, 55, 2, Math.sin(t * 21) > 0 ? red : cream);
   }
-  const help = small
-    ? u.kind === 'load'
-      ? 'Glisse une balle dans la fente'
-      : [
-          'Tire les trois pinces vers l’extérieur',
-          'Fais tourner la clé dans le sens horaire',
-          'Fais coulisser la scie aller-retour',
-        ][u.a.tool]
-    : 'Le temps ralentit · les parasites restent actifs';
+  const help =
+    u.kind === 'med'
+      ? 'Relie les points de la plaie dans le sens des flèches'
+      : small
+        ? u.kind === 'load'
+          ? 'Glisse une balle dans la fente'
+          : [
+              'Tire les trois pinces vers l’extérieur',
+              'Fais tourner la clé dans le sens horaire',
+              'Fais coulisser la scie aller-retour',
+            ][u.a.tool]
+        : 'Le temps ralentit · les parasites restent actifs';
   box(0, 185, 320, 13, ink);
   label(
     160,
     195,
     danger
-      ? 'Parasite proche · ' + (showPads ? 'TIR' : 'Espace') + ' pour riposter'
+      ? !r.ammo
+        ? 'Parasite proche · à sec !'
+        : 'Parasite proche · ' + (showPads ? 'TIR' : 'Espace') + ' pour riposter'
       : u.messageTime > 0
         ? u.message
         : help,

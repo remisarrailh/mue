@@ -76,7 +76,7 @@ function rearReset(r, keep = false) {
     x: 160,
     y: 133,
     face: 1,
-    hp: 5,
+    hp: keep ? r.hp : 5,
     shield: 0,
     carried: [],
     tools: r.savedTools,
@@ -137,8 +137,7 @@ function rearTargets(r) {
   if (r.room === 4) {
     const list = [{ x: 246, y: 68, k: 'exit' }];
     if (r.banked.length < 8) list.push({ x: 71, y: 112, k: 'kit' });
-    if (r.carried.length || r.tools & ~r.savedTools || r.hp < 5 || r.away)
-      list.push({ x: 160, y: 105, k: 'save' });
+    if (r.carried.length || r.tools & ~r.savedTools || r.away) list.push({ x: 160, y: 105, k: 'save' });
     return list;
   }
   const [, eye, tool] = reverseRooms[r.room],
@@ -195,17 +194,22 @@ function rearUse(r, a, dt) {
 }
 function rearSpawn(r, reinforcement = false) {
   const mob = (r.guards[r.room] ??= []);
-  if (mob.length >= 5 || r.banked.length === 8) return;
+  if (mob.length >= 7 || r.banked.length === 8) return;
   const spots = [
     [46, 76],
     [270, 151],
     [249, 76],
     [57, 159],
     [168, 80],
+    [111, 160],
+    [209, 157],
+    [119, 70],
+    [197, 66],
+    [154, 133],
   ];
   const [x, y] =
     spots
-      .filter(([x, y]) => rearDist(r, { x, y }) > 95)
+      .filter(([x, y]) => rearDist(r, { x, y }) > 87 && !rearWall(r.room, x, y, 6))
       .sort(
         ([x, y], [u, v]) =>
           mob.filter((e) => rearDist(e, { x, y }) < 24).length -
@@ -232,9 +236,8 @@ function rearMoveRoom(r, dir) {
   } else {
     r.away = true;
     if (!r.guards[i] && !r.banked.includes(reverseRooms[i][1])) {
-      rearSpawn(r);
-      rearSpawn(r);
-      if (i % 2 === 0) rearSpawn(r);
+      const count = i % 2 === 0 ? 5 : 4;
+      for (let j = 0; j < count; j++) rearSpawn(r);
     }
     if (r.alarm) r.wave = Math.min(r.wave, 1.25);
     clank(82, 0.28);
@@ -258,6 +261,19 @@ function rearBurst(x, y, color, n) {
 function rearFire(r, mob) {
   const aim = [...rearTouches.values()].find((a) => a.k === 'aim');
   if ((!rearHeld('fire') && !aim) || r.cool > 0 || r.search) return;
+  if (!r.gun || r.ammo <= 0) {
+    if (!r.notice)
+      rearSay(
+        !r.gun
+          ? 'Sans arme'
+          : !reserves(r)
+            ? 'Plus de balles'
+            : showPads
+              ? 'Vide · touche CHARGE'
+              : 'Vide · R pour recharger',
+      );
+    return;
+  }
   const target =
     aim || mob.filter((e) => rearSight(r.room, r, e)).sort((a, b) => rearDist(a, r) - rearDist(b, r))[0];
   // Auto-fire waits for a clear shot. Manual aim can still fire into cover.
@@ -265,25 +281,23 @@ function rearFire(r, mob) {
   const a = Math.atan2(target.y - r.y, target.x - r.x);
   r.angle = a;
   r.face = Math.cos(a) < 0 ? -1 : 1;
-  const gun = r.ammo ? r.gun : 0;
+  const gun = r.gun;
   r.cool = gun === 1 ? 0.17 : 0.49;
   r.flash = 0.1;
-  if (gun) {
-    equipped(r).n--;
-    r.ammo--;
-    if (!r.ammo) rearSay(showPads ? 'Vide · touche CHARGE' : 'Vide · R pour recharger');
-  }
-  for (const spread of gun === 2 ? [-0.24, -0.12, 0, 0.12, 0.24] : gun ? [0] : [-0.42, 0, 0.42]) {
+  equipped(r).n--;
+  r.ammo--;
+  if (!r.ammo) rearSay(showPads ? 'Vide · touche CHARGE' : 'Vide · R pour recharger');
+  for (const spread of gun === 2 ? [-0.24, -0.12, 0, 0.12, 0.24] : [0]) {
     rearShots.push({
       x: r.x,
       y: r.y,
       vx: Math.cos(a + spread) * 255,
       vy: Math.sin(a + spread) * 255,
-      life: gun === 1 ? 1.3 : gun ? 0.54 : 0.13,
-      damage: gun ? 1 : 2,
+      life: gun === 1 ? 1.3 : 0.54,
+      damage: 1,
     });
   }
-  clank(gun === 1 ? 232 : gun ? 84 : 132, gun === 2 ? 0.25 : 0.11);
+  clank(gun === 1 ? 232 : 84, gun === 2 ? 0.25 : 0.11);
 }
 function rearFight(r, dt) {
   const mob = r.guards[r.room] || [];
@@ -297,7 +311,7 @@ function rearFight(r, dt) {
     r.wave -= dt;
     if (r.wave <= 0) {
       rearSpawn(r, true);
-      r.wave = r.carried.length === 2 ? 3 : 5;
+      r.wave = r.carried.length === 2 ? 2.4 : 3.6;
       clank(110, 0.12);
     }
   }
@@ -366,7 +380,7 @@ function rearFight(r, dt) {
   });
 }
 function rearHurt(r) {
-  if (r.shield > 0) return;
+  if (r.down || r.shield > 0) return;
   if (station) closeStation();
   r.shield = 1;
   r.hp--;
@@ -374,7 +388,10 @@ function rearHurt(r) {
   rearBurst(r.x, r.y - 8, '#ff5238', 8);
   clank(46, 0.45);
   if (!r.hp) {
-    r.down = 1.35;
+    r.down = 1;
+    r.deaths = (r.deaths ?? 0) + 1;
+    r.flash = 0;
+    rearTouches.clear();
     clearHands();
     write();
   }
@@ -382,17 +399,18 @@ function rearHurt(r) {
 function rearHeld(k) {
   return forestKeys.has(k) || [...rearTouches.values()].some((a) => a.k === k);
 }
+function newRearLife(r) {
+  if (!r.down || r.down > 0.1) return;
+  closeStation();
+  rearReset(r);
+  r.away = false;
+  rearSay('Enveloppe n° ' + ((r.deaths ?? 1) + 1), 2);
+  write();
+}
 function rearStep(dt) {
   const r = net.rear;
   if (r.down) {
-    if (station) closeStation();
-    r.down -= dt;
-    if (r.down <= 0) {
-      rearReset(r);
-      r.away = false;
-      rearSay('Rappel · butin non déposé perdu', 3);
-      write();
-    }
+    r.down = Math.max(0.1, r.down - dt);
     return;
   }
   for (const k of ['notice', 'shield', 'flash', 'cool']) r[k] = Math.max(0, r[k] - dt);
@@ -424,7 +442,11 @@ function rearStep(dt) {
 }
 function rearKey(e, down) {
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (down && net.rear.down) return true;
+  if (down && net.rear.down) {
+    e.preventDefault();
+    if (e.code === 'Enter' && !e.repeat) newRearLife(net.rear);
+    return true;
+  }
   if (stationKey(e, down)) {
     e.preventDefault();
     return true;
@@ -453,7 +475,10 @@ function rearKey(e, down) {
 }
 function rearInput(e, x, y) {
   const id = e.pointerId;
-  if (net.rear.down) return;
+  if (net.rear.down) {
+    if (e.type === 'pointerdown' && x >= 72 && x <= 248 && y >= 123 && y <= 158) newRearLife(net.rear);
+    return;
+  }
   if (station) {
     stationPointer(e, x, y);
     return;

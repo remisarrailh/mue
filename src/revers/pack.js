@@ -211,9 +211,7 @@ function moveSlot(r, u, src, dst) {
   }
   const tap = !dst || (dst.side === src.side && dst.index === src.index);
   if (src.side === 'pack' && v.kind === 'med' && tap && r.hp < 5) {
-    r.hp = Math.min(5, r.hp + 2);
-    from[src.index] = null;
-    packNote('Soin +2');
+    openStation('med', { slot: src.index, stitches: 0 });
     return;
   }
   if (tap && !chest) {
@@ -346,12 +344,32 @@ function operateSocket(r, u, kind, x, y) {
   }
   if (p.clips.every((v) => v === 1) || p.turn >= Math.PI * 2 || p.passes >= 4) releaseSocket(r, a);
 }
+function stitchEnds(i) {
+  const x = 40 + i * 42;
+  return i === 1 ? [x, 120, 70] : [x, 70, 120];
+}
+function sewWound(r, u, k, x, y) {
+  const [sx, start, end] = stitchEnds(u.a.stitches);
+  if (k === 'pointerdown') u.drag.needle = Math.hypot(x - sx, y - start) < 18;
+  if (!u.drag?.needle || Math.hypot(x - sx, y - end) > 17) return;
+  u.drag.needle = false;
+  u.a.stitches++;
+  clank(240 + u.a.stitches * 90, 0.12);
+  if (u.a.stitches === 3) {
+    const gain = Math.min(2, 5 - r.hp);
+    r.hp += gain;
+    r.pack[u.a.slot] = null;
+    closeStation();
+    rearSay('Plaie refermée · +' + gain + ' PV');
+    write();
+  }
+}
 function stationPointer(e, x, y) {
   const r = net.rear,
     u = station,
     id = e.pointerId,
     k = e.type;
-  const small = ['eye', 'load'].includes(u.kind);
+  const small = ['eye', 'load', 'med'].includes(u.kind);
   const ox = small ? u.x : 0;
   x -= ox;
   if (k === 'pointerdown') {
@@ -388,6 +406,7 @@ function stationPointer(e, x, y) {
   if (!d || d.id !== id) return;
   d.x = x;
   d.y = y;
+  if (u.kind === 'med' && k !== 'pointercancel') sewWound(r, u, k, x, y);
   if (u.kind === 'eye') operateSocket(r, u, k, x, y);
   if (k === 'pointerup') {
     u.drag = null;
