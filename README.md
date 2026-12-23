@@ -76,16 +76,13 @@ Les mécanismes sont dans [drives.js](src/revers/drives.js), les interactions da
 
 Après la fuite, la campagne continue automatiquement sur la chenille. Le lien `#chenille` donne accès à la traversée avec une sauvegarde indépendante. Le lien `#envol` reste consacré à la cinématique.
 
-Utilise la molette, le pincement à deux doigts ou les quatre vues en haut de l’écran. Au clavier, les touches 1 à 4 sélectionnent directement la vue.
+Sur téléphone, pince l’écran ou touche une des quatre vues. Sur ordinateur, les touches 1 à 4 et la molette permettent de régler le zoom. Touche un segment pour t’y déplacer ou marche avec les flèches. Le bouton **?** affiche un indice sur demande.
 
-- **À pied**, touche un segment ou marche avec les flèches. Une fois dessus, manipule son organe dans le sens indiqué.
-- **Corps**, fais glisser deux segments pour les échanger. Touche brièvement un organe pour jouer sa note.
-- **Désert**, regarde le relief des ruines et les obstacles. Touche le paysage pour demander un indice.
-- **Ciel**, observe et écoute les pierres. Touche le paysage pour réécouter le chant.
+Chaque obstacle se joue directement sur la chenille. Observe ses appuis, ses antennes, les tensions dans ses pinces, les poches sous sa peau, la ligne de flottaison et son pouls. Au pied de la montagne, enroule le fil autour de son corps pour tisser le cocon.
 
-La traversée comporte cinq obstacles et une montagne. La progression et le tissage sont sauvegardés. La scène intérieure du cocon clôt ce chapitre.
+La campagne reprend à l’étape atteinte. La nouvelle démo `#chenille` utilise une sauvegarde séparée de la version à partitions.
 
-Les étapes, gestes et mélodies sont dans [silk/game.js](src/silk/game.js), les vues et animations dans [silk/render.js](src/silk/render.js). La chenille partage son dessin avec la cinématique.
+Les interactions sont dans [silk/game.js](src/silk/game.js) et les animations dans [silk/render.js](src/silk/render.js). La chenille partage son dessin avec la cinématique.
 
 </details>
 

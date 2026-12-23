@@ -23,7 +23,8 @@ const $ = (id) => document.getElementById(id),
     '#auto',
   ].includes(location.hash);
 // Test links have independent slots. Never load the campaign as a demo fallback.
-const slot = demo ? storeKey + location.hash : storeKey;
+// Preserve the original song-puzzle demo separately from the physical traversal.
+const slot = demo ? storeKey + location.hash + (location.hash === '#chenille' ? '.v2' : '') : storeKey;
 let booting = true,
   restoredView;
 function rememberWalker() {

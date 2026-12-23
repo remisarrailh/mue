@@ -74,43 +74,21 @@ function silkFrame(out, dt) {
     rect(x - w * 0.27, y - w * 0.39 * h, w * 0.19, w * 0.2, cream);
   }
   const art = { rect, oval, line, poly, glow, iris, rand, tones: silkTint, ease: () => 1 };
-  function sign(x, y, k, r, c = silkTint[k]) {
+  function heart(x, y, r) {
+    const c = silkTint[4];
     g.save();
     g.translate(x, y);
     g.scale(r / 12, r / 12);
-    if (k === 0) {
-      for (let j of [-1, 1]) {
-        line(-9, 0, 1, j * 9, 4, c);
-        line(1, j * 9, 10, j * 5, 4, c);
-      }
-      rect(-12, -2, 7, 5, c);
-    }
-    if (k === 1) {
-      for (let j of [-1, 1]) {
-        oval(j * 6, 2, 4.7, 8, c);
-        line(0, -6, j * 6, 2, 2, c);
-      }
-      rect(-1, -11, 2, 7, c);
-    }
-    if (k === 2) {
-      for (let j of [-5, 2]) {
-        line(-10, j, 0, j + 6, 3, c);
-        line(10, j, 0, j + 6, 3, c);
-      }
-    }
-    if (k === 3) iris(0, 0, 12, c);
-    if (k === 4) {
-      oval(-5, -4, 6, 6, c);
-      oval(5, -4, 6, 6, c);
-      poly(
-        [
-          [-11, -2],
-          [0, 11],
-          [11, -2],
-        ],
-        c,
-      );
-    }
+    oval(-5, -4, 6, 6, c);
+    oval(5, -4, 6, 6, c);
+    poly(
+      [
+        [-11, -2],
+        [0, 11],
+        [11, -2],
+      ],
+      c,
+    );
     g.restore();
   }
   function pilgrim(x, y, scale, moving = false) {
@@ -177,7 +155,6 @@ function silkFrame(out, dt) {
   }
   const drag = silkDrag;
   function status() {
-    const ready = silkAwake(s);
     rect(0, 0, 640, 49, ink);
     rect(0, 48, 640, 2, '#875145');
     text(16, 21, 'V   LA ROUTE DE SOIE', gold, 14, 'left');
@@ -188,187 +165,232 @@ function silkFrame(out, dt) {
       rect(x, 42, 69, 2, z === j ? gold : '#544054');
       text(x + 34, 30, ['À pied', 'Corps', 'Désert', 'Ciel'][j], z === j ? cream : '#d9b795', 15);
     }
-    let hint;
-    if (z === 0)
-      hint = ready
-        ? 'La chenille écoute. Observe le ciel.'
-        : silkKind[s.order[Math.round(s.rider)]] === p.organ
-          ? p.gesture
-          : 'Touche un autre segment pour marcher vers lui.';
-    if (z === 1)
-      hint = ready
-        ? silkReady(s)
-          ? 'Joue le chant sur les organes.'
-          : stage === 3
-            ? 'Glisse les écailles de la queue vers le bas.'
-            : 'Glisse les segments pour les échanger. Observe le désert.'
-        : 'À pied · rejoins ' +
-          ['les pinces', 'les soufflets', 'les écailles', 'l’œil', 'le cœur'][p.organ] +
-          '.';
-    if (z === 2) hint = 'Observe les ruines · touche le paysage pour un indice.';
-    if (z === 3) hint = 'Écoute les pierres. Touche le paysage pour réécouter.';
+    oval(301, 24, 20, 19, '#443045');
+    text(301, 31, '?', gold, 22);
     rect(0, 350, 640, 46, ink);
     rect(0, 349, 640, 2, '#805044');
-    text(320, 378, silkUntil > t ? silkText : hint, silkUntil > t ? gold : cream, 16);
+    text(320, 378, silkUntil > t ? silkText : p.gesture, silkUntil > t ? gold : cream, 15);
   }
-  function echoView() {
-    rect(0, 54, 640, 295, '#17102599');
-    const a = p.song;
-    for (let j = 0; j < 6; j++) {
-      g.beginPath();
-      g.ellipse(320, 201, 158 + j * 34, 64 + j * 17, -0.14, 0, PI * 2);
-      g.strokeStyle = '#e49d6e42';
-      g.lineWidth = 2;
-      g.stroke();
-    }
-    const coords = a.map((k, j) => [85 + (j * 466) / (a.length - 1), 250 - k * 28]);
-    for (let j = 1; j < a.length; j++) line(...coords[j - 1], ...coords[j], 4, '#e6a860');
-    coords.forEach(([x, y], j) => {
-      const hot =
-        silkEcho?.index === j + 1 || (!silkEcho && j === a.length - 1 && t - silkPulse?.time < 0.6);
-      line(x, y, x - 30, y + 54, 22, '#140c235c');
-      if (hot) glow(x, y, 77, silkTint[a[j]] + 'bf');
-      oval(x, y, 34, 34, hot ? cream : '#a36952');
-      oval(x, y, 30, 30, ink);
-      sign(x, y, a[j], 21);
-      text(x, y + 53, String(j + 1), hot ? gold : cream, 14);
-    });
-    text(320, 84, 'LE CHANT DES PIERRES', gold, 16);
-  }
-  function back() {
-    rock(0, 309, 642);
-    const close = z === 0,
-      r = close ? 81 + stage * 1.7 : 32 + stage * 0.95;
-    const body = [];
-    for (let j = s.shed; j < 8; j++) body.push(silkPoint(s, j));
-    const head = silkPoint(s, 8);
-    head[0] += close ? 29 : 17;
-    head[1] -= 13;
-    const path = [...body, head];
-    for (let j = 1; j < path.length; j++) line(...path[j - 1], ...path[j], r * 1.45, '#561e2d');
-    for (let j = 0; j < body.length; j++) {
-      const [x, y] = body[j],
-        k = j + s.shed;
-      for (let q of [-1, 1]) {
-        const foot = x + q * r * 0.43 + sin(t * 6 + k) * (s.trail < 1 ? 9 : 2);
-        line(x, y + r * 0.48, foot, y + r * 0.99, 7, ink);
-        line(foot, y + r * 0.99, foot - 7, y + r * 1.23, 5, '#c96942');
-      }
-    }
-    if (!close) {
-      for (let j = 0; j < s.shed; j++) drawCarapace(art, 62 + 61 * j, 284, 21, 10, t);
-    }
-    for (let j = 7; j >= s.shed; j--) {
-      const [x, y] = silkPoint(s, j),
-        id = s.order[j],
-        k = silkKind[id],
-        lit = s.charged.includes(id);
-      const hot = silkPulse?.id === id && t - silkPulse.time < 0.54;
-      drawCarapace(art, x, y, r, 9, t);
-      const wanted = k === p.organ && !lit;
-      if (wanted || hot) glow(x, y, r * 1.6, silkTint[k] + (hot ? 'cf' : '80'));
-      const effort =
-        drag?.slot === j && close && wanted
-          ? unit(Math.hypot(drag.u - drag.x, drag.v - drag.y) / 65)
-          : 0;
-      const rr = r * (lit ? 0.6 : 0.51) + effort * 8;
-      if ((lit || effort) && k === 1)
-        for (let q of [-1, 1])
-          oval(x + q * r * 0.46, y, r * 0.33, r * (0.5 + 0.09 * sin(t * 4)), '#48bca499');
-      if ((lit || effort) && k === 0)
-        for (let q of [-1, 1]) line(x + r * 0.36, y, x + r * 0.94, y + q * r * 0.37, 7, gold);
-      if (lit && k === 2)
-        for (let q of [-1, 1]) line(x + q * r * 0.8, y - r * 0.61, x, y - r * 0.85, 8, '#be9eff');
-      oval(x, y, rr + 3, rr + 3, lit ? cream : wanted ? gold : '#613438');
-      oval(x, y, rr, rr, ink);
-      sign(x, y, k, rr * 0.74);
-      if (close) {
-        rect(x - 59, 302, 118, 22, ink);
-        text(x, 318, silkNames[k], lit ? mint : cream, 16);
-        if (wanted) {
-          const [dx, dy] = k === 0 ? [1, 0] : [0, k === 2 || k === 4 ? 1 : -1];
-          const q = 54 + 8 * sin(t * 5);
-          for (let a of [-1, 1])
-            line(
-              x + q * dx,
-              y + q * dy,
-              x + (q - 10) * dx + dy * a * 10,
-              y + (q - 10) * dy + dx * a * 10,
-              4,
-              gold,
-            );
+  function creature() {
+    const [f, cx, cy] = silkCamera(s),
+      dots = Array.from({ length: 9 }, (_, i) => silkBody(s, i));
+    const [mx, my] = drag ? silkLocal(s, drag.u, drag.v) : [0, 0];
+    const wind = silkWind(s),
+      storm = stage === 1 && wind > 3.32;
+    const warn = stage === 1 ? smooth((wind - 2.25) / 1.07) : 0;
+    g.save();
+    g.translate(cx, cy);
+    g.scale(f, f);
+    function claw(x, y, angle, shut, c) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(angle);
+      for (const q of [-1, 1]) {
+        const tip = q * (shut ? 3 : 18);
+        for (const [w, color] of [
+          [11, ink],
+          [6, c],
+        ]) {
+          line(-13, 0, 1, q * 14, w, color);
+          line(1, q * 14, 17, tip, w, color);
         }
-      } else if (wanted) oval(x, y - 54, 4, 4, gold);
+      }
+      g.restore();
     }
-    drawCarapace(art, ...head, r * 1.22, 0, t);
-    const [x, y] = silkPoint(s, s.rider);
-    pilgrim(x, y - r * 0.94, close ? 1.95 : 0.81, abs(s.rider - s.target) > 0.01);
-    if (close && !silkAwake(s)) {
-      const nearest = s.order
-        .map((id, j) => ({ j, id }))
-        .filter(({ id }) => silkKind[id] === p.organ && !s.charged.includes(id))
-        .sort((a, b) => abs(a.j - s.rider) - abs(b.j - s.rider))[0];
-      if (nearest && abs(nearest.j - s.rider) > 0.4) {
-        const q = Math.sign(nearest.j - s.rider),
-          cx = q > 0 ? 597 : 43;
-        oval(cx, 87, 23, 23, ink);
-        sign(cx, 87, p.organ, 15);
-        for (let v of [-1, 1]) line(cx + q * 33, 87, cx + q * 24, 87 + v * 8, 3, gold);
+    function chain(a, b, c) {
+      line(...a, ...b, 13, ink);
+      line(...a, ...b, 8, '#74383d');
+      line(...a, ...b, 2, c);
+      const n = Math.floor(Math.hypot(a[0] - b[0], a[1] - b[1]) / 15);
+      for (let j = 1; j < n; j++)
+        oval(a[0] + ((b[0] - a[0]) * j) / n, a[1] + ((b[1] - a[1]) * j) / n, 3, 3, c);
+    }
+    if (stage === 0) {
+      rock(-220, 269, 395);
+      rock(506, 269, 460);
+      for (const x of [70, 544]) {
+        rect(x - 10, 248, 20, 20, ink);
+        oval(x, 248, 12, 12, gold);
+        oval(x, 248, 7, 7, ink);
+      }
+      if (!s.pinned && s.reach > 16)
+        for (let j = 0; j < 20; j++)
+          rect(69 + s.reach * 0.5 - rand(j) * 69, 266 - rand(j + 17) * 13, 5, 3, gold);
+    }
+    if (stage === 1) {
+      rock(-220, 284, 1120);
+      for (let j = 0; j < 3; j++) {
+        const x = 180 + j * 150;
+        rect(x, 116, 6, 168, ink);
+        for (let n = 0; n < 11; n++)
+          rect(
+            x - n * (2 + warn * 4),
+            112 + n * (4 - 4 * warn) + sin(n * 0.53 + t * 8) * 3,
+            7,
+            16,
+            storm ? red : gold,
+          );
+      }
+      rect(-220, 15, 1100, 330, 'rgba(146,46,27,' + warn * 0.35 + ')');
+    }
+    if (stage === 2) {
+      rock(-250, 324, 1210);
+      poly(
+        [
+          [170, 382],
+          [258, 33],
+          [795, 37],
+          [795, 390],
+        ],
+        '#382238',
+      );
+      for (let i = 0; i < 30; i++) {
+        const x = 220 + rand(i) * 456,
+          y = 70 + rand(i + 8) * 244;
+        line(x, y, x - 13, y + 54, 8, '#522c3e');
+      }
+      rock(510, 98, 320);
+      silkRocks.forEach(([x, y]) => {
+        oval(x, y + 5, 18, 19, ink);
+        oval(x, y, 14, 14, '#975044');
+        oval(x, y - 3, 11, 11, gold);
+        oval(x, y - 4, 6, 6, '#492333');
+      });
+    }
+    if (stage === 3) {
+      rock(-230, 282, 1100);
+      rect(522, -50, 290, 255, '#201827');
+      for (let j = 0; j < 16; j++) rect(520 + j * 12, 194, 10, 14 + rand(j) * 8, '#975041');
+      line(21, 201, 520, 201, 2, '#f8b96c66');
+    }
+    if (stage === 4) {
+      rect(-220, 229, 1100, 220, '#155066');
+      for (let j = 0; j < 40; j++) rect(rand(j) * 850 - 100, 231 + rand(j + 67) * 150, 60, 2, '#4e8f91');
+      for (const [x, y] of dots) oval(x, 458 - y, 32, 28, '#24163799');
+    }
+    if (stage === 5) {
+      rock(-240, 268, 1140);
+      for (let j = 0; j < 5; j++) line(310 + j * 13, 10, 260 + j * 33, 257, 2, '#fcd38b87');
+    }
+    for (let i = 1; i < 9; i++) chain(dots[i - 1], dots[i], '#fc8950');
+    for (let j = 0; j < 8; j++) {
+      const [x, y] = dots[j];
+      for (const q of [-1, 1]) {
+        const dx = q * 16 + sin(t * 5 + j) * 5;
+        line(x, y + 13, x + dx, y + 34, 8, ink);
+        line(x + dx, y + 34, x + dx - 7, y + 44, 5, '#c96942');
       }
     }
-    if (!close) {
-      const count = p.song.length;
-      for (let j = 0; j < count; j++) {
-        const x = 320 + (j - (count - 1) / 2) * 41;
-        oval(x, 94, 15, 15, ink);
-        if (j < s.notes.length) sign(x, 94, s.notes[j], 11);
-        else oval(x, 94, 4, 4, '#e5af78');
-      }
-      if (silkAwake(s) && silkReady(s)) text(320, 136, '♫', cream, 18);
-    }
-    if (drag && drag.slot >= s.shed && Math.hypot(drag.u - drag.x, drag.v - drag.y) > 8) {
-      line(drag.x, drag.y, drag.u, drag.v, 2, gold);
-      oval(drag.u, drag.v, 23, 23, ink);
-      sign(drag.u, drag.v, silkKind[s.order[drag.slot]], 17);
-    }
-  }
-  // Reliefs mark the relationships between organs, independent of their current positions.
-  function relief() {
-    const x = stage === 2 || stage === 3 || stage === 5 ? 449 : 471;
-    const y = stage === 2 ? 93 : 149;
-    const panel = '#352333';
-    const length = stage === 1 ? 3 : stage === 2 || stage === 3 ? 2 : 8;
-    const spacing = length === 8 ? 29 : 48,
-      w = (spacing * (length - 1)) / 2 + 29;
-    for (const d of [-1, 1]) {
-      const a = x + d * (w - 10);
-      rect(a - 7, y, 14, 251 - y, panel);
-      for (let j = 0; j < 4; j++) rect(a - 5, y + 29 + 17 * j, 10, 5, '#936146');
-    }
-    rect(x - w, y - 24, 2 * w, 48, ink);
-    rect(x - w + 2, y - 22, 2 * w - 4, 44, '#94584b');
-    rect(x - w + 4, y - 19, 2 * w - 8, 38, panel);
-    for (let i = 0; i < length; i++) {
-      const a = x + (i - (length - 1) / 2) * spacing;
-      const type = [
-        [0, -1, -1, -1, -1, -1, -1, 0],
-        [2, 4, 2],
-        [0, 0],
-        [2, 2],
-        [-1, 1, -1, -1, -1, -1, 1, -1],
-        [2, -1, -1, 4, 3, -1, -1, 2],
-      ][stage][i];
-      if (type >= 0) sign(a, y, type, 11);
-      else oval(a, y, 3, 3, '#b17f68');
+    for (let j = 0; j <= 8; j++) {
+      const [x, y] = dots[j],
+        r =
+          (stage === 0 ? 22 + s.reach * 0.025 : stage === 1 ? 25 : stage === 3 ? 23 : 34) +
+          (j === 8 ? 6 : 0);
+      g.save();
+      g.translate(x, y);
+      if (stage === 1 && j === 8) g.transform(1, 0, warn * 0.6, 1, 0, 0);
+      drawCarapace(art, 0, 0, r, j === 8 ? 0 : 9, t);
+      g.restore();
+      if (j === 8) continue;
       if (stage === 3) {
-        line(a, y + 27, a, y + 48, 3, gold);
-        for (let q of [-1, 1]) line(a, y + 48, a + q * 7, y + 39, 3, gold);
+        const air = s.air[j];
+        oval(x, y, 17 + air * 6, 16 + air * 10, '#092531');
+        oval(x, y, 13 + air * 6, 13 + air * 10, air ? '#348887' : '#264456');
+        for (let i = 0; i < air; i++) {
+          const h = y + 11 * (i * 2 - air + 1) + 2 * sin(t * 4 + j);
+          oval(x, h, 10, 10, mint);
+          oval(x, h + 1, 8, 8, '#367582');
+          rect(x - 5, h - 5, 5, 3, cream);
+        }
+      } else if (stage === 5) {
+        const wave = silkWave(s),
+          hot = abs(wave - 1.54) < 0.265;
+        if (j === 4) {
+          glow(x, y, hot ? 76 : 38, '#ff553688');
+          heart(x, y, hot ? 25 : 19);
+          const rad = max(3, 27 + (1.54 - wave) * 80);
+          g.beginPath();
+          g.arc(x, y, rad, 0, PI * 2);
+          g.strokeStyle = hot ? cream : gold;
+          g.lineWidth = hot ? 4 : 2;
+          g.stroke();
+        } else iris(x, y, 13, gold, abs(j - 4) <= s.beats ? 1 : 0.1);
+      } else {
+        const closed = stage === 1 ? s.brace : stage === 4 ? silkClamp((y - 217) / 49) : 0;
+        iris(x, y, 12, closed > 0.3 ? red : gold, 1 - closed * 0.96);
       }
     }
-    if (stage === 2) iris(x + w + 20, y, 15, cream);
-    if (stage === 4 || stage === 5)
-      for (let q of [-1, 1]) line(x + q * 61, y + 28, x + q * 61, y + 43, 2, mint);
+    if (stage === 0) {
+      const [x, y] = dots[0];
+      claw(x, y + 9, PI * 0.5, s.pinned, s.pinned ? mint : gold);
+      if (s.pinned) line(70, 254, 70, 272, 4, mint);
+      if (s.reach > 1) claw(dots[8][0], dots[8][1] + 23, PI * 0.5, false, gold);
+    }
+    if (stage === 1) {
+      for (let j = 0; j < 145; j++) {
+        const x = ((rand(j) * 1700 - ((t * (storm ? 730 : 145)) % 1700) + 1700) % 1700) - 440;
+        rect(
+          x,
+          61 + rand(2 * j) * 248,
+          storm ? 78 : 7 + 22 * warn,
+          2,
+          storm ? '#ffcc7bb5' : '#ffd48942',
+        );
+      }
+    }
+    if (stage === 2) {
+      const anchor = silkRocks[s.arms[1 - s.free]];
+      for (let i = 0; i < 2; i++) {
+        const moving = i === s.free && drag?.claw,
+          from = dots[6 + i];
+        const pin = silkRocks[s.arms[i]];
+        const len = Math.max(1, Math.hypot(mx - anchor[0], my - anchor[1]) / 143);
+        const to = moving
+          ? [anchor[0] + (mx - anchor[0]) / len, anchor[1] + (my - anchor[1]) / len]
+          : pin;
+        const c = moving && len > 1 ? red : i === s.free ? cream : '#b85a39';
+        chain(from, to, c);
+        claw(...to, -PI / 2, i !== s.free, c);
+      }
+    }
+    if (stage === 3) {
+      for (let j = 0; j < 3; j++) line(43 - j * 8, 236 - j * 3, 40 - j * 8, 255 + j * 3, 4, mint);
+      if (drag?.slot >= 0 && s.air[drag.slot]) oval(mx, my, 10, 10, '#c8fff099');
+      if (silkPulse?.id === 0 && t - silkPulse.time < 0.6)
+        for (let i = 0; i < 8; i++)
+          oval(41 - 100 * (t - silkPulse.time), 236 + rand(i) * 26, 4, 4, mint);
+    }
+    if (stage === 4) {
+      s.weights.forEach((v, j) => {
+        const lift = drag?.cargo === j;
+        const [x, y] = lift ? [mx, my + 41] : dots[v],
+          r = j ? 16 : 25;
+        for (let i = 0; i < 10; i++) {
+          const a = i * 0.628;
+          line(x, y - 41, x + cos(a) * r, y - 41 + sin(a) * r, 7, ink);
+        }
+        oval(x, y - 41, r * 0.8, r * 0.8, '#c27745');
+        oval(x, y - 41, r * 0.54, r * 0.54, ink);
+        for (let i = 0; i < 2 - j; i++) rect(x - 3 + i * 6 - 3 * (1 - j), y - 44, 5, 7, gold);
+      });
+      rect(-225, 229, 1110, 184, '#0b586a91');
+      for (let i = 0; i < 95; i++) rect(i * 10 - 130, 229 + sin(i + t * 2) * 2, 10, 3, mint);
+    }
+    const [x, y] = silkBody(s, s.rider);
+    pilgrim(
+      x,
+      y -
+        (stage === 4 && s.weights.includes(Math.round(s.rider))
+          ? 68
+          : stage === 3
+            ? 27 + s.air[Math.round(s.rider)] * 10
+            : 33),
+      1,
+      abs(s.rider - s.target) > 0.01,
+    );
+    g.restore();
   }
+
   function landscape() {
     const u = smooth(m / 5.6),
       offset = 100 * (1 - s.trail);
@@ -419,9 +441,9 @@ function silkFrame(out, dt) {
     }
     const curl =
       stage === 1 ? smooth(m / 2) * (1 - smooth((m - 3) / 2)) : stage === 5 ? smooth(m / 4) : 0;
-    if (!m) relief();
+
     const trail = [];
-    for (let j = s.shed; j <= 8; j++) {
+    for (let j = 0; j <= 8; j++) {
       let x = 38 + j * 28 - offset + u * 345;
       let y = 246 + sin(j + t * 4) * 2;
       if (stage === 0) {
@@ -468,16 +490,12 @@ function silkFrame(out, dt) {
     }
     for (let j = 1; j < trail.length; j++) line(...trail[j - 1], ...trail[j], 20, '#70263a');
     trail.forEach(([x, y], i) => {
-      const j = i + s.shed;
+      const j = i;
       if (!curl) for (let q of [-1, 1]) line(x, y + 6, x + q * 7 + sin(j + t * 11) * 4, y + 21, 3, ink);
       drawCarapace(art, x, y, j === 8 ? 19 + stage : 14 + stage * 0.85, j === 8 ? 0 : 9, t);
-      if (j < 8) {
-        const k = silkKind[s.order[j]];
-        oval(x, y, 9, 9, ink);
-        sign(x, y, k, 6);
-      }
+      if (j < 8) iris(x, y, 7, gold, stage === 1 ? 1 - curl * 0.94 : 1);
     });
-    const [x, y] = trail[Math.max(0, Math.round(s.rider) - s.shed)];
+    const [x, y] = trail[Math.round(s.rider)];
     pilgrim(x, y - 16, 0.45);
     if (stage === 3) {
       rect(a + 5, 217, 155, 48, '#150c1eb5');
@@ -490,47 +508,34 @@ function silkFrame(out, dt) {
           rect(x, 66 + rand(j * 3) * 202, rand(j) * 64, 2, j % 2 ? '#ffcd77ae' : '#ac4e3e');
       }
     }
-    if (!m) {
-      const k = silkKind[s.order[Math.round(s.rider)]];
-      text(
-        320,
-        318,
-        silkReady(s) ? 'La carapace résonne.' : '◇   ' + p.name.toUpperCase() + '   ◇',
-        gold,
-        15,
-      );
-    } else if (stage !== 5) {
-      for (let j = 0; j < 26; j++) {
-        const q = unit((m - 4.1 - rand(j) * 0.55) * 1.5);
-        if (q > 0 && q < 1) rect(601 - 80 * q, 235 - 56 * sin(q * PI) + j, 5, 4, gold);
-      }
-    }
   }
   function cocoon() {
-    rect(0, 0, 640, 396, 'rgba(13,10,28,' + 0.72 * smooth((m - 3) / 2) + ')');
-    const n = s.thread;
+    rect(0, 0, 640, 396, 'rgba(13,10,28,' + 0.64 * smooth((m - 3) / 2) + ')');
+    const n = s.strands.length;
     for (let j = 0; j < n; j++) {
-      const [x, y] = silkPins[j],
-        [u, v] = silkPins[j + 1];
-      for (let k = -4; k <= 4; k++)
-        line(x + k, y - k, u + k * 2, v + k * 2, 1, k % 2 ? '#cf8463' : cream);
-    }
-    if (n < silkPins.length - 1) {
-      const a = silkPins[n],
-        b = silkPins[n + 1];
-      for (let j = 1; j < silkPins.length; j++) oval(...silkPins[j], 6, 6, '#b67b50');
-      for (const [pt, c] of [
-        [a, gold],
-        [b, mint],
-      ]) {
-        glow(...pt, 40, c + '88');
-        oval(...pt, 15, 15, ink);
-        oval(...pt, 10, 10, c);
+      const a = s.strands[j];
+      for (let k = -2; k <= 2; k++) {
+        const b = a + Math.PI * 0.82 + k * 0.13;
+        line(
+          320 + cos(a) * 155,
+          191 + sin(a) * 110,
+          320 + cos(b) * 155,
+          191 + sin(b) * 110,
+          1.3,
+          k ? '#db995b' : cream,
+        );
       }
-      const q = (t * 1.25) % 1;
-      oval(a[0] + q * (b[0] - a[0]), a[1] + q * (b[1] - a[1]), 4, 4, cream);
-      if (drag) line(...a, drag.u, drag.v, 3, cream);
-      text(320, 354, 'Tends le fil entre les attaches.', cream, 16);
+    }
+    if (m <= 5) {
+      g.beginPath();
+      g.ellipse(320, 191, 156, 114, 0, 0, 2 * PI);
+      g.strokeStyle = '#ffde9966';
+      g.lineWidth = 4;
+      g.stroke();
+      const a = drag?.angle ?? t * (s.spin || 1);
+      glow(320 + 156 * cos(a), 191 + 114 * sin(a), 33, '#ffb747cc');
+      oval(320 + 156 * cos(a), 191 + 114 * sin(a), 8, 8, cream);
+      text(320, 355, 'Enroule la soie autour de son corps.', cream, 16);
     } else {
       for (let j = 0; j < 150 * smooth((m - 5) / 2.5); j++) {
         const h = rand(j) * 2 - 1,
@@ -562,15 +567,14 @@ function silkFrame(out, dt) {
     }
     oval(320, 161, 81, 81, ink);
     oval(320, 161, 73, 73, '#612234');
-    sign(320, 161, 4, 41 + pulse * 5);
+    heart(320, 161, 41 + pulse * 5);
     rock(134, 305, 372);
     pilgrim(320 + s.walk, 305, 1.48, !!silkDir);
   }
   if (s.inside) interior();
   else {
-    if (m || z === 2) landscape();
-    else if (z === 3) echoView();
-    else back();
+    if (m) landscape();
+    else creature();
     if (!m) status();
     else if (stage === 5 && m >= 4.98) cocoon();
     else if (stage !== 5 && m > 5) rect(0, 0, 640, 396, 'rgba(21,11,26,' + smooth(m - 5) + ')');

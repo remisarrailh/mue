@@ -1,49 +1,34 @@
-// V · La route de soie. IDs follow the rider, positions run from tail to head.
-const silkNames = ['Pince', 'Souffle', 'Écaille', 'Œil', 'Cœur'];
 const silkTint = ['#ffae54', '#74efd7', '#b69ffa', '#7ac8ff', '#ff6854'];
-const silkKind = [0, 1, 2, 3, 4, 0, 1, 2];
 const silkPasses = [
   {
     name: 'La faille',
-    organ: 1,
-    song: [1, 0, 1],
-    hint: 'Deux prises, une sur chaque rive.',
-    gesture: 'Gonfle les deux soufflets en tirant vers le haut.',
+    gesture: 'Tire sur le corps. Où ses pattes prennent-elles appui ?',
+    hint: 'Enfonce sa queue dans la roche, puis étire sa tête vers la rive.',
   },
   {
     name: 'Le vent de verre',
-    organ: 2,
-    song: [2, 4, 2],
-    hint: 'Le cœur est à nu. Deux écailles peuvent l’abriter.',
-    gesture: 'Rabats les écailles vers le bas.',
+    gesture: 'Maintiens la carapace pour la faire se recroqueviller.',
+    hint: 'Ses antennes se couchent avant la rafale. Relâche dès le calme.',
   },
   {
     name: 'La paroi',
-    organ: 0,
-    song: [0, 0, 4, 1],
-    hint: 'Deux prises côte à côte, juste derrière la tête.',
-    gesture: 'Déploie les deux pinces vers la droite.',
+    gesture: 'Déplace les pinces. Celle qui porte son poids se crispe.',
+    hint: 'La pince ouverte peut saisir une prise proche de l’autre.',
   },
   {
     name: 'Le boyau',
-    organ: 3,
-    song: [3, 1, 0, 3],
-    hint: 'Les deux écailles alourdissent la queue. Détache-les à l’arrière.',
-    gesture: 'Soulève la paupière pour sonder le tunnel.',
+    gesture: 'Fais glisser l’air sous sa peau. Regarde où il s’accumule.',
+    hint: 'Chaque poche tient deux bulles. Évacue-les par les ouïes de la queue.',
   },
   {
     name: 'Le lac de sel',
-    organ: 1,
-    song: [1, 3, 1, 4],
-    hint: 'Une poche d’air au milieu de chaque moitié.',
-    gesture: 'Gonfle les deux poches d’air vers le haut.',
+    gesture: 'Déplace les débris sur son dos. Observe son reflet.',
+    hint: 'Le gros rouage pèse deux fois le petit. Change aussi de place.',
   },
   {
     name: 'La dernière montagne',
-    organ: 4,
-    song: [4, 3, 2, 1, 0, 4],
-    hint: 'Au centre, le cœur contre l’œil. Aux extrémités, les deux écailles.',
-    gesture: 'Fais battre le cœur en tirant vers le bas.',
+    gesture: 'Son pouls ralentit. Touche son cœur au retour de l’onde.',
+    hint: 'Attends que le cercle de lumière touche le bord du cœur.',
   },
 ];
 const silkPointers = new Map();
@@ -52,30 +37,264 @@ let silkPinch = 0,
   silkWheel = 0,
   silkClock = 0,
   silkDrag = null,
-  silkEcho = null,
   silkPulse = null,
   silkText = '',
   silkUntil = 0;
 function onSilkRoad() {
   return behind() && crossing(net.rear) && net.rear.crossingTime >= 41 && location.hash !== '#envol';
 }
-function silkState() {
-  return (net.silk ??= {
-    stage: 0,
-    order: [2, 0, 1, 4, 6, 5, 3, 7],
+function silkResetPass(s) {
+  Object.assign(s, {
+    version: 2,
+    zoom: 1,
     rider: 5,
     target: 5,
-    zoom: 1,
-    charged: [],
-    shed: 0,
-    notes: [],
-    motion: 0,
     trail: 0,
-    thread: 0,
-    inside: false,
     walk: 0,
+    time: 0,
+    pinned: false,
+    reach: 0,
+    brace: 0,
+    miles: 0,
+    arms: [0, 1],
+    free: 0,
+    air: [0, 1, 2, 0, 1, 0, 2, 1],
+    weights: [6, 7],
+    tilt: 0,
+    steady: 0,
+    beats: 0,
+    lastBeat: -1,
+    spin: 0,
+    coil: 0,
+    strands: [],
   });
+  silkDrag = null;
+  silkDir = 0;
+  silkUntil = 0;
+  silkPulse = null;
 }
+function silkState() {
+  const s = (net.silk ??= { stage: 0, motion: 0, inside: false });
+  if (s.version !== 2) {
+    silkResetPass(s);
+    if (!s.inside) s.motion = 0;
+  }
+  return s;
+}
+const silkClamp = (x, a = 0, b = 1) => Math.max(a, Math.min(x, b));
+function silkCamera(s) {
+  const scale = [1.57, 1, 0.86, 0.69][s.zoom];
+  const focus = silkBody(s, s.rider);
+  return [
+    scale,
+    320 - scale * (s.zoom === 0 ? silkClamp(focus[0], 176, 464) : 320),
+    199 - scale * (s.zoom === 0 ? silkClamp(focus[1], 143, 255) : 199),
+  ];
+}
+function silkLocal(s, x, y) {
+  if (s.motion || s.inside) return [x, y];
+  const [f, a, b] = silkCamera(s);
+  return [(x - a) / f, (y - b) / f];
+}
+const silkRocks = [
+  [309, 274],
+  [405, 245],
+  [312, 193],
+  [444, 149],
+  [340, 94],
+  [532, 81],
+  [535, 229],
+  [222, 129],
+];
+function silkLoad(s) {
+  return (s.weights[0] - 3.5) * 2 + (s.weights[1] - 3.5) + (s.rider - 3.5) * 0.8;
+}
+function silkWind(s) {
+  return s.time % 5.2;
+}
+function silkWave(s) {
+  return s.time % 2.1;
+}
+function silkBody(s, j) {
+  const q = j / 8,
+    sw = Math.sin(s.time * 3 - j * 0.9) * 3;
+  let x = 74 + j * 59,
+    y = 219 + sw;
+  if (s.stage === 0) {
+    const pull = s.reach;
+    x = 69 + q * 277 + pull * (s.pinned ? q : 0.46 + 0.14 * q);
+    y =
+      222 +
+      sw -
+      34 * Math.sin(q * Math.PI) +
+      (!s.pinned ? pull * 0.21 : 0) * q +
+      (j === 0
+        ? s.pinned
+          ? 17
+          : silkDrag?.slot === 0
+            ? silkClamp((silkDrag.v - silkDrag.y) * 0.65, 0, 17)
+            : 0
+        : 0);
+  } else if (s.stage === 1) {
+    const a = 4.2 + q * 5.4,
+      v = s.brace;
+    x = 45 + s.miles * 2.7 + q * 310 + (Math.cos(a) * 62 + 150 - q * 310) * v;
+    y = 238 + sw - (55 + Math.sin(a) * 61) * v;
+  } else if (s.stage === 2) {
+    const [a, b] = silkRocks[s.arms[1 - s.free]];
+    x = a - 260 * (1 - q) - 24;
+    y = Math.min(288, b + 174 * (1 - q) + 21) + sw;
+  } else if (s.stage === 3) {
+    x = 82 + 53 * j;
+    y = 242 + sw * 0.5 - (s.air[j] || 0) * 13;
+  } else if (s.stage === 4) {
+    y = 216 + sw + s.tilt * (q - 0.5) * 122;
+  } else {
+    const u = s.beats / 3;
+    x += Math.sin(q * Math.PI * 2) * 36 * u;
+    y -= Math.sin(q * Math.PI) * 46 * u;
+  }
+  return [x, y];
+}
+function silkNearest(s, x, y) {
+  let d = 53,
+    j = -1;
+  for (let i = 0; i < 9; i++) {
+    const a = silkBody(s, i),
+      r = Math.hypot(a[0] - x, a[1] - y);
+    if (r < d) {
+      d = r;
+      j = i;
+    }
+  }
+  return j;
+}
+function silkWin(s) {
+  if (s.motion) return;
+  s.motion = 0.001;
+  silkSetView(s, 2);
+  clank(68, 1.1);
+  write();
+}
+function silkStartDrag(s, d) {
+  if (s.motion || s.inside || d.y < 52 || d.y > 348) return;
+  const [x, y] = silkLocal(s, d.x, d.y);
+  d.slot = silkNearest(s, x, y);
+  d.start = [x, y];
+  if (s.stage === 1 && d.slot >= 0) d.shield = true;
+  if (s.stage === 2) {
+    const [a, b] = silkRocks[s.arms[s.free]];
+    d.claw = Math.hypot(x - a, y - b) < 40;
+  }
+  if (s.stage === 4)
+    d.cargo = s.weights.findIndex((j) => {
+      const [a, b] = silkBody(s, j);
+      return Math.hypot(x - a, y - (b - 41)) < 34;
+    });
+}
+function silkRelease(s, d, x, y) {
+  if (!d.start) return;
+  const [a, b] = silkLocal(s, x, y),
+    dx = a - d.start[0],
+    dy = b - d.start[1];
+  const tap = Math.hypot(dx, dy) < 16,
+    j = d.slot;
+  if (tap && j >= 0 && j < 8) s.target = j;
+  if (s.stage === 0) {
+    if (j === 0 && dy > 24) {
+      s.pinned = true;
+      clank(93, 0.45);
+    }
+    if (j >= 7 && s.pinned && a > 499 && Math.abs(b - 219) < 67) {
+      silkWin(s);
+      return;
+    }
+    if (j >= 7 && dx > 50 && !s.pinned) {
+      silkSay('Ses pattes arrière dérapent.');
+      clank(64, 0.35);
+    }
+  } else if (s.stage === 2) {
+    const load = s.arms[1 - s.free],
+      anchor = silkRocks[load];
+    const dest = silkRocks.findIndex(([u, v]) => Math.hypot(u - a, v - b) < 33);
+    if (d.claw && dest >= 0 && dest !== load && dest !== s.arms[s.free]) {
+      const h = silkRocks[dest];
+      if (Math.hypot(h[0] - anchor[0], h[1] - anchor[1]) <= 143) {
+        s.arms[s.free] = dest;
+        s.free = 1 - s.free;
+        silkTone(dest % 5);
+        if (dest === 5) silkWin(s);
+      } else {
+        clank(71, 0.38);
+        silkSay('Le tendon se tend puis lâche.');
+      }
+    } else if (!d.claw && !tap) clank(82, 0.19);
+  } else if (s.stage === 3 && j >= 0 && j < 8 && s.air[j] && Math.abs(dx) > 23) {
+    let k = j + Math.sign(dx);
+    while (dx < 0 && k >= 0 && !s.air[k] && a < 82 + 53 * k - 23) k--;
+    if (k === -1) {
+      s.air[j]--;
+      silkTone(1, 0);
+    } else if (k < 8 && s.air[k] < 2) {
+      s.air[j]--;
+      s.air[k]++;
+      silkTone(1, k);
+    } else {
+      silkSay('La peau est déjà tendue.');
+      clank(98, 0.25);
+    }
+    if (!s.air.some(Boolean)) silkWin(s);
+  } else if (s.stage === 4 && d.cargo >= 0) {
+    const to = silkClamp(Math.round((a - 74) / 59), 0, 7);
+    if (!s.weights.includes(to)) {
+      s.weights[d.cargo] = to;
+      clank(113, 0.22);
+    }
+  } else if (s.stage === 5 && j === 4) {
+    const beat = Math.floor(s.time / 2.1);
+    if (beat === s.lastBeat) return;
+    s.lastBeat = beat;
+    if (Math.abs(silkWave(s) - 1.54) < 0.265) {
+      s.beats++;
+      silkTone(s.beats, 4);
+      if (s.beats >= 3) silkWin(s);
+    } else {
+      s.beats = Math.max(0, s.beats - 1);
+      clank(78, 0.28);
+    }
+  }
+  write();
+}
+function silkTrace(s, d, x, y) {
+  const dx = (x - 320) / 156,
+    dy = (y - 191) / 114,
+    r = Math.hypot(dx, dy);
+  if (r < 0.52 || r > 1.47) {
+    d.angle = null;
+    return;
+  }
+  const angle = Math.atan2(dy, dx);
+  if (d.angle != null) {
+    const step = Math.atan2(Math.sin(angle - d.angle), Math.cos(angle - d.angle));
+    if (Math.abs(step) < 1.1) {
+      if (!s.spin && Math.abs(step) > 0.008) s.spin = Math.sign(step);
+      const before = s.coil;
+      s.coil = Math.max(0, s.coil + step * (s.spin || 1));
+      if (!s.coil) s.spin = 0;
+      if (Math.floor(s.coil * 2) !== Math.floor(before * 2)) {
+        silkTone(Math.floor(s.coil * 2) % 5);
+        if (s.coil > before) s.strands.push(angle);
+        else s.strands.pop();
+      }
+      if (s.coil >= Math.PI * 4) {
+        s.motion = 5.001;
+        write();
+      }
+    }
+  }
+  d.angle = angle;
+}
+
 function silkSay(text, seconds = 3) {
   silkText = text;
   silkUntil = silkClock + seconds;
@@ -92,9 +311,9 @@ function silkSetView(s, z) {
   s.zoom = Math.max(0, Math.min(3, z));
   silkUntil = 0;
   silkDrag = null;
-  silkEcho = null;
+
   silkDir = 0;
-  if (s.zoom === 3) silkEcho = { next: silkClock + 0.28, index: 0 };
+
   write();
 }
 function silkTone(k, id = -1) {
@@ -118,75 +337,6 @@ function silkTone(k, id = -1) {
     o.stop(t + 1.4);
   }
 }
-function silkReady(s) {
-  const a = s.order.map((i) => silkKind[i]);
-  switch (s.stage) {
-    case 0:
-      return a[0] === 0 && a[7] === 0;
-    case 1:
-      return a[a.indexOf(4) - 1] === 2 && a[a.indexOf(4) + 1] === 2;
-    case 2:
-      return a[6] === 0 && a[7] === 0;
-    case 3:
-      return s.shed === 2;
-    case 4:
-      return [1, 2].some((i) => a[i] === 1) && [5, 6].some((i) => a[i] === 1);
-    case 5:
-      return a[0] === 2 && a[7] === 2 && a[3] + a[4] === 7;
-  }
-}
-function silkAwake(s) {
-  return silkKind.every((k, id) => k !== silkPasses[s.stage].organ || s.charged.includes(id));
-}
-function silkPlay(s, id) {
-  const k = silkKind[id],
-    pass = silkPasses[s.stage];
-  silkTone(k, id);
-  if (!silkAwake(s)) {
-    silkSay('À pied · ' + pass.gesture);
-    return;
-  }
-  const a = [...s.notes, k];
-  const len = a.length;
-  while (a.length && !a.every((n, i) => n === pass.song[i])) a.shift();
-  if (a.length < len) {
-    silkSay('Un écho dissonant…', 0.85);
-    clank(68, 0.22);
-  } else silkUntil = 0;
-  s.notes = a;
-  if (a.length === pass.song.length) {
-    if (silkReady(s)) {
-      s.motion = 0.001;
-      s.zoom = 2;
-      silkUntil = 0;
-      silkDrag = null;
-      silkEcho = null;
-      clank(68, 1.1);
-    } else {
-      silkSay('Le chant est juste. Observe les ruines dans le désert.', 4);
-      s.notes = [];
-      clank(66, 0.45);
-    }
-  }
-  write();
-}
-function silkPoint(s, j) {
-  const x = s.zoom === 0 ? 320 + (j - s.rider) * 145 : 62 + 61 * j;
-  const y = s.zoom === 0 ? 213 : 212;
-  return [x, y + Math.sin(silkClock * 2 - j * 0.68) * 5];
-}
-const silkPins = [
-  [192, 259],
-  [417, 118],
-  [246, 99],
-  [464, 232],
-  [166, 176],
-  [371, 278],
-  [323, 83],
-  [283, 282],
-  [441, 152],
-  [192, 259],
-];
 function silkFinish(s) {
   s.inside = true;
   s.walk = 0;
@@ -211,127 +361,64 @@ function silkStep(s, dt) {
     }
     if (s.stage === 5 && before < 7.7 && s.motion >= 7.7) clank(50, 1);
     if (s.stage === 5 && s.motion >= 5) {
-      if (s.thread >= silkPins.length - 1) {
+      if (s.coil >= Math.PI * 4) {
         if (s.motion > 9) silkFinish(s);
       } else s.motion = 5;
     } else if (s.motion >= 6) {
       s.stage++;
       s.motion = 0;
-      s.shed = 0;
-      s.notes = [];
-      s.charged = [];
-      s.trail = 0;
-      silkSetView(s, 2);
+
+      silkResetPass(s);
       clank(158, 0.6);
+      write();
     }
     return;
   }
-  if (s.trail < 1) s.trail = Math.min(1, s.trail + dt * (0.31 - 0.018 * s.stage));
-  if (s.zoom === 0) {
-    if (silkDir) s.target = Math.max(s.shed, Math.min(7, s.rider + silkDir));
-    s.rider += Math.sign(s.target - s.rider) * Math.min(Math.abs(s.target - s.rider), dt * 2.7);
+  s.time += dt;
+  s.trail = Math.min(1, s.trail + dt * 0.3);
+  if (silkDir) s.target = silkClamp(s.rider + silkDir, 0, 7);
+  s.rider += Math.sign(s.target - s.rider) * Math.min(Math.abs(s.target - s.rider), dt * 3);
+  const d = silkDrag;
+  if (s.stage === 0) {
+    const wanted =
+      d?.slot >= 7
+        ? silkClamp((d.u - d.x) / [1.57, 1, 0.86, 0.69][s.zoom] + (d.slot === 7 ? -35 : 0), 0, 227)
+        : 0;
+    s.reach += (wanted - s.reach) * (1 - Math.exp(-dt * 17));
   }
-  if (silkEcho && silkClock >= silkEcho.next) {
-    const song = silkPasses[s.stage].song;
-    silkTone(song[silkEcho.index++]);
-    silkEcho.next += 0.64;
-    if (silkEcho.index === song.length) silkEcho = null;
+  if (s.stage === 1) {
+    const wind = silkWind(s);
+    s.brace += silkClamp((d?.shield ? 1 : 0) - s.brace, -dt * 3.4, dt * 3.4);
+    if (wind > 3.32 && wind - dt <= 3.32) clank(97, 0.7);
+    if (wind > 3.32 && s.brace < 0.76) s.miles = Math.max(0, s.miles - dt * 43 * (1 - s.brace));
+    if (wind < 3.32) s.miles += dt * 13 * (1 - s.brace);
+    if (s.miles >= 100) silkWin(s);
   }
-}
-function silkNearest(s, x, y) {
-  let best = -1,
-    dist = s.zoom === 0 ? 70 : 33;
-  for (let j = s.shed; j < 8; j++) {
-    const [px, py] = silkPoint(s, j),
-      d = Math.hypot(x - px, y - py);
-    if (d < dist) {
-      best = j;
-      dist = d;
-    }
+  if (s.stage === 4) {
+    s.tilt += (silkClamp(silkLoad(s) / 6, -1, 1) - s.tilt) * (1 - Math.exp(-dt * 2.7));
+    s.steady = Math.abs(s.tilt) < 0.105 && Math.abs(silkLoad(s)) < 0.64 && !d ? s.steady + dt : 0;
+    if (s.steady > 2.3) silkWin(s);
   }
-  return best;
+  if (s.stage === 5 && silkWave(s) >= 1.54 && silkWave(s) - dt < 1.54) clank(63, 0.48);
 }
 function silkAction(s, d, x, y) {
-  const dx = x - d.x,
-    dy = y - d.y,
-    tap = Math.hypot(dx, dy) < 17;
   if (s.inside) {
-    s.walk = Math.max(-120, Math.min(120, x - 320));
+    s.walk = silkClamp(x - 320, -120, 120);
     write();
     return;
   }
   if (s.motion) {
-    if (s.stage === 5 && s.motion === 5) {
-      const a = silkPins[s.thread],
-        b = silkPins[s.thread + 1];
-      if (Math.hypot(d.x - a[0], d.y - a[1]) < 38 && Math.hypot(x - b[0], y - b[1]) < 38) {
-        silkTone(s.thread % 5);
-        s.thread++;
-        if (s.thread === silkPins.length - 1) s.motion = 5.001;
-        write();
-      }
-    }
+    if (s.stage === 5 && s.motion === 5) write();
     return;
   }
-  if (tap && y < 63 && x >= 348) {
-    silkSetView(s, Math.min(3, Math.floor((x - 348) / 73)));
+  if (d.y < 52 && y < 55) {
+    if (x >= 348) silkSetView(s, Math.min(3, Math.floor((x - 348) / 73)));
+    else if (x > 262) silkSay(silkPasses[s.stage].hint, 6);
     return;
   }
-  const p = silkPasses[s.stage];
-  if (s.zoom === 3) {
-    silkSetView(s, 3);
-    return;
-  }
-  if (s.zoom === 2) {
-    silkSay(p.hint, 5);
-    return;
-  }
-  const j = d.slot;
-  if (s.zoom === 0) {
-    if (j === -1 || Math.abs(j - s.rider) > 0.24) {
-      s.target = j >= 0 ? j : Math.max(s.shed, Math.min(7, Math.round(s.rider + (x - 320) / 145)));
-      return;
-    }
-    const id = s.order[j],
-      k = silkKind[id];
-    if (k !== p.organ || s.charged.includes(id)) {
-      silkTone(k, id);
-      return;
-    }
-    if ((k === 0 && dx > 40) || ([1, 3].includes(k) && dy < -40) || ([2, 4].includes(k) && dy > 40)) {
-      s.charged.push(id);
-      silkTone(k, id);
-      clank(108, 0.3);
-      if (silkAwake(s)) silkSay('Elle écoute. Les dunes chantent au loin…', 4);
-      write();
-    } else silkSay(p.gesture);
-    return;
-  }
-  if (j < 0) return;
-  const id = s.order[j];
-  if (tap) {
-    silkPlay(s, id);
-    return;
-  }
-  if (s.stage === 3 && j === s.shed && silkKind[id] === 2 && dy > 48 && s.shed < 2) {
-    s.shed++;
-    s.rider = Math.max(s.shed, s.rider);
-    s.target = s.rider;
-    clank(96, 0.3);
-    write();
-    return;
-  }
-  const dest = silkNearest(s, x, y);
-  if (dest >= 0 && dest !== j) {
-    const ride = Math.round(s.rider);
-    [s.order[j], s.order[dest]] = [s.order[dest], s.order[j]];
-    s.rider = s.target = ride === j ? dest : ride === dest ? j : ride;
-    silkUntil = 0;
-    s.notes = [];
-    clank(174, 0.21);
-    write();
-  }
+  silkRelease(s, d, x, y);
 }
+
 function silkInput(e, x, y) {
   const s = silkState(),
     id = e.pointerId;
@@ -348,8 +435,11 @@ function silkInput(e, x, y) {
       if (fxAudio.state === 'suspended') fxAudio.resume();
     }
     silkPointers.set(id, [x, y]);
-    if (silkPointers.size === 1) silkDrag = { id, x, y, u: x, v: y, slot: silkNearest(s, x, y) };
-    else {
+    if (silkPointers.size === 1) {
+      silkDrag = { id, x, y, u: x, v: y, slot: -1 };
+      silkStartDrag(s, silkDrag);
+      if (s.stage === 5 && s.motion === 5) silkTrace(s, silkDrag, x, y);
+    } else {
       silkDrag = null;
       const [a, b] = silkPointers.values();
       silkPinch = Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -366,6 +456,7 @@ function silkInput(e, x, y) {
     } else if (silkDrag) {
       silkDrag.u = x;
       silkDrag.v = y;
+      if (s.stage === 5 && s.motion === 5) silkTrace(s, silkDrag, x, y);
     }
   } else if (e.type === 'pointerup' || e.type === 'pointercancel') {
     silkPointers.delete(id);
