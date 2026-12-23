@@ -272,25 +272,6 @@ function digIII(h, m, dx, dy) {
       oreColors[k - 1] || '#b8947d',
     ]);
 }
-// Pressure holds the bulkhead shut. It vents when the collector stops.
-function bulkhead(h, dt) {
-  let stopped = group[0].state.off;
-  if (!stopped) {
-    h.vent = 0;
-    h.door = 0;
-    if (h.x > 524 && h.y > 704) {
-      h.x = 524;
-      h.vx = 0;
-    }
-    return;
-  }
-  if (h.y < 560) return;
-  h.vent = Math.min(2.4, (h.vent || 0) + dt);
-  let gap = smoothHull((h.vent - 0.56) / 1.56);
-  if (!h.door && gap > 0) clank(152, 0.68);
-  if (h.door < 1 && gap === 1) clank(62, 1.14);
-  h.door = gap;
-}
 function prepareTerrain() {
   if (!mineCache)
     mineCache = Array.from({ length: pitW * pitH }, (_, i) => geology(i % pitW, Math.floor(i / pitW)));
@@ -310,7 +291,12 @@ function mineStep(dt) {
     ledge: 0,
   });
   if (bench) return;
-  bulkhead(h, dt);
+  const collector = group[0].state;
+  if (collector.off) advanceGate(collector, dt);
+  if (!collector.off && h.x > 524 && h.y > 704) {
+    h.x = 524;
+    h.vx = 0;
+  }
   let down = (k) => forestKeys.has(k) || [...pads.values()].includes(k);
   let dir = Number(down('right')) - Number(down('left'));
   if (dir) h.face = dir;
@@ -340,7 +326,7 @@ function mineStep(dt) {
     return false;
   }
   let nx = h.x + h.vx * dt;
-  if (nx > 524 && h.y > 704 && h.y - 20 < 824 - 80 * h.door) {
+  if (nx > 524 && h.y > 704 && h.y - 20 < 824 - 80 * collector.door) {
     if (h.x <= 524 && h.vx > 0 && (!h.knock || worldClock - h.knock > 0.8)) {
       h.knock = worldClock;
       clank(97, 0.38);
@@ -375,7 +361,8 @@ function mineStep(dt) {
   }
   m.x = h.x;
   m.y = h.y;
-  if (h.x > 568 && h.y >= 816 && h.door === 1 && !m.crossed) {
+  if (h.x > 568 && h.y >= 816 && collector.door === 1 && !m.crossed) {
+    m.finished = true;
     m.crossed = true;
     clank(313, 1.3);
     clank(469, 1.9);

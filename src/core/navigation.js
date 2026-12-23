@@ -65,7 +65,7 @@ function eyeEvents(o, i) {
   let cv = o.cv;
   function coord(e) {
     let r = cv.getBoundingClientRect();
-    return [((e.clientX - r.left) * 320) / r.width, ((e.clientY - r.top) * 198) / r.height];
+    return [((e.clientX - r.left) * cv.width) / r.width, ((e.clientY - r.top) * 198) / r.height];
   }
   cv.addEventListener('pointermove', (e) => {
     let p = (gaze[i] = coord(e));

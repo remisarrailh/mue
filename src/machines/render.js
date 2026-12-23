@@ -493,7 +493,11 @@ function drawHall(dt) {
       k = [amber, green, red][i];
     panel(a - 9, b - 8, 338, 217, lit ? k[2] : '#544b43');
     rect(a - 2, b - 2, 324, 202, ink);
-    p.drawImage(group[i].cv, a, b);
+    p.drawImage(group[i].cv, 0, 0, 320, 198, a, b, 320, 198);
+    if (i === 0) {
+      // The service bay fits between the collector and the central piston.
+      p.drawImage(group[i].cv, 320, 62, 72, 136, a + 327, b + 130, 28, 68);
+    }
     if (!on) {
       rect(a, b, 320, 198, '#08091299');
       panel(a + 110, b + 86, 100, 26, shadowColor());

@@ -150,6 +150,9 @@ function build(id) {
       done: [],
       wax: 1,
       bang: -10,
+      off: true,
+      vent: 2.12,
+      door: 1,
     };
     mode = 'ready';
     held = -1;
@@ -182,6 +185,7 @@ function build(id) {
     release();
     waterState = null;
     mode = 'ready';
+    s.off = true;
     s.trip = i + 1;
     s.fail = [0, 0, 0];
     s.fast = false;
@@ -1413,7 +1417,7 @@ function build(id) {
   }
   function point(e) {
     let r = cv.getBoundingClientRect();
-    return [((e.clientX - r.left) * 320) / r.width, ((e.clientY - r.top) * 198) / r.height];
+    return [((e.clientX - r.left) * cv.width) / r.width, ((e.clientY - r.top) * 198) / r.height];
   }
   function release() {
     drag = null;
@@ -1443,7 +1447,7 @@ function build(id) {
     if (i >= 60) return moveCover(d, a, b);
     if (i >= 40) return benchMove(d, a, b);
     if (i == 3) {
-      d.y = min(109, max(mode == 'ready' || net.mine?.reached ? 39 : 75, d.start + b - d.b));
+      d.y = min(109, max(39, d.start + b - d.b));
       if (mode == 'ready' && d.y >= 65) lever();
       if (mode == 'run' && (s.fast ? d.y < 87 : d.y > 99)) lever();
       return;
@@ -1507,7 +1511,6 @@ function build(id) {
         if (drag?.id == e.pointerId) {
           if (
             drag.k === 3 &&
-            net.mine?.reached &&
             mode === 'run' &&
             drag.y <= 51 &&
             drag.start >= 75 &&
@@ -1517,11 +1520,11 @@ function build(id) {
             release();
             s.off = true;
             s.fast = false;
-            s.v = [0, 0, 0];
+            s.pumping = [];
             s.open = [0, 0, 0];
             s.pulse = 0;
             mode = 'ready';
-            net.mine.finished = true;
+            if (net.mine?.reached) net.mine.finished = true;
             net.input = 0;
             net.serum = 0;
             clank(68, 1.8);
@@ -1634,7 +1637,7 @@ function build(id) {
       h = s.v[0] / 100,
       m = s.v[2] / 100,
       q = s.phase * 2 * pi,
-      shake = () => Math.round((Math.random() - 0.5) * max(0, p - 0.34) * 10),
+      shake = () => (s.off ? 0 : Math.round((Math.random() - 0.5) * max(0, p - 0.34) * 10)),
       hot = h > 0.83 ? '#fe5925' : h > 0.6 ? '#bb3620' : h > 0.38 ? '#7d3425' : '#453534',
       light = h > 0.8 ? '#ffd478' : h > 0.52 ? '#ef7134' : '#95644a',
       flash = sin(t * 12) > 0;
@@ -1706,14 +1709,15 @@ function build(id) {
     let y = drag?.k == 3 ? drag.y : mode == 'ready' ? 39 : s.fast ? 109 : 75;
     L(17, 77, 13, y, rim, 4);
     B(2, y - 5, 30, 13, hover == 3 || (mode == 'ready' && flash) ? gold : rust, ivory);
-    if (!s.off) T(18, 23, mode == 'ready' ? '↓' : s.fast ? 'III' : 'I', gold);
-    if (net.mine?.reached && !s.off && !inEye()) {
-      B(33, 31, 25, 15, shadow);
-      T(46, 42, 'OFF', gold);
-      R(27, 38, 7, 2, gold);
+    T(18, 23, mode == 'ready' ? '↓' : s.fast ? 'III' : 'I', gold);
+    if (mode === 'ready') {
+      T(17, 43, 'OFF', ivory);
+    } else {
+      B(4, 33, 25, 13, shadow);
+      T(17, 43, 'OFF', gold);
     }
-    if (mode == 'ready' && !s.off) {
-      let b = 54 + (Math.floor(t * 13) % 14);
+    if (mode === 'ready') {
+      let b = 54 + (Math.floor(net.age * 13) % 14);
       L(13, b, 18, b + 5, gold, 2);
       L(23, b, 18, b + 5, gold, 2);
     }
@@ -1801,6 +1805,17 @@ function build(id) {
     if (pos(2) > 0.05) for (let i = 0; i < 98; i++) R(111 + rnd(97), 126 - rnd(13), 2, 3, pickColor());
     T(160, 120, 'FOSSE', m > 0.75 && flash ? '#ff5926' : ivory);
 
+    // The same exposed feed and gate are visible here and behind the mine glass.
+    B(320, 0, 72, 198, '#211d26');
+    for (let a = 324; a < 390; a += 17) {
+      B(a, 2, 12, 193, '#37292b');
+      for (let j = 0; j < 5; j++) B(a - 1, 8 + j * 41, 14, 4);
+    }
+    for (let j = 0; j < 7; j++) B(330, 10 + j * 6, 52, 5, shadow);
+    x.save();
+    x.scale(320 / 420, 198 / 260);
+    drawGate(x, s, 94, 564, t);
+    x.restore();
     parts(t);
     drawBench(t);
     if (s.trip && !tray) {
@@ -1818,8 +1833,9 @@ function build(id) {
   }
   function hit(e) {
     let r = cv.getBoundingClientRect(),
-      a = ((e.clientX - r.left) * 320) / r.width,
+      a = ((e.clientX - r.left) * cv.width) / r.width,
       b = ((e.clientY - r.top) * 198) / r.height;
+    if (a >= 320) return -1;
     let extra = drawerHit(a, b);
     if (extra >= 0) return extra;
     let lid = coverHit(a, b);
@@ -3462,6 +3478,7 @@ function build(id) {
 
   reset();
   function run(dt) {
+    if (id === 0) advanceGate(s, dt);
     if (mode != 'run') return;
     if (id === 0) {
       let remain = dt * c.g[12];
@@ -3536,15 +3553,6 @@ function build(id) {
     else if (mixing) mixDraw();
     else draw();
     powerTap(ts / 1000);
-    if (id === 0 && s.off && !inEye()) {
-      x.fillStyle = 'rgba(4,6,12,.54)';
-      x.fillRect(0, 0, 320, 198);
-      B(91, 83, 138, 29, shadow);
-      T(160, 96, 'III   LES ENTRAILLES', gold);
-      T(160, 106, 'CYCLE TERMINE', mint);
-      B(2, 34, 30, 13, rust, ivory);
-      T(17, 44, 'OFF', ivory);
-    }
     if (awake(id) && !(id === 0 && tray)) iris(x, id, id === 2 ? 14 : 16, ts / 1000);
     if (ac) {
       master.gain.setTargetAtTime(
@@ -3574,6 +3582,7 @@ function build(id) {
   function test() {
     reset();
     if (id === 0) {
+      s.off = false;
       mode = 'run';
       s.wax = 0;
       s.clutch = s.hook = s.blown = true;
@@ -3596,6 +3605,7 @@ function build(id) {
   }
   return {
     autoTest() {
+      s.off = false;
       mode = 'run';
       s.found = [true, true, true];
       s.v = [78, 78, 78];
@@ -3604,6 +3614,7 @@ function build(id) {
       s.wind = 2 * pi;
     },
     waterTest() {
+      s.off = false;
       mode = 'run';
       s.found[0] = true;
       s.v[0] = 78;
@@ -3677,6 +3688,11 @@ function build(id) {
         c = data.c;
         s = data.s;
         mode = data.mode;
+        if (id === 0) {
+          s.off = mode === 'ready';
+          s.vent ??= s.off ? 2.12 : 0;
+          s.door ??= Number(s.off);
+        }
       }
     },
     get stash() {
