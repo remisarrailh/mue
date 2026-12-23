@@ -41,11 +41,11 @@ function makeHull() {
     gl.FRAGMENT_SHADER,
     `
  precision mediump float;
- uniform sampler2D front, metal;
+ uniform sampler2D front, metal, landscape;
  varying vec2 tex;
  varying float shade;
  void main(){
- vec4 c=tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
+ vec4 c=tex.x>1.?texture2D(landscape,vec2(tex.x-2.,tex.y)):tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
  gl_FragColor=vec4(c.rgb*shade,1.);
  }`,
   );
@@ -56,7 +56,7 @@ function makeHull() {
   const uniform = (n) => gl.getUniformLocation(program, n);
   const view = uniform('view'),
     cam = uniform('cam');
-  const textures = ['front', 'metal'].map((name, i) => {
+  const textures = ['front', 'metal', 'landscape'].map((name, i) => {
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -67,6 +67,12 @@ function makeHull() {
     gl.uniform1i(uniform(name), i);
     return tex;
   });
+  const scene = document.createElement('canvas');
+  scene.width = 320;
+  scene.height = 198;
+  const scenery = scene.getContext('2d');
+  scenery.imageSmoothingEnabled = false;
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scene);
   const atlas = document.createElement('canvas');
   atlas.width = atlas.height = 512;
   const ctx = atlas.getContext('2d');
@@ -125,12 +131,12 @@ function makeHull() {
           rect(x, y + 2, 2, 2, rim);
         }
       }
-      if (k === 0 || k === 1) {
+      if (k === 0 || k === 1 || (k === 4 && net.awakening?.walk)) {
         for (let y = 16; y < 114; y += 9) {
           rect(12, y, 104, 7, black);
           rect(13, y, 101, 2, rim);
         }
-        if (k) {
+        if (k === 1) {
           wheel(48, 52, 36, t * 0.43);
           wheel(94, 89, 21, -t * 0.74);
         }
@@ -305,14 +311,16 @@ function makeHull() {
   const data = [];
   function quad(a, b, c, d, k, l = 1) {
     const uv =
-      k < 0
-        ? [-(a[0] + 0.5) / 960, (a[1] + 0.5) / 594, -(c[0] - 0.5) / 960, (c[1] - 0.5) / 594]
-        : [
-            ((k % 4) * 128 + 0.5) / 512,
-            (Math.floor(k / 4) * 128 + 0.5) / 512,
-            ((k % 4) * 128 + 127.5) / 512,
-            (Math.floor(k / 4) * 128 + 127.5) / 512,
-          ];
+      k === -2
+        ? [2, 0, 3, 1]
+        : k < 0
+          ? [-(a[0] + 0.5) / 960, (a[1] + 0.5) / 594, -(c[0] - 0.5) / 960, (c[1] - 0.5) / 594]
+          : [
+              ((k % 4) * 128 + 0.5) / 512,
+              (Math.floor(k / 4) * 128 + 0.5) / 512,
+              ((k % 4) * 128 + 127.5) / 512,
+              (Math.floor(k / 4) * 128 + 127.5) / 512,
+            ];
     let [u, v, U, V] = uv;
     const along =
       k >= 5 &&
@@ -463,7 +471,8 @@ function makeHull() {
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, size, gl.FLOAT, false, 24, offset);
   }
-  let last = -1;
+  let last = -1,
+    lastScreen = false;
   return (a, b, z, f, t) => {
     const c = Math.cos(a),
       s = Math.sin(a),
@@ -471,10 +480,18 @@ function makeHull() {
       v = Math.sin(b);
     gl.uniformMatrix3fv(view, false, [c, s * v, -s * h, 0, h, v, s, -c * v, c * h]);
     gl.uniform3f(cam, 224 * f, f / 1490, z);
-    if (last < 0 || Math.abs(t - last) > 0.064) {
+    const screen = !!net.awakening?.walk;
+    if (last < 0 || Math.abs(t - last) > 0.064 || lastScreen !== screen) {
+      lastScreen = screen;
+      if (screen && c < 0.3) {
+        if (underground()) {
+          prepareTerrain();
+          drawPit(scenery, t, true);
+        } else drawForest(scenery, t, true);
+      }
       paint(t);
       last = t;
-      for (let [i, img] of [world, atlas].entries()) {
+      for (let [i, img] of [world, atlas, scene].entries()) {
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       }
@@ -482,7 +499,11 @@ function makeHull() {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     data.length = fixed;
-    tendons();
+    if (screen) {
+      // The display shares the front's aspect ratio and faces away from the machines.
+      box(224, 135, 529, 512, 324, 20, 0, 3, 0);
+      quad([720, 148.5, 550], [240, 148.5, 550], [240, 445.5, 550], [720, 445.5, 550], -2, 1.1);
+    } else tendons();
     gl.bufferSubData(gl.ARRAY_BUFFER, fixed * 4, new Float32Array(data.slice(fixed)));
     gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
     // Slow parallax in the shaft behind the hull.
@@ -560,36 +581,6 @@ const smoothHull = (x) => {
   x = hullUnit(x);
   return x * x * (3 - 2 * x);
 };
-// After dragging a lever or the glass, a browser may suppress the next tap.
-function navigationTap(button, enabled, action) {
-  let start,
-    handled = 0;
-  button.addEventListener('pointerdown', (e) => {
-    start = e.pointerType === 'touch' && enabled() ? [e.clientX, e.clientY] : null;
-  });
-  button.addEventListener('pointercancel', () => (start = null));
-  button.addEventListener('pointerup', (e) => {
-    if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 9) {
-      handled = performance.now() + 400;
-      action();
-    }
-    start = null;
-  });
-  button.addEventListener(
-    'click',
-    (e) => {
-      if (e.detail && performance.now() < handled) e.stopImmediatePropagation();
-    },
-    true,
-  );
-}
-navigationTap($('hull'), inEye, openHull);
-navigationTap(
-  $('zoom'),
-  () => !!net.mine?.reached,
-  () => zoom(!wide),
-);
-navigationTap($('pan'), () => !!net.mine?.reached, stepOut);
 function openHull() {
   if (paused || devMode || fly || grip || !wide || !unlockedHull()) return;
   if (orbit) {
@@ -617,32 +608,33 @@ function openHull() {
 }
 function closeHull(id) {
   const o = orbit;
-  if (!o || paused || o.mode === 'return') return;
+  if (!o || paused || !['free', 'inside', 'pass'].includes(o.mode)) return;
   if (o.mode === 'inside' && night) return;
   if (o.mode === 'inside' || o.mode === 'pass') {
-    if (inEye()) {
-      ending().here = false;
-      clearHands();
-      bench = false;
-      write();
-    }
     if (!hullDraw) {
       try {
         hullDraw = makeHull();
       } catch {}
       if (!hullDraw) {
-        orbit = null;
-        look(-1);
+        message('Vue extérieure indisponible · WebGL désactivé');
+
         return;
       }
     }
-    o.mode = 'free';
+    rememberWalker();
+    ending().here = false;
+    clearHands();
+    bench = false;
+    o.mode = ending().walk ? 'leaveScreen' : 'free';
+    o.t = 0;
     o.align = 0;
     o.points.clear();
     o.a = Math.PI - 0.38;
     o.b = 0.19;
     o.z = 0.72;
     o.rumble?.disconnect();
+    wheelDelay = performance.now() + 550;
+    write();
     clank(96, 0.4);
     return;
   }
@@ -701,7 +693,10 @@ function drawHull(dt) {
     o.a = a * u;
     o.b = b * u;
     o.z = 1 + (z - 1) * u;
-    if (u === 1) o.mode = 'free';
+    if (u === 1) {
+      o.mode = 'free';
+      write();
+    }
   }
   if (o.mode === 'turn') {
     let u = o.reduced ? 1 : hullUnit(o.t / 4.7);
@@ -732,17 +727,36 @@ function drawHull(dt) {
       return;
     }
   }
+  if (o.mode === 'leaveScreen' || o.mode === 'enterScreen') {
+    const entering = o.mode === 'enterScreen';
+    const u = o.reduced ? 1 : smoothHull(o.t / 0.55);
+    const k = entering ? u : 1 - u;
+    const [a, b, z] = entering ? o.from : [Math.PI - 0.32, 0.15, 0.74];
+    o.a = a + Math.atan2(Math.sin(Math.PI - a), Math.cos(Math.PI - a)) * k;
+    o.b = b * (1 - k);
+    o.z = z + (2 * (1 - 326 / 1490) - z) * k;
+    if (u === 1) {
+      o.mode = entering ? 'inside' : 'free';
+      o.t = 0;
+      write();
+      if (entering) {
+        pen.imageSmoothingEnabled = false;
+        endFrame(0.001);
+        return;
+      }
+    }
+  }
   pen.save();
   pen.globalAlpha = smoothHull(o.f * 4);
-  pupilPath(o, paused ? 0 : dt);
+  if (!net.awakening?.walk) pupilPath(o, paused ? 0 : dt);
   if (o.mode === 'inside') innerRoom(pen, roomTime, o);
   else {
     hullDraw(o.a, o.b, o.z, o.f, roomTime);
-    drawPupil(o);
+    if (!net.awakening?.walk) drawPupil(o);
   }
   pen.restore();
 }
-function hullTap(x, y) {
+function hullPanel(x, y) {
   let o = orbit,
     c = Math.cos(o.a),
     s = Math.sin(o.a),
@@ -756,8 +770,56 @@ function hullTap(x, y) {
   let k = 1 + d / 1490;
   let a = 480 + (c * X + s * v * Y) * k - s * h * d,
     b = 297 + h * Y * k + v * d;
-  let id = zoneAt(a * 3, b * 3 - 594);
-  if (id >= 0) closeHull(id);
+  return zoneAt(a * 3, b * 3 - 594);
+}
+function zoomHull(o, ratio, x, y) {
+  if (o.mode !== 'free') return;
+  o.z = Math.max(0.36, Math.min(1.65, o.z * ratio));
+  if (ratio <= 1 || o.z < 1.04 || (o.points.size === 2 && o.z < Math.min(1.65, o.pinchStart * 1.14)))
+    return;
+  const facing = Math.cos(o.a) * Math.cos(o.b);
+  if (facing > 0.48) {
+    const panel = hullPanel(x, y);
+    if (panel >= 0) closeHull(panel);
+  } else if (facing < -0.5 && net.awakening?.walk) {
+    o.from = [o.a, o.b, o.z];
+    o.points.clear();
+    o.mode = 'enterScreen';
+    o.t = 0;
+    ending().here = true;
+    wheelDelay = performance.now() + 700;
+    write();
+    clank(144, 0.36);
+  }
+}
+function screenGesture(e, o, x, y) {
+  if (e.type === 'wheel') {
+    if (e.deltaY > 0 && performance.now() >= wheelDelay) closeHull(-1);
+    return true;
+  }
+  if (e.pointerType !== 'touch') return false;
+  const pts = o.points;
+  if (e.type === 'pointerdown') {
+    pts.set(e.pointerId, [x, y]);
+    if (pts.size === 2) {
+      const [[a, b], [c, d]] = [...pts.values()];
+      o.span = Math.hypot(a - c, b - d);
+      if (ending().walk && Math.min(b, d) < 450) {
+        clearHands();
+        return true;
+      }
+    }
+  } else if (e.type === 'pointermove' && pts.has(e.pointerId)) {
+    pts.set(e.pointerId, [x, y]);
+    if (pts.size === 2) {
+      const [[a, b], [c, d]] = [...pts.values()];
+      if (Math.hypot(a - c, b - d) < o.span * 0.72 && o.span > 60) {
+        closeHull(-1);
+        return true;
+      }
+    }
+  } else if (e.type === 'pointercancel' || e.type === 'pointerup') pts.delete(e.pointerId);
+  return false;
 }
 function hullInput(e) {
   let o = orbit;
@@ -772,11 +834,13 @@ function hullInput(e) {
     id = e.pointerId;
   if (o.mode === 'inside') {
     if (e.type === 'pointerdown') world.setPointerCapture(id);
+    if (screenGesture(e, o, x, y)) return;
     eyeControl(e, x / 3, y / 3);
     return;
   }
   if (e.type === 'wheel') {
-    o.z = Math.max(0.36, Math.min(1.65, o.z * Math.exp(-e.deltaY * 0.001)));
+    if (performance.now() >= wheelDelay)
+      zoomHull(o, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.002)), x, y);
     return;
   }
   if (e.type === 'pointerdown') {
@@ -784,8 +848,12 @@ function hullInput(e) {
     pts.set(id, [x, y]);
     o.start = [x, y];
     o.drag = pts.size > 1;
+    if (pts.size === 2) {
+      o.pinchStart = o.z;
+      o.tool = null;
+    }
     o.tool = null;
-    if (!o.drag && eyePose(o).back > -0.12) catchTendon(o, x, y);
+    if (!net.awakening?.walk && !o.drag && eyePose(o).back > -0.12) catchTendon(o, x, y);
     world.style.cursor = 'grabbing';
     return;
   }
@@ -801,16 +869,22 @@ function hullInput(e) {
       }
     } else if (pts.size === 2) {
       let [u, v] = [...pts].find(([j]) => j !== id)[1];
-      o.z = Math.max(
-        0.36,
-        Math.min(1.65, (o.z * Math.hypot(x - u, y - v)) / Math.max(1, Math.hypot(a - u, b - v))),
+      zoomHull(
+        o,
+        Math.hypot(x - u, y - v) / Math.max(1, Math.hypot(a - u, b - v)),
+        (u + x) / 2,
+        (v + y) / 2,
       );
+      if (o.mode !== 'free') return;
     }
     pts.set(id, [x, y]);
   } else {
     pts.delete(id);
     world.style.cursor = 'grab';
-    if (!o.drag && !o.tool && e.type === 'pointerup') hullTap(x, y);
+    if (!o.drag && !o.tool && e.type === 'pointerup') {
+      const panel = hullPanel(x, y);
+      if (panel >= 0) closeHull(panel);
+    }
     o.tool = null;
   }
 }

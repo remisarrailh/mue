@@ -117,9 +117,17 @@ function terrainTiles(colors, lamp) {
   return sheet;
 }
 
-function drawPit(g, t) {
+function drawPit(g, t, preview = false) {
   let m = net.mine,
-    h = hero,
+    h = hero ?? {
+      x: m.x,
+      y: m.y,
+      face: 1,
+      vx: 0,
+      ground: true,
+      door: Number(!!group[0].state.off),
+      vent: 1,
+    },
     cx = Math.round(Math.max(0, Math.min(pitW * 8 - 320, h.x - 160))),
     cy = Math.round(Math.max(0, Math.min(pitFloor * 8 - 174, h.y - 95)));
   pitCam = [cx, cy];
@@ -429,6 +437,7 @@ function drawPit(g, t) {
     r(0, 0, 320, 198, '#ffefbf');
     g.globalAlpha = 1;
   }
+  if (preview) return;
   panel(3, 3, 57, 20, '#6c8c68');
   text(31, 16, '↑ Forêt', ivory, 10);
   panel(244, 3, 73, 20, '#b38852');

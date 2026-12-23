@@ -19,6 +19,15 @@ const $ = (id) => document.getElementById(id),
     '#eau',
     '#auto',
   ].includes(location.hash);
+// Test links have independent slots. Never load the campaign as a demo fallback.
+const slot = demo ? storeKey + location.hash : storeKey;
+let booting = true,
+  restoredView;
+function rememberWalker() {
+  if (!inEye() || !hero || !ending().walk || underground()) return;
+  const { x, y, vy, face, ground, ride, coyote, sleep } = hero;
+  ending().walker = { x, y, vy, face, ground, ride, coyote, sleep };
+}
 let active = 0,
   paused = false,
   sound = true,
@@ -112,11 +121,19 @@ function current() {
   return group[active];
 }
 function write() {
-  if (demo || !group || group.some((o) => o.dragging)) return;
+  if (booting || !group || group.some((o) => o.dragging)) return;
+  if (demo && !net.awakening?.walk) return;
+  rememberWalker();
+  const view =
+    orbit?.mode === 'free'
+      ? [orbit.a, orbit.b, orbit.z]
+      : orbit?.mode === 'leaveScreen'
+        ? [Math.PI - 0.32, 0.15, 0.74]
+        : null;
   try {
     localStorage.setItem(
-      storeKey,
-      JSON.stringify({ active, net, states: group.map((o) => o.stash), sound }),
+      slot,
+      JSON.stringify({ view, active, net, states: group.map((o) => o.stash), sound }),
     );
   } catch {
     message('Sauvegarde locale indisponible.');
@@ -125,9 +142,8 @@ function write() {
 function resume() {
   try {
     let raw =
-      localStorage.getItem(storeKey) ||
-      localStorage.getItem('lamue.salle.v1') ||
-      localStorage.getItem('lamue.chain.v1');
+      localStorage.getItem(slot) ||
+      (!demo && (localStorage.getItem('lamue.salle.v1') || localStorage.getItem('lamue.chain.v1')));
     if (!raw) return;
     let v = JSON.parse(raw);
     if (
@@ -143,10 +159,12 @@ function resume() {
     net.params = defaults.map((val, i) => net.params?.[i] ?? val);
     active = v.active;
     sound = v.sound;
+    if (v.view?.length === 3 && v.view.every(Number.isFinite)) restoredView = v.view;
     if (group[0].mode === 'lost') {
       active = 0;
       group[0].reset();
     }
+    return true;
   } catch {
     message('Impossible de reprendre cette sauvegarde.');
   }
@@ -220,9 +238,16 @@ function askReset() {
   current().release();
   $('over').hidden = false;
   $('over').innerHTML =
-    '<h1>Recommencer ?</h1><p>Les trois machines et les améliorations seront réinitialisées. Les profils dév seront conservés.</p><button onclick="pauseNet()">Annuler</button><button onclick="restartAll()">Nouvelle chaîne</button>';
+    '<h1>Recommencer ?</h1><p>La progression de cette partie sera effacée dans tous les mondes. Les profils dév seront conservés.</p><button onclick="pauseNet()">Annuler</button><button onclick="restartAll()">Nouvelle chaîne</button>';
 }
 function restartAll() {
+  if (demo) {
+    try {
+      localStorage.removeItem(slot);
+    } catch {}
+    location.reload();
+    return;
+  }
   night = 0;
   lastUI = '';
   orbit = null;
@@ -470,6 +495,8 @@ function rail() {
     $('notice').textContent = net.unlocked[1]
       ? 'Tourne les vannes · Tire les pièces mobiles · Clique sur une machine pour la piloter'
       : 'Clique sur Contrepression pour démarrer · Échap pour changer de vue';
+  if (orbit && net.awakening?.walk)
+    $('notice').textContent = 'Glisse pour tourner · Zoome sur une face pour y entrer';
   if (v.trip && !paused && (wide || active === 0))
     $('notice').textContent = 'Contrepression à l’arrêt · Abaisse le levier pour repartir.';
   $('zoom').disabled = paused;

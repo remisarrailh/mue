@@ -2,7 +2,11 @@ function boot() {
   net = factoryNet();
   group = [0, 1, 2].map(build);
   group.forEach(eyeEvents);
-  if (location.hash === '#convoyeur') {
+  const resumed = resume();
+  if (resumed) {
+    if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
+    $('demo').hidden = !demo;
+  } else if (location.hash === '#convoyeur') {
     group[0].test();
     step(0.02);
     for (let j = 0; j < 330; j++) step(0.025);
@@ -64,7 +68,7 @@ function boot() {
           Object.assign(v, { pin: true, lock: 1, open: true, gap: 1, rot: 0, turn: 0 }),
         );
         lens = { x: 1440, z: 1 / 3, target: -1 };
-        if (location.hash === '#tendons') {
+        if (!resumed && location.hash === '#tendons') {
           net.exterior = true;
           lastView = [Math.PI, 0.05, 0.694];
         }
@@ -107,11 +111,8 @@ function boot() {
         waves: [],
       });
     }
-    message('Démo · Modifie les commandes librement. Cette session ne sera pas enregistrée.', 6);
+    message('Démo · Sauvegarde séparée à partir de la forêt.', 6);
     $('demo').hidden = false;
-  } else {
-    resume();
-    if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
   }
   railInit();
   $('sound').textContent = sound ? 'Son ✓' : 'Son ×';
@@ -128,7 +129,8 @@ function boot() {
     if (e.repeat) return;
     if (fly) return;
     if (orbit && !paused && e.key !== 'p') {
-      if (e.key === 'Escape') closeHull(-1);
+      if (e.key === 'Escape' || e.key === '-') closeHull(-1);
+      if (e.key === '+' || e.key === '=') zoomHull(orbit, 1.35, 480, 297);
       return;
     }
     if (!wide && !paused && e.key === 'Escape' && current().dismiss()) return;
@@ -188,6 +190,12 @@ function boot() {
     write();
   };
   window.onpagehide = write;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      interruptTouch();
+      write();
+    }
+  });
   window.onhashchange = () => location.reload();
   group.forEach((o) => o.paint(performance.now()));
   wide = true;
@@ -195,16 +203,16 @@ function boot() {
   group.forEach((o) => (o.cv.hidden = true));
   world.hidden = false;
   $('zoom').textContent = '＋ Machine';
-  if (['#mine', '#foret'].includes(location.hash))
+  if (!resumed && ['#mine', '#foret'].includes(location.hash))
     Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
-  if (['#mine', '#eveil', '#foret'].includes(location.hash)) {
+  if (!resumed && ['#mine', '#eveil', '#foret'].includes(location.hash)) {
     limbs().done.fill(true);
     net.exterior = true;
     retina().locks.fill(true);
     retina().entered = true;
     ending().here = true;
   }
-  if (location.hash === '#mine') {
+  if (!resumed && location.hash === '#mine') {
     Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
@@ -222,16 +230,20 @@ function boot() {
       reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     };
     if (ending().cut === 255 && !ending().walk) night = 0.001;
-    $('hull').hidden = false;
     $('pan').hidden = true;
     $('zoom').hidden = true;
   }
-  if (location.hash === '#tendons') {
+  if (!resumed && location.hash === '#tendons') {
     lens = { x: 1440, z: 1 / 3, target: -1 };
     openHull();
   }
   if (location.hash === '#convoyeur') zoom(false, 1);
   if (['#yeux', '#tiroir', '#eau', '#auto'].includes(location.hash)) zoom(false, 0);
+  if (restoredView && !orbit && exteriorReady()) {
+    lastView = restoredView;
+    openHull();
+  }
+  booting = false;
   requestAnimationFrame(frame);
 }
 boot();

@@ -669,7 +669,7 @@ body.grove #game {
   border-color: #28453e;
   outline-color: #71927a;
 }
-body.grove header > *:not(#full):not(#hull):not(#sound),
+body.grove header > *:not(#full):not(#sound),
 body.grove footer {
   display: none !important;
 }
@@ -688,7 +688,6 @@ body.grove header button {
         <button id="zoom" onclick="zoom(!wide)" title="Vue générale ou machine active (molette, − / +)">
           − Salle
         </button>
-        <button id="hull" hidden onclick="openHull()" style="order: -3">⟳ Extérieur</button>
         <button id="pan" hidden onclick="stepOut()">− Ensemble</button>
         <button id="full" onclick="fullGame()">⛶ Plein écran</button>
         <button id="fit" onclick="adjust()" aria-label="Réinitialiser le zoom">↺</button>
@@ -4498,6 +4497,15 @@ const $ = (id) => document.getElementById(id),
     '#eau',
     '#auto',
   ].includes(location.hash);
+// Test links have independent slots. Never load the campaign as a demo fallback.
+const slot = demo ? storeKey + location.hash : storeKey;
+let booting = true,
+  restoredView;
+function rememberWalker() {
+  if (!inEye() || !hero || !ending().walk || underground()) return;
+  const { x, y, vy, face, ground, ride, coyote, sleep } = hero;
+  ending().walker = { x, y, vy, face, ground, ride, coyote, sleep };
+}
 let active = 0,
   paused = false,
   sound = true,
@@ -4591,11 +4599,19 @@ function current() {
   return group[active];
 }
 function write() {
-  if (demo || !group || group.some((o) => o.dragging)) return;
+  if (booting || !group || group.some((o) => o.dragging)) return;
+  if (demo && !net.awakening?.walk) return;
+  rememberWalker();
+  const view =
+    orbit?.mode === 'free'
+      ? [orbit.a, orbit.b, orbit.z]
+      : orbit?.mode === 'leaveScreen'
+        ? [Math.PI - 0.32, 0.15, 0.74]
+        : null;
   try {
     localStorage.setItem(
-      storeKey,
-      JSON.stringify({ active, net, states: group.map((o) => o.stash), sound }),
+      slot,
+      JSON.stringify({ view, active, net, states: group.map((o) => o.stash), sound }),
     );
   } catch {
     message('Sauvegarde locale indisponible.');
@@ -4604,9 +4620,8 @@ function write() {
 function resume() {
   try {
     let raw =
-      localStorage.getItem(storeKey) ||
-      localStorage.getItem('lamue.salle.v1') ||
-      localStorage.getItem('lamue.chain.v1');
+      localStorage.getItem(slot) ||
+      (!demo && (localStorage.getItem('lamue.salle.v1') || localStorage.getItem('lamue.chain.v1')));
     if (!raw) return;
     let v = JSON.parse(raw);
     if (
@@ -4622,10 +4637,12 @@ function resume() {
     net.params = defaults.map((val, i) => net.params?.[i] ?? val);
     active = v.active;
     sound = v.sound;
+    if (v.view?.length === 3 && v.view.every(Number.isFinite)) restoredView = v.view;
     if (group[0].mode === 'lost') {
       active = 0;
       group[0].reset();
     }
+    return true;
   } catch {
     message('Impossible de reprendre cette sauvegarde.');
   }
@@ -4699,9 +4716,16 @@ function askReset() {
   current().release();
   $('over').hidden = false;
   $('over').innerHTML =
-    '<h1>Recommencer ?</h1><p>Les trois machines et les améliorations seront réinitialisées. Les profils dév seront conservés.</p><button onclick="pauseNet()">Annuler</button><button onclick="restartAll()">Nouvelle chaîne</button>';
+    '<h1>Recommencer ?</h1><p>La progression de cette partie sera effacée dans tous les mondes. Les profils dév seront conservés.</p><button onclick="pauseNet()">Annuler</button><button onclick="restartAll()">Nouvelle chaîne</button>';
 }
 function restartAll() {
+  if (demo) {
+    try {
+      localStorage.removeItem(slot);
+    } catch {}
+    location.reload();
+    return;
+  }
   night = 0;
   lastUI = '';
   orbit = null;
@@ -4949,6 +4973,8 @@ function rail() {
     $('notice').textContent = net.unlocked[1]
       ? 'Tourne les vannes · Tire les pièces mobiles · Clique sur une machine pour la piloter'
       : 'Clique sur Contrepression pour démarrer · Échap pour changer de vue';
+  if (orbit && net.awakening?.walk)
+    $('notice').textContent = 'Glisse pour tourner · Zoome sur une face pour y entrer';
   if (v.trip && !paused && (wide || active === 0))
     $('notice').textContent = 'Contrepression à l’arrêt · Abaisse le levier pour repartir.';
   $('zoom').disabled = paused;
@@ -8245,6 +8271,7 @@ function cellIII(x, y) {
 }
 function enterMine() {
   net.mine ??= { holes: {}, bag: [0, 0, 0, 0, 0, 0], gear: 0, x: 304, y: 56 };
+  delete ending().walker;
   net.mine.inside = true;
   clearHands();
   hero = null;
@@ -8325,7 +8352,8 @@ function mineInput(e, x, y) {
     pads.set(id, x < 51 ? 'left' : x < 103 ? 'right' : x < 270 ? 'dig' : 'jump');
     return;
   }
-  digHand = { id, x, y };
+  // A second finger can turn a hold into a pinch before the first block breaks.
+  digHand = { id, x, y, start: worldClock + (e.pointerType === 'touch' ? 0.12 : 0) };
 }
 function mineKey(e, down) {
   const k = {
@@ -8441,10 +8469,13 @@ function bulkhead(h, dt) {
   if (h.door < 1 && gap === 1) clank(62, 1.14);
   h.door = gap;
 }
-function mineStep(dt) {
-  let m = net.mine;
+function prepareTerrain() {
   if (!mineCache)
     mineCache = Array.from({ length: pitW * pitH }, (_, i) => geology(i % pitW, Math.floor(i / pitW)));
+}
+function mineStep(dt) {
+  let m = net.mine;
+  prepareTerrain();
   let h = (hero ??= {
     x: m.x,
     y: m.y,
@@ -8476,7 +8507,8 @@ function mineStep(dt) {
   else h.vy = Math.min(170, h.vy + dt * 462);
   h.vx += (dir * 81 - h.vx) * Math.min(1, dt * 22);
   if (h.delay <= 0) {
-    if (digHand) digIII(h, m, digHand.x + pitCam[0] - h.x, digHand.y + pitCam[1] - h.y + 10);
+    if (digHand && worldClock >= digHand.start)
+      digIII(h, m, digHand.x + pitCam[0] - h.x, digHand.y + pitCam[1] - h.y + 10);
     else if (down('dig')) digIII(h, m, dir, dir ? 0 : 1);
   }
   function solid(x, y) {
@@ -8663,9 +8695,17 @@ function terrainTiles(colors, lamp) {
   return sheet;
 }
 
-function drawPit(g, t) {
+function drawPit(g, t, preview = false) {
   let m = net.mine,
-    h = hero,
+    h = hero ?? {
+      x: m.x,
+      y: m.y,
+      face: 1,
+      vx: 0,
+      ground: true,
+      door: Number(!!group[0].state.off),
+      vent: 1,
+    },
     cx = Math.round(Math.max(0, Math.min(pitW * 8 - 320, h.x - 160))),
     cy = Math.round(Math.max(0, Math.min(pitFloor * 8 - 174, h.y - 95)));
   pitCam = [cx, cy];
@@ -8975,6 +9015,7 @@ function drawPit(g, t) {
     r(0, 0, 320, 198, '#ffefbf');
     g.globalAlpha = 1;
   }
+  if (preview) return;
   panel(3, 3, 57, 20, '#6c8c68');
   text(31, 16, '↑ Forêt', ivory, 10);
   panel(244, 3, 73, 20, '#b38852');
@@ -9419,6 +9460,7 @@ function forestStep(dt) {
       ground: true,
       coyote: 0.12,
       buffer: 0,
+      ...s.walker,
     });
   h.hintTime = (h.hintTime || 0) - dt;
   h.roar = (h.roar || 0) - dt;
@@ -9527,9 +9569,9 @@ function forestStep(dt) {
 </script>
     <script>
 // src/forest/render.js
-function drawForest(g, t) {
+function drawForest(g, t, preview = false) {
   let s = ending(),
-    h = hero || { x: s.x, y: s.y ?? 171, face: 1, vx: 0, ground: true },
+    h = hero || s.walker || { x: s.x, y: s.y ?? 171, face: 1, vx: 0, ground: true },
     cam = Math.max(
       0,
       Math.min(
@@ -10026,6 +10068,7 @@ function drawForest(g, t) {
       Y = 165 - ((i * 61 + t * 4) % 156);
     r(X, Y, i % 4 ? 1 : 2, 1, sun);
   }
+  if (preview) return;
   let id = focusGrove(h, v);
   if (id && !(h.sleep > 0)) {
     let a = x,
@@ -10200,8 +10243,6 @@ function frame(t) {
     let dt = Math.min(0.12, (t - stamp) / 1000);
     stamp = t;
     updateMusic();
-    let label = ending().walk ? '← Machine' : '← Extérieur';
-    if ($('hull').textContent !== label) $('hull').textContent = label;
     if (!paused) endFrame(dt);
     if (t - savedAt > 2000) {
       savedAt = t;
@@ -10231,9 +10272,8 @@ function frame(t) {
     dt -= slice;
   }
   hullTick(elapsed);
-  $('hull').hidden = !orbit;
-  $('hull').textContent = ['inside', 'pass'].includes(orbit?.mode) ? '← Extérieur' : '← Façade';
-  if (orbit) {
+  $('units').hidden = !!net.awakening?.walk;
+  if (orbit || net.awakening?.walk) {
     $('pan').hidden = true;
     $('zoom').hidden = true;
   }
@@ -10718,11 +10758,11 @@ function makeHull() {
     gl.FRAGMENT_SHADER,
     `
  precision mediump float;
- uniform sampler2D front, metal;
+ uniform sampler2D front, metal, landscape;
  varying vec2 tex;
  varying float shade;
  void main(){
- vec4 c=tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
+ vec4 c=tex.x>1.?texture2D(landscape,vec2(tex.x-2.,tex.y)):tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
  gl_FragColor=vec4(c.rgb*shade,1.);
  }`,
   );
@@ -10733,7 +10773,7 @@ function makeHull() {
   const uniform = (n) => gl.getUniformLocation(program, n);
   const view = uniform('view'),
     cam = uniform('cam');
-  const textures = ['front', 'metal'].map((name, i) => {
+  const textures = ['front', 'metal', 'landscape'].map((name, i) => {
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -10744,6 +10784,12 @@ function makeHull() {
     gl.uniform1i(uniform(name), i);
     return tex;
   });
+  const scene = document.createElement('canvas');
+  scene.width = 320;
+  scene.height = 198;
+  const scenery = scene.getContext('2d');
+  scenery.imageSmoothingEnabled = false;
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scene);
   const atlas = document.createElement('canvas');
   atlas.width = atlas.height = 512;
   const ctx = atlas.getContext('2d');
@@ -10802,12 +10848,12 @@ function makeHull() {
           rect(x, y + 2, 2, 2, rim);
         }
       }
-      if (k === 0 || k === 1) {
+      if (k === 0 || k === 1 || (k === 4 && net.awakening?.walk)) {
         for (let y = 16; y < 114; y += 9) {
           rect(12, y, 104, 7, black);
           rect(13, y, 101, 2, rim);
         }
-        if (k) {
+        if (k === 1) {
           wheel(48, 52, 36, t * 0.43);
           wheel(94, 89, 21, -t * 0.74);
         }
@@ -10982,14 +11028,16 @@ function makeHull() {
   const data = [];
   function quad(a, b, c, d, k, l = 1) {
     const uv =
-      k < 0
-        ? [-(a[0] + 0.5) / 960, (a[1] + 0.5) / 594, -(c[0] - 0.5) / 960, (c[1] - 0.5) / 594]
-        : [
-            ((k % 4) * 128 + 0.5) / 512,
-            (Math.floor(k / 4) * 128 + 0.5) / 512,
-            ((k % 4) * 128 + 127.5) / 512,
-            (Math.floor(k / 4) * 128 + 127.5) / 512,
-          ];
+      k === -2
+        ? [2, 0, 3, 1]
+        : k < 0
+          ? [-(a[0] + 0.5) / 960, (a[1] + 0.5) / 594, -(c[0] - 0.5) / 960, (c[1] - 0.5) / 594]
+          : [
+              ((k % 4) * 128 + 0.5) / 512,
+              (Math.floor(k / 4) * 128 + 0.5) / 512,
+              ((k % 4) * 128 + 127.5) / 512,
+              (Math.floor(k / 4) * 128 + 127.5) / 512,
+            ];
     let [u, v, U, V] = uv;
     const along =
       k >= 5 &&
@@ -11140,7 +11188,8 @@ function makeHull() {
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, size, gl.FLOAT, false, 24, offset);
   }
-  let last = -1;
+  let last = -1,
+    lastScreen = false;
   return (a, b, z, f, t) => {
     const c = Math.cos(a),
       s = Math.sin(a),
@@ -11148,10 +11197,18 @@ function makeHull() {
       v = Math.sin(b);
     gl.uniformMatrix3fv(view, false, [c, s * v, -s * h, 0, h, v, s, -c * v, c * h]);
     gl.uniform3f(cam, 224 * f, f / 1490, z);
-    if (last < 0 || Math.abs(t - last) > 0.064) {
+    const screen = !!net.awakening?.walk;
+    if (last < 0 || Math.abs(t - last) > 0.064 || lastScreen !== screen) {
+      lastScreen = screen;
+      if (screen && c < 0.3) {
+        if (underground()) {
+          prepareTerrain();
+          drawPit(scenery, t, true);
+        } else drawForest(scenery, t, true);
+      }
       paint(t);
       last = t;
-      for (let [i, img] of [world, atlas].entries()) {
+      for (let [i, img] of [world, atlas, scene].entries()) {
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       }
@@ -11159,7 +11216,11 @@ function makeHull() {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     data.length = fixed;
-    tendons();
+    if (screen) {
+      // The display shares the front's aspect ratio and faces away from the machines.
+      box(224, 135, 529, 512, 324, 20, 0, 3, 0);
+      quad([720, 148.5, 550], [240, 148.5, 550], [240, 445.5, 550], [720, 445.5, 550], -2, 1.1);
+    } else tendons();
     gl.bufferSubData(gl.ARRAY_BUFFER, fixed * 4, new Float32Array(data.slice(fixed)));
     gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
     // Slow parallax in the shaft behind the hull.
@@ -11237,36 +11298,6 @@ const smoothHull = (x) => {
   x = hullUnit(x);
   return x * x * (3 - 2 * x);
 };
-// After dragging a lever or the glass, a browser may suppress the next tap.
-function navigationTap(button, enabled, action) {
-  let start,
-    handled = 0;
-  button.addEventListener('pointerdown', (e) => {
-    start = e.pointerType === 'touch' && enabled() ? [e.clientX, e.clientY] : null;
-  });
-  button.addEventListener('pointercancel', () => (start = null));
-  button.addEventListener('pointerup', (e) => {
-    if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 9) {
-      handled = performance.now() + 400;
-      action();
-    }
-    start = null;
-  });
-  button.addEventListener(
-    'click',
-    (e) => {
-      if (e.detail && performance.now() < handled) e.stopImmediatePropagation();
-    },
-    true,
-  );
-}
-navigationTap($('hull'), inEye, openHull);
-navigationTap(
-  $('zoom'),
-  () => !!net.mine?.reached,
-  () => zoom(!wide),
-);
-navigationTap($('pan'), () => !!net.mine?.reached, stepOut);
 function openHull() {
   if (paused || devMode || fly || grip || !wide || !unlockedHull()) return;
   if (orbit) {
@@ -11294,32 +11325,33 @@ function openHull() {
 }
 function closeHull(id) {
   const o = orbit;
-  if (!o || paused || o.mode === 'return') return;
+  if (!o || paused || !['free', 'inside', 'pass'].includes(o.mode)) return;
   if (o.mode === 'inside' && night) return;
   if (o.mode === 'inside' || o.mode === 'pass') {
-    if (inEye()) {
-      ending().here = false;
-      clearHands();
-      bench = false;
-      write();
-    }
     if (!hullDraw) {
       try {
         hullDraw = makeHull();
       } catch {}
       if (!hullDraw) {
-        orbit = null;
-        look(-1);
+        message('Vue extérieure indisponible · WebGL désactivé');
+
         return;
       }
     }
-    o.mode = 'free';
+    rememberWalker();
+    ending().here = false;
+    clearHands();
+    bench = false;
+    o.mode = ending().walk ? 'leaveScreen' : 'free';
+    o.t = 0;
     o.align = 0;
     o.points.clear();
     o.a = Math.PI - 0.38;
     o.b = 0.19;
     o.z = 0.72;
     o.rumble?.disconnect();
+    wheelDelay = performance.now() + 550;
+    write();
     clank(96, 0.4);
     return;
   }
@@ -11378,7 +11410,10 @@ function drawHull(dt) {
     o.a = a * u;
     o.b = b * u;
     o.z = 1 + (z - 1) * u;
-    if (u === 1) o.mode = 'free';
+    if (u === 1) {
+      o.mode = 'free';
+      write();
+    }
   }
   if (o.mode === 'turn') {
     let u = o.reduced ? 1 : hullUnit(o.t / 4.7);
@@ -11409,17 +11444,36 @@ function drawHull(dt) {
       return;
     }
   }
+  if (o.mode === 'leaveScreen' || o.mode === 'enterScreen') {
+    const entering = o.mode === 'enterScreen';
+    const u = o.reduced ? 1 : smoothHull(o.t / 0.55);
+    const k = entering ? u : 1 - u;
+    const [a, b, z] = entering ? o.from : [Math.PI - 0.32, 0.15, 0.74];
+    o.a = a + Math.atan2(Math.sin(Math.PI - a), Math.cos(Math.PI - a)) * k;
+    o.b = b * (1 - k);
+    o.z = z + (2 * (1 - 326 / 1490) - z) * k;
+    if (u === 1) {
+      o.mode = entering ? 'inside' : 'free';
+      o.t = 0;
+      write();
+      if (entering) {
+        pen.imageSmoothingEnabled = false;
+        endFrame(0.001);
+        return;
+      }
+    }
+  }
   pen.save();
   pen.globalAlpha = smoothHull(o.f * 4);
-  pupilPath(o, paused ? 0 : dt);
+  if (!net.awakening?.walk) pupilPath(o, paused ? 0 : dt);
   if (o.mode === 'inside') innerRoom(pen, roomTime, o);
   else {
     hullDraw(o.a, o.b, o.z, o.f, roomTime);
-    drawPupil(o);
+    if (!net.awakening?.walk) drawPupil(o);
   }
   pen.restore();
 }
-function hullTap(x, y) {
+function hullPanel(x, y) {
   let o = orbit,
     c = Math.cos(o.a),
     s = Math.sin(o.a),
@@ -11433,8 +11487,56 @@ function hullTap(x, y) {
   let k = 1 + d / 1490;
   let a = 480 + (c * X + s * v * Y) * k - s * h * d,
     b = 297 + h * Y * k + v * d;
-  let id = zoneAt(a * 3, b * 3 - 594);
-  if (id >= 0) closeHull(id);
+  return zoneAt(a * 3, b * 3 - 594);
+}
+function zoomHull(o, ratio, x, y) {
+  if (o.mode !== 'free') return;
+  o.z = Math.max(0.36, Math.min(1.65, o.z * ratio));
+  if (ratio <= 1 || o.z < 1.04 || (o.points.size === 2 && o.z < Math.min(1.65, o.pinchStart * 1.14)))
+    return;
+  const facing = Math.cos(o.a) * Math.cos(o.b);
+  if (facing > 0.48) {
+    const panel = hullPanel(x, y);
+    if (panel >= 0) closeHull(panel);
+  } else if (facing < -0.5 && net.awakening?.walk) {
+    o.from = [o.a, o.b, o.z];
+    o.points.clear();
+    o.mode = 'enterScreen';
+    o.t = 0;
+    ending().here = true;
+    wheelDelay = performance.now() + 700;
+    write();
+    clank(144, 0.36);
+  }
+}
+function screenGesture(e, o, x, y) {
+  if (e.type === 'wheel') {
+    if (e.deltaY > 0 && performance.now() >= wheelDelay) closeHull(-1);
+    return true;
+  }
+  if (e.pointerType !== 'touch') return false;
+  const pts = o.points;
+  if (e.type === 'pointerdown') {
+    pts.set(e.pointerId, [x, y]);
+    if (pts.size === 2) {
+      const [[a, b], [c, d]] = [...pts.values()];
+      o.span = Math.hypot(a - c, b - d);
+      if (ending().walk && Math.min(b, d) < 450) {
+        clearHands();
+        return true;
+      }
+    }
+  } else if (e.type === 'pointermove' && pts.has(e.pointerId)) {
+    pts.set(e.pointerId, [x, y]);
+    if (pts.size === 2) {
+      const [[a, b], [c, d]] = [...pts.values()];
+      if (Math.hypot(a - c, b - d) < o.span * 0.72 && o.span > 60) {
+        closeHull(-1);
+        return true;
+      }
+    }
+  } else if (e.type === 'pointercancel' || e.type === 'pointerup') pts.delete(e.pointerId);
+  return false;
 }
 function hullInput(e) {
   let o = orbit;
@@ -11449,11 +11551,13 @@ function hullInput(e) {
     id = e.pointerId;
   if (o.mode === 'inside') {
     if (e.type === 'pointerdown') world.setPointerCapture(id);
+    if (screenGesture(e, o, x, y)) return;
     eyeControl(e, x / 3, y / 3);
     return;
   }
   if (e.type === 'wheel') {
-    o.z = Math.max(0.36, Math.min(1.65, o.z * Math.exp(-e.deltaY * 0.001)));
+    if (performance.now() >= wheelDelay)
+      zoomHull(o, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.002)), x, y);
     return;
   }
   if (e.type === 'pointerdown') {
@@ -11461,8 +11565,12 @@ function hullInput(e) {
     pts.set(id, [x, y]);
     o.start = [x, y];
     o.drag = pts.size > 1;
+    if (pts.size === 2) {
+      o.pinchStart = o.z;
+      o.tool = null;
+    }
     o.tool = null;
-    if (!o.drag && eyePose(o).back > -0.12) catchTendon(o, x, y);
+    if (!net.awakening?.walk && !o.drag && eyePose(o).back > -0.12) catchTendon(o, x, y);
     world.style.cursor = 'grabbing';
     return;
   }
@@ -11478,16 +11586,22 @@ function hullInput(e) {
       }
     } else if (pts.size === 2) {
       let [u, v] = [...pts].find(([j]) => j !== id)[1];
-      o.z = Math.max(
-        0.36,
-        Math.min(1.65, (o.z * Math.hypot(x - u, y - v)) / Math.max(1, Math.hypot(a - u, b - v))),
+      zoomHull(
+        o,
+        Math.hypot(x - u, y - v) / Math.max(1, Math.hypot(a - u, b - v)),
+        (u + x) / 2,
+        (v + y) / 2,
       );
+      if (o.mode !== 'free') return;
     }
     pts.set(id, [x, y]);
   } else {
     pts.delete(id);
     world.style.cursor = 'grab';
-    if (!o.drag && !o.tool && e.type === 'pointerup') hullTap(x, y);
+    if (!o.drag && !o.tool && e.type === 'pointerup') {
+      const panel = hullPanel(x, y);
+      if (panel >= 0) closeHull(panel);
+    }
     o.tool = null;
   }
 }
@@ -11516,6 +11630,12 @@ function touchGame(e) {
       current().release();
       grip = null;
       pinch = { ...pair(), mag, tx, ty };
+      if (wide && net.awakening?.walk && mag === 1 && !lens.anim) {
+        const [a, b] = fingers.values();
+        const point = { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 };
+        if (lens.target === -1) pinch.room = zoneAt(...pointerHall(point));
+        if (lens.target === 0) pinch.machine = which(point);
+      }
     }
     return;
   }
@@ -11541,10 +11661,13 @@ function touchGame(e) {
       fingers.delete(id);
       if (e.type === 'pointercancel') pinch.out = false;
       if (!fingers.size) {
-        let out = pinch.out;
+        const { out, room, machine } = pinch;
+        const enter = mag >= 1.32 && e.type !== 'pointercancel';
         pinch = null;
         if (mag < 1.035) adjust();
         if (out && mag === 1) stepOut();
+        else if (enter && room >= 0) look(room);
+        else if (enter && machine >= 0) zoom(false, machine);
       } else if (fingers.size === 2) pinch = { ...pair(), mag, tx, ty };
     }
     return;
@@ -11574,6 +11697,7 @@ field.addEventListener(
   true,
 );
 function interruptTouch() {
+  orbit?.points.clear();
   clearHands();
   forgetFirst();
   fingers.clear();
@@ -11619,7 +11743,11 @@ function boot() {
   net = factoryNet();
   group = [0, 1, 2].map(build);
   group.forEach(eyeEvents);
-  if (location.hash === '#convoyeur') {
+  const resumed = resume();
+  if (resumed) {
+    if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
+    $('demo').hidden = !demo;
+  } else if (location.hash === '#convoyeur') {
     group[0].test();
     step(0.02);
     for (let j = 0; j < 330; j++) step(0.025);
@@ -11681,7 +11809,7 @@ function boot() {
           Object.assign(v, { pin: true, lock: 1, open: true, gap: 1, rot: 0, turn: 0 }),
         );
         lens = { x: 1440, z: 1 / 3, target: -1 };
-        if (location.hash === '#tendons') {
+        if (!resumed && location.hash === '#tendons') {
           net.exterior = true;
           lastView = [Math.PI, 0.05, 0.694];
         }
@@ -11724,11 +11852,8 @@ function boot() {
         waves: [],
       });
     }
-    message('Démo · Modifie les commandes librement. Cette session ne sera pas enregistrée.', 6);
+    message('Démo · Sauvegarde séparée à partir de la forêt.', 6);
     $('demo').hidden = false;
-  } else {
-    resume();
-    if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
   }
   railInit();
   $('sound').textContent = sound ? 'Son ✓' : 'Son ×';
@@ -11745,7 +11870,8 @@ function boot() {
     if (e.repeat) return;
     if (fly) return;
     if (orbit && !paused && e.key !== 'p') {
-      if (e.key === 'Escape') closeHull(-1);
+      if (e.key === 'Escape' || e.key === '-') closeHull(-1);
+      if (e.key === '+' || e.key === '=') zoomHull(orbit, 1.35, 480, 297);
       return;
     }
     if (!wide && !paused && e.key === 'Escape' && current().dismiss()) return;
@@ -11805,6 +11931,12 @@ function boot() {
     write();
   };
   window.onpagehide = write;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      interruptTouch();
+      write();
+    }
+  });
   window.onhashchange = () => location.reload();
   group.forEach((o) => o.paint(performance.now()));
   wide = true;
@@ -11812,16 +11944,16 @@ function boot() {
   group.forEach((o) => (o.cv.hidden = true));
   world.hidden = false;
   $('zoom').textContent = '＋ Machine';
-  if (['#mine', '#foret'].includes(location.hash))
+  if (!resumed && ['#mine', '#foret'].includes(location.hash))
     Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
-  if (['#mine', '#eveil', '#foret'].includes(location.hash)) {
+  if (!resumed && ['#mine', '#eveil', '#foret'].includes(location.hash)) {
     limbs().done.fill(true);
     net.exterior = true;
     retina().locks.fill(true);
     retina().entered = true;
     ending().here = true;
   }
-  if (location.hash === '#mine') {
+  if (!resumed && location.hash === '#mine') {
     Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
@@ -11839,16 +11971,20 @@ function boot() {
       reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     };
     if (ending().cut === 255 && !ending().walk) night = 0.001;
-    $('hull').hidden = false;
     $('pan').hidden = true;
     $('zoom').hidden = true;
   }
-  if (location.hash === '#tendons') {
+  if (!resumed && location.hash === '#tendons') {
     lens = { x: 1440, z: 1 / 3, target: -1 };
     openHull();
   }
   if (location.hash === '#convoyeur') zoom(false, 1);
   if (['#yeux', '#tiroir', '#eau', '#auto'].includes(location.hash)) zoom(false, 0);
+  if (restoredView && !orbit && exteriorReady()) {
+    lastView = restoredView;
+    openHull();
+  }
+  booting = false;
   requestAnimationFrame(frame);
 }
 boot();

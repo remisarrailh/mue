@@ -1,6 +1,6 @@
-function drawForest(g, t) {
+function drawForest(g, t, preview = false) {
   let s = ending(),
-    h = hero || { x: s.x, y: s.y ?? 171, face: 1, vx: 0, ground: true },
+    h = hero || s.walker || { x: s.x, y: s.y ?? 171, face: 1, vx: 0, ground: true },
     cam = Math.max(
       0,
       Math.min(
@@ -497,6 +497,7 @@ function drawForest(g, t) {
       Y = 165 - ((i * 61 + t * 4) % 156);
     r(X, Y, i % 4 ? 1 : 2, 1, sun);
   }
+  if (preview) return;
   let id = focusGrove(h, v);
   if (id && !(h.sleep > 0)) {
     let a = x,

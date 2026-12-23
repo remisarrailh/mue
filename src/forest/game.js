@@ -339,6 +339,7 @@ function forestStep(dt) {
       ground: true,
       coyote: 0.12,
       buffer: 0,
+      ...s.walker,
     });
   h.hintTime = (h.hintTime || 0) - dt;
   h.roar = (h.roar || 0) - dt;

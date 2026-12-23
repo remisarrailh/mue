@@ -93,6 +93,7 @@ function cellIII(x, y) {
 }
 function enterMine() {
   net.mine ??= { holes: {}, bag: [0, 0, 0, 0, 0, 0], gear: 0, x: 304, y: 56 };
+  delete ending().walker;
   net.mine.inside = true;
   clearHands();
   hero = null;
@@ -173,7 +174,8 @@ function mineInput(e, x, y) {
     pads.set(id, x < 51 ? 'left' : x < 103 ? 'right' : x < 270 ? 'dig' : 'jump');
     return;
   }
-  digHand = { id, x, y };
+  // A second finger can turn a hold into a pinch before the first block breaks.
+  digHand = { id, x, y, start: worldClock + (e.pointerType === 'touch' ? 0.12 : 0) };
 }
 function mineKey(e, down) {
   const k = {
@@ -289,10 +291,13 @@ function bulkhead(h, dt) {
   if (h.door < 1 && gap === 1) clank(62, 1.14);
   h.door = gap;
 }
-function mineStep(dt) {
-  let m = net.mine;
+function prepareTerrain() {
   if (!mineCache)
     mineCache = Array.from({ length: pitW * pitH }, (_, i) => geology(i % pitW, Math.floor(i / pitW)));
+}
+function mineStep(dt) {
+  let m = net.mine;
+  prepareTerrain();
   let h = (hero ??= {
     x: m.x,
     y: m.y,
@@ -324,7 +329,8 @@ function mineStep(dt) {
   else h.vy = Math.min(170, h.vy + dt * 462);
   h.vx += (dir * 81 - h.vx) * Math.min(1, dt * 22);
   if (h.delay <= 0) {
-    if (digHand) digIII(h, m, digHand.x + pitCam[0] - h.x, digHand.y + pitCam[1] - h.y + 10);
+    if (digHand && worldClock >= digHand.start)
+      digIII(h, m, digHand.x + pitCam[0] - h.x, digHand.y + pitCam[1] - h.y + 10);
     else if (down('dig')) digIII(h, m, dir, dir ? 0 : 1);
   }
   function solid(x, y) {

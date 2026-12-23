@@ -77,8 +77,6 @@ function frame(t) {
     let dt = Math.min(0.12, (t - stamp) / 1000);
     stamp = t;
     updateMusic();
-    let label = ending().walk ? '← Machine' : '← Extérieur';
-    if ($('hull').textContent !== label) $('hull').textContent = label;
     if (!paused) endFrame(dt);
     if (t - savedAt > 2000) {
       savedAt = t;
@@ -108,9 +106,8 @@ function frame(t) {
     dt -= slice;
   }
   hullTick(elapsed);
-  $('hull').hidden = !orbit;
-  $('hull').textContent = ['inside', 'pass'].includes(orbit?.mode) ? '← Extérieur' : '← Façade';
-  if (orbit) {
+  $('units').hidden = !!net.awakening?.walk;
+  if (orbit || net.awakening?.walk) {
     $('pan').hidden = true;
     $('zoom').hidden = true;
   }

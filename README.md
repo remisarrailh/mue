@@ -39,7 +39,9 @@ La mise en page et les adaptations mobiles sont dans [game.css](src/game.css).
 <details>
 <summary>Tester une zone directement (spoilers)</summary>
 
-Ajoute un fragment à l’URL, par exemple `src/index.html#mine`. Les démos permettent de tester une zone sans écraser la progression normale.
+Ajoute un fragment à l’URL, par exemple `src/index.html#mine`. La partie normale est sauvegardée localement dès le début. À partir de la forêt, chaque lien de démo conserve sa propre partie, séparée de la partie normale. Rouvre le même lien dans le même navigateur pour reprendre.
+
+Après la révélation de la machine en 3D, utilise la molette ou pince l’écran à deux doigts pour reculer. Fais glisser la machine pour la tourner, puis zoome sur la face qui t’intéresse. L’écran arrière montre la zone de plateforme en cours.
 
 [Main](https://remisarrailh.github.io/mue/#main) · [Tendons](https://remisarrailh.github.io/mue/#tendons) · [Éveil](https://remisarrailh.github.io/mue/#eveil) · [Forêt](https://remisarrailh.github.io/mue/#foret) · [Mine](https://remisarrailh.github.io/mue/#mine)
 

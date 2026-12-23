@@ -18,6 +18,12 @@ function touchGame(e) {
       current().release();
       grip = null;
       pinch = { ...pair(), mag, tx, ty };
+      if (wide && net.awakening?.walk && mag === 1 && !lens.anim) {
+        const [a, b] = fingers.values();
+        const point = { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 };
+        if (lens.target === -1) pinch.room = zoneAt(...pointerHall(point));
+        if (lens.target === 0) pinch.machine = which(point);
+      }
     }
     return;
   }
@@ -43,10 +49,13 @@ function touchGame(e) {
       fingers.delete(id);
       if (e.type === 'pointercancel') pinch.out = false;
       if (!fingers.size) {
-        let out = pinch.out;
+        const { out, room, machine } = pinch;
+        const enter = mag >= 1.32 && e.type !== 'pointercancel';
         pinch = null;
         if (mag < 1.035) adjust();
         if (out && mag === 1) stepOut();
+        else if (enter && room >= 0) look(room);
+        else if (enter && machine >= 0) zoom(false, machine);
       } else if (fingers.size === 2) pinch = { ...pair(), mag, tx, ty };
     }
     return;
@@ -76,6 +85,7 @@ field.addEventListener(
   true,
 );
 function interruptTouch() {
+  orbit?.points.clear();
   clearHands();
   forgetFirst();
   fingers.clear();
