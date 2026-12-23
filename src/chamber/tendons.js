@@ -153,11 +153,10 @@ function pupilPath(o, dt) {
     clank(76, 2);
   }
 }
-function drawPupil(o) {
+function drawPupil(o, p = pen, aperture = null) {
   let pose = eyePose(o);
   if (!pose.open || pose.back < 0.31 || o.f < 0.99) return;
-  let p = pen,
-    t = roomTime,
+  let t = roomTime,
     returning = o.mode === 'enterScreen' || o.mode === 'leaveScreen',
     going = returning || o.mode === 'pass' || o.mode === 'inside';
   let u = returning ? o.travel : going ? (o.reduced ? 1 : hullUnit(o.t / 4.6)) : 0;
@@ -171,6 +170,7 @@ function drawPupil(o) {
     focal = o.z * 1490 * zoom;
   // Project the same coaxial rings through the aperture, then fly along their axis.
   function project(x, y, depth) {
+    if (aperture) return aperture(x, y, depth);
     if (!going) return hullProject(o, [624 - x, 275 + y, 528 - depth]);
     let [rx, ry] = hullProject(o, [624 - x, 275 + y, 528 - depth]);
     let scale = focal / Math.max(1, distance + depth);

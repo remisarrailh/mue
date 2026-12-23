@@ -14,9 +14,8 @@ let wide = false,
 const amber = ['#6e391c', '#da8133', '#ffda7c'],
   green = ['#154548', '#318d85', '#9ff9d9'],
   red = ['#53202b', '#b93647', '#ff9c81'];
-function drawHall(dt) {
-  const p = pen,
-    rim = '#8d795f',
+function drawHall(dt, p = pen, view = lens) {
+  const rim = '#8d795f',
     ink = '#090b10',
     steel = '#454045',
     edge = '#7d7262',
@@ -62,7 +61,13 @@ function drawHall(dt) {
       if (rates[j] > 0) phase[j] += dt * (24 + Math.min(140, 32 * Math.log2(1 + rates[j] / 4)));
   }
   let t = roomTime;
-  scene(p, dt);
+  if (p === pen) scene(p, dt);
+  else {
+    p.save();
+    p.translate(480, 297);
+    p.scale(view.z, view.z);
+    p.translate(-view.x, -297);
+  }
   rect(0, 0, 960, 594, '#131416');
   for (let j = 0; j < 25; j++)
     for (let i = -1; i <= 15; i++) {
@@ -553,7 +558,7 @@ function drawHall(dt) {
       plate(x + 480, 34, 330, title, bone);
     }
     // Feed passes behind the reservoir and through the partition
-    if (lens.x < 1440) {
+    if (view.x < 1440) {
       for (let [r, c] of [
         [8, ink],
         [6, edge],
@@ -564,7 +569,7 @@ function drawHall(dt) {
         rect(571 - r, 343 - r, 394 + r, 2 * r, c);
       }
     }
-    if (lens.x + 480 / lens.z > 960) {
+    if (view.x + 480 / view.z > 960) {
       p.save();
       p.translate(960, 0);
       bay(0, 'V    ·    LA MATRICE');
@@ -700,7 +705,7 @@ function drawHall(dt) {
       dot(x, y, 5, red[1]);
       dot(x, y, 3, bone);
     }
-    if (f.bones && lens.x + 480 / lens.z > 1920) {
+    if (f.bones && view.x + 480 / view.z > 1920) {
       p.save();
       p.translate(1920, 0);
       bay(0, 'VI    ·    LA COLONNE');
@@ -1341,7 +1346,7 @@ function drawHall(dt) {
             p.restore();
           }
         }
-        if (lens.z < 1 || lens.target >= 3) {
+        if (view.z < 1 || view.target >= 3) {
           cable(
             [
               [768, 0],
@@ -1374,7 +1379,7 @@ function drawHall(dt) {
             true,
           );
         }
-        if (lens.target === 2 || lens.z < 1) {
+        if (view.target === 2 || view.z < 1) {
           for (let i = 0; i < 2; i++) {
             let a = 1920 + spineX(i ? 5 : 6),
               b = i ? 24 : 571;
@@ -1382,13 +1387,13 @@ function drawHall(dt) {
             textAt(a, b + 6, i ? '▲ VII' : '▼ VIII', paper, 17);
           }
         }
-        if ((lens.y ?? 297) - 297 / lens.z < 0) {
+        if ((view.y ?? 297) - 297 / view.z < 0) {
           p.save();
           p.translate(1920, -594);
           optics();
           p.restore();
         }
-        if ((lens.y ?? 297) + 297 / lens.z > 594) {
+        if ((view.y ?? 297) + 297 / view.z > 594) {
           p.save();
           p.translate(1920, 594);
           hand();

@@ -67,10 +67,86 @@ function makeHull() {
     gl.uniform1i(uniform(name), i);
     return tex;
   });
+  const { atlas, paint, data, fixed, tendons } = makeHullModel();
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, (fixed + 4 * 16 * 2 * 36) * 4, gl.DYNAMIC_DRAW);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(data));
+  for (let [n, size, offset] of [
+    ['pos', 3, 0],
+    ['uv', 2, 12],
+    ['light', 1, 20],
+  ]) {
+    let i = gl.getAttribLocation(program, n);
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, size, gl.FLOAT, false, 24, offset);
+  }
+  let last = -1;
+  return (a, b, z, f, t) => {
+    const c = Math.cos(a),
+      s = Math.sin(a),
+      h = Math.cos(b),
+      v = Math.sin(b);
+    gl.uniformMatrix3fv(view, false, [c, s * v, -s * h, 0, h, v, s, -c * v, c * h]);
+    gl.uniform3f(cam, 224 * f, f / 1490, z);
+    if (last < 0 || Math.abs(t - last) > 0.064) {
+      paint(t);
+      last = t;
+      for (let [i, img] of [world, atlas].entries()) {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      }
+    }
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    data.length = fixed;
+    tendons();
+    gl.bufferSubData(gl.ARRAY_BUFFER, fixed * 4, new Float32Array(data.slice(fixed)));
+    gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
+    // Slow parallax in the shaft behind the hull.
+    pen.fillStyle = '#08090e';
+    pen.fillRect(0, 0, 960, 594);
+    for (let j = 0; j < 12; j++) {
+      let x = Math.round((((j * 111 - a * 212) % 1332) + 1332) % 1332) - 193;
+      pen.fillStyle = '#121118';
+      pen.fillRect(x, 0, 43, 594);
+      pen.fillStyle = '#1f1920';
+      pen.fillRect(x, 0, 3, 594);
+      for (let y = -180; y < 740; y += 154) {
+        let u = y + Math.round(b * 88);
+        pen.fillStyle = '#211c21';
+        pen.fillRect(x - 4, u, 51, 7);
+        pen.fillStyle = '#100e14';
+        pen.fillRect(x - 4, u + 7, 51, 6);
+        if ((j + y) % 3 === 0) {
+          pen.fillStyle = '#6f362a';
+          pen.fillRect(x + 12, u + 16, 4, 3);
+        }
+      }
+      for (let k = 0; k < 2; k++) {
+        pen.beginPath();
+        pen.moveTo(x + 20, -15);
+        pen.quadraticCurveTo(x - 25, 235 + (j % 3) * 86 + k * 61, x + 242, -12);
+        pen.lineWidth = k ? 3 : 6;
+        pen.strokeStyle = k ? '#241b21' : '#050509';
+        pen.stroke();
+      }
+    }
+    for (let j = 0; j < 118; j++) {
+      let x = Math.floor((((j * 337 - a * 319 + 12 * Math.sin(t * 0.5 + j)) % 960) + 960) % 960);
+      let y = Math.floor((((j * 83 - t * (5 + (j % 21)) + b * 137) % 594) + 594) % 594);
+      pen.fillStyle = j % 5 ? '#41302a' : '#95533b';
+      pen.fillRect(x, y, 2, 2);
+    }
+    pen.drawImage(surface, 0, 0);
+  };
+}
+// The reveal and the escape use the same vertices, material atlas and tendons.
+function makeHullModel() {
   const atlas = document.createElement('canvas');
   atlas.width = atlas.height = 512;
   const ctx = atlas.getContext('2d');
-  function paint(t) {
+  function paint(t, poseView = orbit) {
     const black = '#0d0b11',
       iron = '#383039',
       gold = '#ba8052',
@@ -165,7 +241,7 @@ function makeHull() {
           [26, black],
         ])
           disc(64, 64, r, c);
-        let { dx, dy, locks, open } = eyePose(orbit);
+        let { dx, dy, locks, open } = eyePose(poseView);
         let blink = Math.min(1, Math.abs(Math.sin(t * 0.65)) * 10);
         let ax = 64 - Math.round(Math.max(-1, Math.min(1, dx * 1.6)) * (locks[dx > 0 ? 0 : 1] ? 0 : 15));
         let ay = 64 - Math.round(Math.max(-1, Math.min(1, dy * 1.6)) * (locks[dy > 0 ? 2 : 3] ? 0 : 12));
@@ -205,9 +281,9 @@ function makeHull() {
         } else disc(64, 64, 39, black);
       } else if (k >= 10 && k <= 13) {
         let i = k - 10,
-          pose = eyePose(orbit),
+          pose = eyePose(poseView),
           locked = pose.locks[i],
-          m = orbit.tool;
+          m = poseView.tool;
         let q = locked ? 1 : m?.i === i ? m.q : 0,
           slack = pose.pull[i],
           red = locked ? gold : '#df5141';
@@ -215,7 +291,7 @@ function makeHull() {
         rect(6, 6, 116, 116, iron);
         rect(10, 10, 108, 108, black);
         for (let x of [6, 122]) for (let y of [6, 122]) disc(x, y, 3, rim);
-        let shake = orbit.strain?.i === i && t - orbit.strain.t < 0.4;
+        let shake = poseView.strain?.i === i && t - poseView.strain.t < 0.4;
         let point = (x, y) =>
           i === 0 ? [128 - y, x] : i === 1 ? [y, x] : i === 2 ? [x, 128 - y] : [x, y];
         let prev = point(64, 0);
@@ -329,7 +405,9 @@ function makeHull() {
     ])
       data.push(...pt, along ? u + y - v : x, along ? v + x - u : y, l);
   }
+  const parts = [];
   function box(x, y, z, w, h, d, f = 0, s = 8, b = f, top = 0) {
+    parts.push({ start: data.length, x: x + w / 2, y: y + h / 2, z: z + d / 2, w, h, iris: b === 4 });
     let X = x + w,
       Y = y + h,
       Z = z + d;
@@ -405,20 +483,20 @@ function makeHull() {
     box(675 + i * 32, 12, 359, 24, 84, 24, 5, 5);
   }
   // The exposed cable bends under its own weight when the eye turns.
-  function tendons() {
-    let pose = eyePose(orbit);
+  function tendons(poseView = orbit, time = roomTime) {
+    let pose = eyePose(poseView);
     for (let i = 0; i < 4; i++) {
       let dx = [1, -1, 0, 0][i],
         dy = [0, 0, -1, 1][i],
         end = doors[i][0];
       let rest = pose.locks[i],
         slack = pose.pull[i],
-        shake = orbit.strain?.i === i && roomTime - orbit.strain.t < 0.4;
+        shake = poseView.strain?.i === i && time - poseView.strain.t < 0.4;
       let prev;
       for (let j = 0; j <= 16; j++) {
         let u = j / 16,
           sag = Math.sin(u * Math.PI),
-          wobble = rest ? 0 : (shake ? 9 : 2) * (1 - slack) * Math.sin(j * 0.7 + roomTime * 31);
+          wobble = rest ? 0 : (shake ? 9 : 2) * (1 - slack) * Math.sin(j * 0.7 + time * 31);
         let x = (624 + dx * 107) * (1 - u) + end[0] * u + (dy ? slack * 32 : 0) * sag;
         let y = (275 + dy * 107) * (1 - u) + end[1] * u + (dx ? slack * 45 : 0) * sag;
         let z = 540 - 6 * u + sag * (slack * 25 + wobble);
@@ -450,79 +528,9 @@ function makeHull() {
     );
   }
   const fixed = data.length;
-  const buffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, (fixed + 4 * 16 * 2 * 36) * 4, gl.DYNAMIC_DRAW);
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(data));
-  for (let [n, size, offset] of [
-    ['pos', 3, 0],
-    ['uv', 2, 12],
-    ['light', 1, 20],
-  ]) {
-    let i = gl.getAttribLocation(program, n);
-    gl.enableVertexAttribArray(i);
-    gl.vertexAttribPointer(i, size, gl.FLOAT, false, 24, offset);
-  }
-  let last = -1;
-  return (a, b, z, f, t) => {
-    const c = Math.cos(a),
-      s = Math.sin(a),
-      h = Math.cos(b),
-      v = Math.sin(b);
-    gl.uniformMatrix3fv(view, false, [c, s * v, -s * h, 0, h, v, s, -c * v, c * h]);
-    gl.uniform3f(cam, 224 * f, f / 1490, z);
-    if (last < 0 || Math.abs(t - last) > 0.064) {
-      paint(t);
-      last = t;
-      for (let [i, img] of [world, atlas].entries()) {
-        gl.activeTexture(gl.TEXTURE0 + i);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      }
-    }
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    data.length = fixed;
-    tendons();
-    gl.bufferSubData(gl.ARRAY_BUFFER, fixed * 4, new Float32Array(data.slice(fixed)));
-    gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
-    // Slow parallax in the shaft behind the hull.
-    pen.fillStyle = '#08090e';
-    pen.fillRect(0, 0, 960, 594);
-    for (let j = 0; j < 12; j++) {
-      let x = Math.round((((j * 111 - a * 212) % 1332) + 1332) % 1332) - 193;
-      pen.fillStyle = '#121118';
-      pen.fillRect(x, 0, 43, 594);
-      pen.fillStyle = '#1f1920';
-      pen.fillRect(x, 0, 3, 594);
-      for (let y = -180; y < 740; y += 154) {
-        let u = y + Math.round(b * 88);
-        pen.fillStyle = '#211c21';
-        pen.fillRect(x - 4, u, 51, 7);
-        pen.fillStyle = '#100e14';
-        pen.fillRect(x - 4, u + 7, 51, 6);
-        if ((j + y) % 3 === 0) {
-          pen.fillStyle = '#6f362a';
-          pen.fillRect(x + 12, u + 16, 4, 3);
-        }
-      }
-      for (let k = 0; k < 2; k++) {
-        pen.beginPath();
-        pen.moveTo(x + 20, -15);
-        pen.quadraticCurveTo(x - 25, 235 + (j % 3) * 86 + k * 61, x + 242, -12);
-        pen.lineWidth = k ? 3 : 6;
-        pen.strokeStyle = k ? '#241b21' : '#050509';
-        pen.stroke();
-      }
-    }
-    for (let j = 0; j < 118; j++) {
-      let x = Math.floor((((j * 337 - a * 319 + 12 * Math.sin(t * 0.5 + j)) % 960) + 960) % 960);
-      let y = Math.floor((((j * 83 - t * (5 + (j % 21)) + b * 137) % 594) + 594) % 594);
-      pen.fillStyle = j % 5 ? '#41302a' : '#95533b';
-      pen.fillRect(x, y, 2, 2);
-    }
-    pen.drawImage(surface, 0, 0);
-  };
+  return { atlas, paint, data, fixed, tendons, parts };
 }
+
 function hullRumble() {
   if (!sound || !window.AudioContext || orbit.reduced) return;
   const a = (fxAudio ??= new AudioContext()),

@@ -495,7 +495,7 @@ function rearStep(dt) {
 function rearKey(e, down) {
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
   if (crossing(net.rear)) {
-    if (down && !e.repeat && e.code === 'KeyR' && net.rear.crossingTime > 38) restartCrossing(net.rear);
+    if (down && !e.repeat && e.code === 'KeyR' && net.rear.crossingTime > 41) restartCrossing(net.rear);
     return true;
   }
   if (down && net.rear.down) {
@@ -534,7 +534,7 @@ function rearInput(e, x, y) {
   if (crossing(net.rear)) {
     if ((e.type === 'pointerdown' || e.type === 'pointerup') && sound && fxAudio?.state === 'suspended')
       fxAudio.resume();
-    if (e.type === 'pointerdown' && x > 255 && y > 169 && net.rear.crossingTime > 38)
+    if (e.type === 'pointerdown' && x > 255 && y > 169 && net.rear.crossingTime > 41)
       restartCrossing(net.rear);
     return;
   }

@@ -50,7 +50,7 @@ function crossingAudio(a, b) {
     if (beat % 4 === 0) note(f / 2, f / 2, 3.8, 0.075);
     if (b > 13 && b < 31) note(78, 30, 0.32, 0.11);
   }
-  for (const time of [14.1, 15.55, 17, 18.3, 19.1, 20.2, 21.5, 22.4, 23.3, 24.5]) {
+  for (const time of [14.1, 15.55, 17, 21.3, 22.1, 23.2, 24.5, 25.4, 26.3, 27.5]) {
     if (!cue(time)) continue;
     note(148, 24, 1.8, 0.24);
     const buf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate),
@@ -69,13 +69,16 @@ function crossingAudio(a, b) {
 let crossingCanvas;
 function drawCrossing(out, r, dt) {
   const prev = r.crossingTime ?? 0;
-  const t = (r.crossingTime = prev + dt);
-  if (dt > 0 && prev < 39) crossingAudio(prev, t);
+  const elapsed = (r.crossingTime = prev + dt);
+  // Three seconds to orbit from the live front panels to the rear iris.
+  const t = elapsed < 18 ? elapsed : Math.max(18, elapsed - 3);
+  if (dt > 0 && prev < 42) crossingAudio(prev, elapsed);
   if (!crossingCanvas) {
     crossingCanvas = document.createElement('canvas');
     crossingCanvas.width = 640;
     crossingCanvas.height = 396;
   }
+  if (elapsed > 3 && elapsed < 18) crossingHull ??= initCrossingHull();
   const g = crossingCanvas.getContext('2d', { alpha: false });
   const { sin, cos, PI, abs, floor, max, min, sqrt } = Math;
   const rand = (i) => {
@@ -157,22 +160,24 @@ function drawCrossing(out, r, dt) {
     // Camera looks along +Z at yaw zero. Project actual XYZ positions, including falling masonry.
     const outside = t >= 18,
       flight = ease(13, 14);
-    const hx = outside ? 240 + (t - 18) * 187 : max(0, t - 13) ** 1.48 * 103;
+    const hx = outside ? 154 + (t - 18) * 187 : max(0, t - 13) ** 1.48 * 103;
     const rise = sin(t * 2.5) * 4 + 25 * ease(7.7, 9) - 22 * ease(12.4, 13.8);
     const headY = 91 + rise;
     const close = ease(8.6, 10.45) - ease(12.35, 13.9);
     const retreat = ease(28, 38),
       ride = ease(23.6, 26.1) - ease(26.9, 30.5);
-    const yaw = outside ? -1.08 + 1.01 * ease(18, 24) + 1.58 * ease(27, 34) : -0.23 + 0.29 * ease(3, 13);
+    const yaw = outside
+      ? 1.5 - 2.58 * ease(18, 21, elapsed) + 1.01 * ease(18, 24) + 1.58 * ease(27, 34)
+      : -0.23 + 0.29 * ease(3, 13);
     const pitch = outside ? 0.19 + 0.08 * sin(PI * ease(18, 25)) - 0.15 * ease(23, 26) : 0.06;
     const distance = outside
-      ? 1090 + 790 * ease(18, 23) - 660 * ease(23, 28) + 3700 * retreat - 853 * ride
+      ? 1320 + 560 * ease(18, 23) - 660 * ease(23, 28) + 3700 * retreat - 853 * ride
       : 242 + 950 * ease(3, 7.8) - 841 * close - 510 * ease(12.2, 14);
     const tx = outside
-      ? mix(32, hx - 320 + 224 * ride, ease(19.2, 24.5))
+      ? mix(0, hx - 320 + 224 * ride, ease(19.2, 24.5))
       : hx - 365 * ease(3, 7.8) + 257 * close + 300 * ease(12.2, 14);
     const ty = outside
-      ? 132 - 51 * ease(21, 26) + 32 * ride + 202 * retreat
+      ? 224 - 143 * ease(21, 26) + 32 * ride + 202 * retreat
       : 106 + close * (-41 + 71 * ease(10.3, 12.4)) + 4 * sin(t);
     const ca = cos(yaw),
       sa = sin(yaw),
@@ -261,9 +266,13 @@ function drawCrossing(out, r, dt) {
       ground.addColorStop(0, '#bb5b4c');
       ground.addColorStop(1, '#26172e');
       rect(-16, horizon + 29, 672, 500, ground);
-      if (t < 25) {
+      if (t < 27) {
         const p = project(0, 0, 0);
-        oval(p[0], p[1], p[2] * 540, p[2] * 110, '#2a142466');
+        oval(p[0], p[1], p[2] * 475, p[2] * 102, '#2a142455');
+        for (const x of [-170, 0, 155]) {
+          const [sx, sy, sz] = project(x, 1, -125);
+          oval(sx, sy, sz * 166, sz * 42, '#210f2144');
+        }
       }
       for (let i = 0; i < 600; i++) {
         const x = ((rand(i + 49) * 8500 - (tx % 8500) + 8500) % 8500) + tx - 4000,
@@ -359,127 +368,22 @@ function drawCrossing(out, r, dt) {
         explosion(x, 70, 0, age, 1.1, x);
       }
     } else if (t < 27) {
-      // A riveted shell, perimeter columns and independently buckling furnace stacks.
-      for (let side of [-1, 1]) {
-        for (let i = 0; i < 9; i++) {
-          const x = i * 76 - 304,
-            z = side * 215,
-            age = t - 18.7 - (8 - i) * 0.51 - rand(i + side) * 0.8;
-          const fall = ease(0, 1.9, age),
-            h = 1 - fall * 0.94;
-          const tilt = fall * side * (0.8 + rand(i));
-          block(x, 0, z, 76, 327 * h, 25, iron, tilt);
-          block(x - 34, 0, z + side * 15, 12, 351 * h, 26, rib, tilt);
-          if (age < 0.4) {
-            for (let k = 0; k < 4; k++) {
-              const y = 43 + k * 72;
-              block(x, y, z + side * 16, 63, 51, 10, rib);
-              for (let j = -1; j < 2; j++)
-                block(x + j * 16, y + 8, z + side * 23, 8, 35, 3, (i + k) % 3 ? brass : iron);
-              block(x, y + 54, z + side * 22, 76, 6, 12, iron);
-            }
-            block(x, 325, 0, 76, 16, 430, rib);
-          }
-          if (i % 2 === 0) explosion(x, 65, z, age, 1.45, i * 21);
-        }
-      }
-      for (let i = 0; i < 7; i++) {
-        const z = 60 * (i - 3),
-          age = t - 18.25 - abs(i - 3) * 0.2;
-        for (let j = 0; j < 5; j++) {
-          const f = ease(0, 1.4, age - j * 0.055);
-          block(
-            340 + f * 165,
-            max(0, 66 * j - f * f * 410),
-            z + f * (i - 3) * 90,
-            29,
-            65,
-            58,
-            (i + j) % 3 ? iron : rib,
-            f * 3,
-          );
-        }
-        if (i % 2) explosion(350, 120, z, age, 0.92, i * 5);
-      }
-      // The shutter is mounted on the end wall, in the same projection as the ironwork.
-      for (let j = 0; j < 7; j++) {
-        const z = 60 * (j - 3),
-          age = t - 18.25 - abs(j - 3) * 0.2;
-        if (age > 0) continue;
-        block(358, 0, z - 26, 12, 330, 7, rib);
-        for (let k = 0; k < 5; k++) {
-          block(359, k * 66 + 9, z, 10, 48, 42, iron);
-          block(365, k * 66 + 12, z, 6, 40, 31, rib);
-          for (let l = -1; l <= 1; l++)
-            block(370, k * 66 + 16, z + l * 9, 4, 30, 4, k === 4 ? brass : iron);
-          block(362, k * 66 + 59, z, 7, 5, 58, brass);
-        }
-      }
-      for (let sector = 0; sector < 20; sector++) {
-        const a = (sector * PI) / 10;
-        const age = max(0, t - 18.34 - rand(sector) * 0.28);
-        if (age > 1.45) continue;
-        const lift = age * (125 + rand(sector) * 120) - age * age * 245;
-        function ringPoint(angle, radius) {
-          const q =
-            a + (angle - a) * (1 - ease(0.05, 0.72, age) * 0.75) + age * (rand(sector) - 0.5) * 1.25;
-          return project(
-            383 + age * (90 + rand(sector) * 100),
-            157 + lift + cos(q) * (radius + age * 235),
-            sin(q) * (radius + age * 275),
-          );
-        }
-        const mid = ringPoint(a, 78);
-        queue.push([
-          mid[3] - 32,
-          () => {
-            for (let [outer, inner, c] of [
-              [145, 127, ink],
-              [126, 119, '#d88145'],
-              [118, 105, '#593039'],
-              [104, 98, gold],
-              [97, 58, ink],
-              [57, 53, '#ff7541'],
-              [52, 0, '#2a192b'],
-            ]) {
-              poly(
-                [
-                  ringPoint(a - 0.158, outer),
-                  ringPoint(a + 0.158, outer),
-                  ringPoint(a + 0.158, inner),
-                  ringPoint(a - 0.158, inner),
-                ],
-                c,
-              );
-            }
-            const bolt = ringPoint(a, 135);
-            oval(bolt[0], bolt[1], 2, 2, ivory);
-          },
-        ]);
-      }
-      if (t < 18.5)
-        at(
-          405,
-          157,
-          0,
-          (x, y, s) => {
-            glow(x, y, s * 114, '#ff4a24aa');
-            iris(x, y, 47 * s, ivory, 1 - ease(18.14, 18.48));
-          },
-          -90,
+      drawBrokenHull(g, project, t, rand);
+      if (yaw < -0.46 && t < 18.3) {
+        const o = { a: Math.PI, b: 0, f: 1, z: 0.35, reduced: true };
+        drawPupil(o, g, (x, y, depth) =>
+          project((272 - depth) * 0.8, (319 - y) * 0.8, x * 0.8).slice(0, 2),
         );
-      for (let j = 0; j < 6; j++) {
-        const x = -275 + j * 95,
-          z = j % 2 ? 109 : -125,
-          age = t - 20.4 - (5 - j) * 0.55;
-        const tilt = ease(0, 2.4, age) * (j % 2 ? 1.52 : -1.55);
-        const h = 395 + rand(j) * 165;
-        block(x, 0, z, 48, h, 48, rib, tilt);
-        for (let k = 0; k < 5; k++) {
-          const d = h - k * 39;
-          block(x - sin(tilt) * d, cos(tilt) * d, z, 55, 14, 55, k % 2 ? iron : brass, tilt);
-        }
-        explosion(x, 250, z, age, 1.55, 32 + j);
+      }
+      for (const [j, beat] of blasts.entries()) {
+        explosion(
+          j === 0 ? 226 : 120 - j * 38,
+          j === 0 ? 245 : 80 + rand(j) * 162,
+          j === 0 ? 0 : (rand(j + 20) - 0.5) * 460,
+          t - beat,
+          1.05,
+          j * 23,
+        );
       }
     }
     // Wave along the spine. The feet sweep backwards during the planted part of a stride.
@@ -489,6 +393,7 @@ function drawCrossing(out, r, dt) {
         const u = (t * 1.35 + rand(j)) % 1;
         const x = hx - 75 - 900 * rand(j + 302) - u * 148;
         const z = (j % 2 ? 1 : -1) * (57 + u * rand(j + 85) * 109);
+        if (outside && x < 225) continue;
         at(x, 3 + u * (8 + 40 * rand(j + 41)), z, (a, b, s) => {
           const w = s * (5 + u * 22);
           g.globalAlpha = (1 - u) * 0.55;
@@ -505,10 +410,13 @@ function drawCrossing(out, r, dt) {
       const rad = i === 0 ? 78 : 60 - i * 1.25;
       const x = hx - i * 73 - (1 - born) * 130;
       const y =
-        (i ? rad + 18 + sin(phase) * (5 + flight * 6) : headY) + (1 - born) * (i % 2 ? 420 : -270);
-      const z = flight * 33 * sin(0.5 * i - t * 2) + (1 - born) * 120;
+        (outside ? 158 * (1 - ease(220, 560, x)) : 0) +
+        (i ? rad + 18 + sin(phase) * (5 + flight * 6) : headY) +
+        (1 - born) * (i % 2 ? 420 : -270);
+      const z =
+        (outside ? ease(209, 365, x) : 1) * flight * 33 * sin(0.5 * i - t * 2) + (1 - born) * 120;
       spine.push([x, y, z, rad]);
-      if (!born) continue;
+      if (!born || (outside && x < 209)) continue;
       // Eight fragments of the iris attach to their respective vertebrae.
       if (i && i <= 8 && t < 8) {
         const q = ease(3.35 + i * 0.28, 4.52 + i * 0.28);
@@ -524,7 +432,8 @@ function drawCrossing(out, r, dt) {
         }
       }
       const [ux, vy, scale, depth] = project(x, 1, z);
-      if (depth > 40) oval(ux, vy, rad * scale * 1.6, rad * scale * 0.26, '#120c1c99');
+      if (depth > 40 && (!outside || x > 305))
+        oval(ux, vy, rad * scale * 1.6, rad * scale * 0.26, '#120c1c99');
       for (const side of [-1, 1]) {
         if (!i) continue;
         const stride = t * 8 - i * 0.81 + side * 1.6;
@@ -553,7 +462,7 @@ function drawCrossing(out, r, dt) {
         });
       }
       at(x, y, z, (u, v, s) => {
-        const w = s * rad;
+        const w = s * rad * (outside ? 0.65 + 0.35 * ease(209, 278, x) : 1);
         if (u < -w * 2 || u > 640 + 2 * w) return;
         // Layered chitin with a hot rim and ventral plates.
         for (const [dy, k, c] of [
@@ -648,7 +557,7 @@ function drawCrossing(out, r, dt) {
     }
     // The miner follows the moving anchor on the second segment, including the landing.
     const [ax, ay, az, ar] = spine[1];
-    if (t > 5.1) {
+    if (t > 5.1 && (!outside || ax >= 209)) {
       const climb = ease(10.24, 12.42);
       const px = mix(-94, ax, climb),
         py = mix(2, ay + ar, climb) + sin(PI * climb) * 18,
@@ -685,7 +594,7 @@ function drawCrossing(out, r, dt) {
     if (shock > 0.4) rect(-16, -16, 680, 440, 'rgba(255,178,81,' + shock * 0.25 + ')');
     g.restore();
   }
-  const flash = max(1 - abs(t - 3.1) * 2.9, 1 - abs(t - 18) * 5);
+  const flash = max(1 - abs(t - 3.1) * 2.9, 1 - abs(elapsed - 18) * 5);
   if (flash > 0) rect(0, 0, 640, 396, 'rgba(255,235,174,' + flash + ')');
   const bar = 26;
   rect(0, 0, 640, bar, ink);
@@ -702,4 +611,117 @@ function drawCrossing(out, r, dt) {
   }
   out.imageSmoothingEnabled = false;
   out.drawImage(crossingCanvas, 0, 0, 320, 198);
+}
+// The crossing uses a small depth buffer so it also runs without a second WebGL context.
+let crossingHull;
+function initCrossingHull() {
+  const model = makeHullModel();
+  const front = document.createElement('canvas');
+  front.width = 960;
+  front.height = 594;
+  const g = front.getContext('2d');
+  for (const machine of group) machine.paint(0);
+  drawHall(0, g, { x: 1440, z: 1 / 3, target: -1 });
+  const pose = { a: Math.PI, b: 0 };
+  model.paint(0, pose);
+  model.tendons(pose, 0);
+  const layer = document.createElement('canvas');
+  layer.width = 640;
+  layer.height = 396;
+  const ctx = layer.getContext('2d');
+  return {
+    ...model,
+    ctx,
+    layer,
+    image: ctx.createImageData(640, 396),
+    depth: new Float32Array(640 * 396),
+    front: g.getImageData(0, 0, 960, 594).data,
+    metal: model.atlas.getContext('2d').getImageData(0, 0, 512, 512).data,
+  };
+}
+function hullTriangle(m, a, b, c, light) {
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1],
+    ex = c[0] - a[0],
+    ey = c[1] - a[1],
+    det = dx * ey - dy * ex;
+  if (Math.abs(det) < 0.01) return;
+  const left = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))),
+    right = Math.min(639, Math.ceil(Math.max(a[0], b[0], c[0])));
+  const top = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))),
+    bottom = Math.min(395, Math.ceil(Math.max(a[1], b[1], c[1])));
+  const front = a[4] < 0,
+    tex = front ? m.front : m.metal,
+    w = front ? 960 : 512,
+    h = front ? 594 : 512;
+  const pixels = m.image.data;
+  for (let y = top; y <= bottom; y++) {
+    let u = ((left + 0.5 - a[0]) * ey - (y + 0.5 - a[1]) * ex) / det;
+    let v = ((y + 0.5 - a[1]) * dx - (left + 0.5 - a[0]) * dy) / det;
+    for (let x = left; x <= right; x++, u += ey / det, v -= dy / det) {
+      if (u < 0 || v < 0 || u + v > 1) continue;
+      const i = y * 640 + x,
+        wa = (1 - u - v) * a[2],
+        wb = u * b[2],
+        wc = v * c[2],
+        z = wa + wb + wc;
+      if (z <= m.depth[i]) continue;
+      m.depth[i] = z;
+      const tx = Math.floor((Math.abs(wa * a[4] + wb * b[4] + wc * c[4]) * w) / z);
+      const ty = Math.floor(((wa * a[5] + wb * b[5] + wc * c[5]) * h) / z);
+      const src = (tx + ty * w) * 4;
+      pixels[i * 4] = tex[src] * light * 1.14;
+      pixels[i * 4 + 1] = tex[src + 1] * light * 1.05;
+      pixels[i * 4 + 2] = tex[src + 2] * light;
+      pixels[i * 4 + 3] = 255;
+    }
+  }
+}
+function drawBrokenHull(g, project, t, rand) {
+  const m = (crossingHull ??= initCrossingHull());
+  const { data, parts } = m;
+  m.depth.fill(0);
+  m.image.data.fill(0);
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i],
+      end = parts[i + 1]?.start ?? m.fixed;
+    const age = Math.max(0, t - 18.27 - (528 - part.z) * 0.006 - rand(i) * 0.78);
+    const iris = part.iris;
+    const fall = iris ? Math.max(0, t - 18.27) : age;
+    // Settle each piece on its rotated lower edge, then stop its spin.
+    const angle = Math.min(fall, 2) * (rand(i + 8) - 0.5) * 2.1,
+      cs = Math.cos(angle),
+      sn = Math.sin(angle);
+    const edge = (Math.abs(sn) * part.w + Math.abs(cs) * part.h) / 2;
+    const shiftX = iris ? 125 : rand(i + 42) * 192 - 114;
+    const shiftZ = iris ? -164 : (rand(i + 12) - 0.5) * 275;
+    const sink = Math.min(594 - part.y - edge, fall * fall * 235 - fall * 130);
+    const drift = Math.min(1.7, fall);
+    for (let k = part.start; k < end; k += 18) {
+      const vertices = [];
+      for (let j = k; j < k + 18; j += 6) {
+        const x = data[j] - part.x,
+          y = data[j + 1] - part.y;
+        const forward = (data[j + 2] - 256) * 0.8 + drift * shiftX;
+        const up = (594 - part.y - y * cs - x * sn - sink) * 0.8;
+        const side = (624 - part.x - x * cs + y * sn) * 0.8 + drift * shiftZ;
+        vertices.push([...project(forward, up, side), data[j + 3], data[j + 4]]);
+      }
+      hullTriangle(m, ...vertices, data[k + 5]);
+    }
+  }
+  if (t < 18.32) {
+    for (let k = m.fixed; k < data.length; k += 18) {
+      const p = [];
+      for (let j = k; j < k + 18; j += 6)
+        p.push([
+          ...project((data[j + 2] - 256) * 0.8, (594 - data[j + 1]) * 0.8, (624 - data[j]) * 0.8),
+          data[j + 3],
+          data[j + 4],
+        ]);
+      hullTriangle(m, ...p, data[k + 5]);
+    }
+  }
+  m.ctx.putImageData(m.image, 0, 0);
+  g.drawImage(m.layer, 0, 0);
 }
