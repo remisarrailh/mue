@@ -128,7 +128,7 @@ function write() {
     orbit?.mode === 'free'
       ? [orbit.a, orbit.b, orbit.z]
       : orbit?.mode === 'leaveScreen'
-        ? [Math.PI - 0.32, 0.15, 0.74]
+        ? tunnelView
         : null;
   try {
     localStorage.setItem(

@@ -41,11 +41,11 @@ function makeHull() {
     gl.FRAGMENT_SHADER,
     `
  precision mediump float;
- uniform sampler2D front, metal, landscape;
+ uniform sampler2D front, metal;
  varying vec2 tex;
  varying float shade;
  void main(){
- vec4 c=tex.x>1.?texture2D(landscape,vec2(tex.x-2.,tex.y)):tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
+ vec4 c=tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
  gl_FragColor=vec4(c.rgb*shade,1.);
  }`,
   );
@@ -56,7 +56,7 @@ function makeHull() {
   const uniform = (n) => gl.getUniformLocation(program, n);
   const view = uniform('view'),
     cam = uniform('cam');
-  const textures = ['front', 'metal', 'landscape'].map((name, i) => {
+  const textures = ['front', 'metal'].map((name, i) => {
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -67,12 +67,6 @@ function makeHull() {
     gl.uniform1i(uniform(name), i);
     return tex;
   });
-  const scene = document.createElement('canvas');
-  scene.width = 320;
-  scene.height = 198;
-  const scenery = scene.getContext('2d');
-  scenery.imageSmoothingEnabled = false;
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scene);
   const atlas = document.createElement('canvas');
   atlas.width = atlas.height = 512;
   const ctx = atlas.getContext('2d');
@@ -131,12 +125,12 @@ function makeHull() {
           rect(x, y + 2, 2, 2, rim);
         }
       }
-      if (k === 0 || k === 1 || (k === 4 && net.awakening?.walk)) {
+      if (k === 0 || k === 1) {
         for (let y = 16; y < 114; y += 9) {
           rect(12, y, 104, 7, black);
           rect(13, y, 101, 2, rim);
         }
-        if (k === 1) {
+        if (k) {
           wheel(48, 52, 36, t * 0.43);
           wheel(94, 89, 21, -t * 0.74);
         }
@@ -311,16 +305,14 @@ function makeHull() {
   const data = [];
   function quad(a, b, c, d, k, l = 1) {
     const uv =
-      k === -2
-        ? [2, 0, 3, 1]
-        : k < 0
-          ? [-(a[0] + 0.5) / 960, (a[1] + 0.5) / 594, -(c[0] - 0.5) / 960, (c[1] - 0.5) / 594]
-          : [
-              ((k % 4) * 128 + 0.5) / 512,
-              (Math.floor(k / 4) * 128 + 0.5) / 512,
-              ((k % 4) * 128 + 127.5) / 512,
-              (Math.floor(k / 4) * 128 + 127.5) / 512,
-            ];
+      k < 0
+        ? [-(a[0] + 0.5) / 960, (a[1] + 0.5) / 594, -(c[0] - 0.5) / 960, (c[1] - 0.5) / 594]
+        : [
+            ((k % 4) * 128 + 0.5) / 512,
+            (Math.floor(k / 4) * 128 + 0.5) / 512,
+            ((k % 4) * 128 + 127.5) / 512,
+            (Math.floor(k / 4) * 128 + 127.5) / 512,
+          ];
     let [u, v, U, V] = uv;
     const along =
       k >= 5 &&
@@ -471,8 +463,7 @@ function makeHull() {
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, size, gl.FLOAT, false, 24, offset);
   }
-  let last = -1,
-    lastScreen = false;
+  let last = -1;
   return (a, b, z, f, t) => {
     const c = Math.cos(a),
       s = Math.sin(a),
@@ -480,18 +471,10 @@ function makeHull() {
       v = Math.sin(b);
     gl.uniformMatrix3fv(view, false, [c, s * v, -s * h, 0, h, v, s, -c * v, c * h]);
     gl.uniform3f(cam, 224 * f, f / 1490, z);
-    const screen = !!net.awakening?.walk;
-    if (last < 0 || Math.abs(t - last) > 0.064 || lastScreen !== screen) {
-      lastScreen = screen;
-      if (screen && c < 0.3) {
-        if (underground()) {
-          prepareTerrain();
-          drawPit(scenery, t, true);
-        } else drawForest(scenery, t, true);
-      }
+    if (last < 0 || Math.abs(t - last) > 0.064) {
       paint(t);
       last = t;
-      for (let [i, img] of [world, atlas, scene].entries()) {
+      for (let [i, img] of [world, atlas].entries()) {
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       }
@@ -499,11 +482,7 @@ function makeHull() {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     data.length = fixed;
-    if (screen) {
-      // The display shares the front's aspect ratio and faces away from the machines.
-      box(224, 135, 529, 512, 324, 20, 0, 3, 0);
-      quad([720, 148.5, 550], [240, 148.5, 550], [240, 445.5, 550], [720, 445.5, 550], -2, 1.1);
-    } else tendons();
+    tendons();
     gl.bufferSubData(gl.ARRAY_BUFFER, fixed * 4, new Float32Array(data.slice(fixed)));
     gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
     // Slow parallax in the shaft behind the hull.
@@ -575,6 +554,7 @@ let lastView,
   orbit = null,
   revealWait = 0,
   unavailable = false;
+const tunnelView = [Math.PI - Math.asin(144 / 1490), Math.asin(22 / 1490), 0.94];
 const unlockedHull = () => grown() && limbs().done.every(Boolean);
 const hullUnit = (x) => Math.max(0, Math.min(1, x));
 const smoothHull = (x) => {
@@ -729,12 +709,14 @@ function drawHull(dt) {
   }
   if (o.mode === 'leaveScreen' || o.mode === 'enterScreen') {
     const entering = o.mode === 'enterScreen';
-    const u = o.reduced ? 1 : smoothHull(o.t / 0.55);
+    const u = o.reduced ? 1 : hullUnit(o.t / 0.85);
     const k = entering ? u : 1 - u;
-    const [a, b, z] = entering ? o.from : [Math.PI - 0.32, 0.15, 0.74];
-    o.a = a + Math.atan2(Math.sin(Math.PI - a), Math.cos(Math.PI - a)) * k;
-    o.b = b * (1 - k);
-    o.z = z + (2 * (1 - 326 / 1490) - z) * k;
+    const [a, b, z] = entering ? o.from : tunnelView;
+    const align = smoothHull(k * 3);
+    o.a = a + Math.atan2(Math.sin(tunnelView[0] - a), Math.cos(tunnelView[0] - a)) * align;
+    o.b = b + (tunnelView[1] - b) * align;
+    o.z = z;
+    o.travel = k;
     if (u === 1) {
       o.mode = entering ? 'inside' : 'free';
       o.t = 0;
@@ -752,7 +734,7 @@ function drawHull(dt) {
   if (o.mode === 'inside') innerRoom(pen, roomTime, o);
   else {
     hullDraw(o.a, o.b, o.z, o.f, roomTime);
-    if (!net.awakening?.walk) drawPupil(o);
+    drawPupil(o);
   }
   pen.restore();
 }

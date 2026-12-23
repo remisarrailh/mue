@@ -497,7 +497,7 @@ function drawForest(g, t, preview = false) {
       Y = 165 - ((i * 61 + t * 4) % 156);
     r(X, Y, i % 4 ? 1 : 2, 1, sun);
   }
-  if (preview) return;
+  if (preview) return { x, y: y - 18 };
   let id = focusGrove(h, v);
   if (id && !(h.sleep > 0)) {
     let a = x,

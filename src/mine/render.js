@@ -431,13 +431,15 @@ function drawPit(g, t, preview = false) {
     r(a + age * v - cx, b + w * age + age * age * 175 - cy, 2, 2, c);
     return true;
   });
+  // The deep cavern also scales the camera as the collector comes into view.
+  const focus = preview && g.getTransform().transformPoint({ x, y: y - 18 });
   g.restore();
   if (h.door === 1 && h.x > 550 && h.y > 804) {
     g.globalAlpha = hullUnit((h.x - 550) / 42) * 0.88;
     r(0, 0, 320, 198, '#ffefbf');
     g.globalAlpha = 1;
   }
-  if (preview) return;
+  if (preview) return focus;
   panel(3, 3, 57, 20, '#6c8c68');
   text(31, 16, '↑ Forêt', ivory, 10);
   panel(244, 3, 73, 20, '#b38852');

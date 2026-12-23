@@ -158,8 +158,9 @@ function drawPupil(o) {
   if (!pose.open || pose.back < 0.31 || o.f < 0.99) return;
   let p = pen,
     t = roomTime,
-    going = o.mode === 'pass' || o.mode === 'inside';
-  let u = going ? (o.reduced ? 1 : hullUnit(o.t / 4.6)) : 0;
+    returning = o.mode === 'enterScreen' || o.mode === 'leaveScreen',
+    going = returning || o.mode === 'pass' || o.mode === 'inside';
+  let u = returning ? o.travel : going ? (o.reduced ? 1 : hullUnit(o.t / 4.6)) : 0;
   let q = smoothHull(u * 2.7),
     dolly = going ? Math.max(0, (u - 0.32) / 0.68) : 0;
   let [cx, cy] = hullProject(o, [624, 275, 528]);
@@ -244,7 +245,8 @@ function drawPupil(o) {
   p.translate(ix, iy);
   p.scale(size, size);
   p.translate(-480, -297);
-  innerRoom(p, t, o);
+  if (net.awakening?.walk) platformWindow(p, t, size);
+  else innerRoom(p, t, o);
   p.restore();
   function pathInner(depth, r) {
     for (let j = 0; j < 64; j++) {
@@ -263,6 +265,24 @@ function drawPupil(o) {
     write();
     clank(45, 2);
   }
+}
+// Only the last aperture changes after the interface puzzle. Keep all five
+// clipping rings and reuse their projection for both directions of travel.
+const landscape = document.createElement('canvas');
+landscape.width = 320;
+landscape.height = 198;
+const landscapePen = landscape.getContext('2d');
+function platformWindow(p, t, size) {
+  if (underground()) prepareTerrain();
+  const draw = underground() ? drawPit : drawForest;
+  const focus = draw(landscapePen, t, true);
+  // Follow the character through the peephole, then reveal the full viewport.
+  const crop = 1 - smoothHull((size - 0.48) / 0.52);
+  const scale = 3 + 1.6 * crop;
+  const left = Math.min(0, Math.max(960 - 320 * scale, 480 - focus.x * scale));
+  const top = Math.min(0, Math.max(594 - 198 * scale, 297 - focus.y * scale));
+  p.imageSmoothingEnabled = false;
+  p.drawImage(landscape, left, top, 320 * scale, 198 * scale);
 }
 let innerCanvas;
 function innerRoom(p, t, o) {
