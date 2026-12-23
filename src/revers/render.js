@@ -253,7 +253,8 @@ function drawRear(g, t, preview = false) {
     if (to < 0) return;
     const x = [160, 312, 160, 7][j],
       y = [47, 115, 179, 115][j],
-      c = to === 4 ? mint : reverseRooms[to][3];
+      locked = to === 4 && refugeLocked(r),
+      c = locked ? red : to === 4 ? mint : reverseRooms[to][3];
     if (j % 2) {
       box(x - 8, y - 22, 17, 44, '#141520');
       for (let v of [-1, 1]) {
@@ -267,7 +268,16 @@ function drawRear(g, t, preview = false) {
         box(x + u * 20, j === 0 ? 27 : 177, 2, 18, c);
       }
     }
-    arrow(x, y, j, c);
+    if (locked) {
+      const cy = j === 2 ? 176 : y;
+      for (let k = -2; k <= 2; k++) {
+        if (j % 2) plate(x - 7, cy + k * 8 - 4, 15, 8, steel, rim);
+        else plate(x + k * 8 - 4, cy - 7, 8, 15, steel, rim);
+      }
+      plate(x - 8, cy - 8, 17, 17, ink, red);
+      eye(x, cy, 6, red);
+      line(x - 6, cy + 6, x + 6, cy - 6, 2, red);
+    } else arrow(x, y, j, c);
     glow(x, y, 18, c);
     if (base)
       label(
@@ -277,7 +287,8 @@ function drawRear(g, t, preview = false) {
         c,
         7,
       );
-    else if (to === 4) label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, 'ABRI', mint, 7);
+    else if (to === 4)
+      label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, locked ? 'FERMÉ' : 'ABRI', c, 7);
   });
   drawCover(r, art);
   // Use a soft pool of light around the explorer and drifting sparks.
@@ -385,7 +396,14 @@ function drawRear(g, t, preview = false) {
     g.restore();
     return { x: r.x, y: r.y - 10 };
   }
-  if (alarm) box(0, 15, 320, 2, blink ? red : '#70333a');
+  if (alarm) {
+    const light = blink ? red : '#70333a';
+    box(0, 15, 320, 2, light);
+    box(0, 17, 2, 168, light);
+    box(318, 17, 2, 168, light);
+    box(0, 183, 320, 2, light);
+    for (const x of [18, 302]) glow(x, 75, 46, light);
+  }
   box(0, 0, 320, 15, ink);
   for (let j = 0; j < 5; j++) {
     box(5 + j * 7, 4, 5, 7, j < r.hp ? red : '#472b35');
@@ -420,7 +438,15 @@ function drawRear(g, t, preview = false) {
       y + 1,
       5,
       5,
-      j === 4 ? mint : r.banked.includes(k) ? ink : r.carried.includes(k) ? gold : c + '80',
+      j === 4
+        ? !base && refugeLocked(r)
+          ? red
+          : mint
+        : r.banked.includes(k)
+          ? ink
+          : r.carried.includes(k)
+            ? gold
+            : c + '80',
     );
     if (i === j) box(x + 2, y + 2, 3, 3, cream);
   });
@@ -470,7 +496,7 @@ function drawRear(g, t, preview = false) {
             ? 'Glisse à gauche · AGIR près du coffre'
             : 'Flèches · rejoins la caisse · E pour ouvrir'
           : alarm
-            ? 'Alarme · rejoins la case verte'
+            ? 'ALERTE ROUGE · rejoins l’abri'
             : showPads
               ? 'AGIR près d’un objet'
               : 'E agir · B sac · R charger · Espace tirer';

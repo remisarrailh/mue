@@ -10372,7 +10372,7 @@ function rearReset(r, keep = false) {
   r.loot = reverseRooms.map((_, i) =>
     i === 4
       ? ['kit']
-      : [['med', 'key', 'saw', 'key', '', 'saw', 'ammo', 'key', 'saw'][i], loot[i > 4 ? i - 1 : i]],
+      : [['med', 'key', 'saw', 'key', '', 'saw', 'pliers', 'key', 'saw'][i], loot[i > 4 ? i - 1 : i]],
   );
   packStart(r, keep);
   if (secured === 8) {
@@ -10459,35 +10459,85 @@ function rearUse(r, a, dt) {
   }
   write();
 }
+function refugeLocked(r) {
+  return r.banked.length < 8 && !r.carried.length;
+}
+function rearSiren() {
+  if (!sound || !window.AudioContext) return;
+  fxAudio ??= new AudioContext();
+  if (fxAudio.state === 'suspended') fxAudio.resume();
+  const t = fxAudio.currentTime;
+  const o = fxAudio.createOscillator(),
+    v = fxAudio.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(590, t);
+  o.frequency.linearRampToValueAtTime(1120, t + 0.21);
+  o.frequency.linearRampToValueAtTime(670, t + 0.44);
+  v.gain.setValueAtTime(0, t);
+  v.gain.linearRampToValueAtTime(0.034, t + 0.025);
+  v.gain.setValueAtTime(0.034, t + 0.33);
+  v.gain.linearRampToValueAtTime(0, t + 0.45);
+  o.connect(v);
+  v.connect(fxAudio.destination);
+  o.start(t);
+  o.stop(t + 0.46);
+}
 function rearSpawn(r, reinforcement = false) {
   const mob = (r.guards[r.room] ??= []);
-  if (mob.length >= 7 || r.banked.length === 8) return;
-  const spots = [
-    [46, 76],
-    [270, 151],
-    [249, 76],
-    [57, 159],
-    [168, 80],
-    [111, 160],
-    [209, 157],
-    [119, 70],
-    [197, 66],
-    [154, 133],
-  ];
+  if (mob.length >= (r.carried.length === 2 ? 18 : 14) || r.banked.length === 8) return;
+  const spots = reinforcement
+    ? [
+        [14, 61],
+        [14, 158],
+        [306, 68],
+        [306, 166],
+        [75, 55],
+        [146, 55],
+        [233, 55],
+        [86, 174],
+        [174, 174],
+        [252, 174],
+      ]
+    : [
+        [46, 76],
+        [270, 151],
+        [249, 76],
+        [57, 159],
+        [168, 80],
+        [111, 160],
+        [209, 157],
+        [119, 70],
+        [197, 66],
+        [154, 133],
+      ];
   const [x, y] =
     spots
-      .filter(([x, y]) => rearDist(r, { x, y }) > 87 && !rearWall(r.room, x, y, 6))
+      .filter(
+        ([x, y]) => rearDist(r, { x, y }) > (reinforcement ? 66 : 87) && !rearWall(r.room, x, y, 6),
+      )
       .sort(
         ([x, y], [u, v]) =>
           mob.filter((e) => rearDist(e, { x, y }) < 24).length -
           mob.filter((e) => rearDist(e, { x: u, y: v }) < 24).length,
       )[0] || spots[0];
   const flying = !reinforcement && mob.length === 1;
-  mob.push({ x, y, hp: flying ? 3 : 2, flying, wait: reinforcement ? 0.65 : 1.15, wind: 0, hit: 0 });
+  mob.push({ x, y, hp: flying ? 3 : 2, flying, wait: reinforcement ? 0.23 : 1.15, wind: 0, hit: 0 });
 }
 function rearMoveRoom(r, dir) {
   const i = rearExits(r.room)[dir];
   if (i < 0) return;
+  const leaving = r.room === 4;
+  if ((i === 4 && refugeLocked(r)) || (leaving && !r.bag && r.banked.length < 8)) {
+    if (!r.notice) {
+      rearSay(leaving ? 'Équipe le sac avant de sortir' : 'Abri verrouillé · œil requis', 1);
+      clank(74, 0.25);
+    }
+    return;
+  }
+  if (leaving && refugeLocked(r)) {
+    clank(52, 0.75);
+    rearSay('Abri verrouillé · œil requis', 1.8);
+  }
   r.clock = 0;
   r.mark = null;
   r.room = i;
@@ -10506,7 +10556,7 @@ function rearMoveRoom(r, dir) {
       const count = i % 2 === 0 ? 5 : 4;
       for (let j = 0; j < count; j++) rearSpawn(r);
     }
-    if (r.alarm) r.wave = Math.min(r.wave, 1.25);
+    if (r.alarm) r.wave = Math.min(r.wave, 0.32);
     clank(82, 0.28);
   }
   write();
@@ -10572,13 +10622,15 @@ function rearFight(r, dt) {
   if (r.alarm && r.room !== 4) {
     r.siren = (r.siren ?? 0) - dt;
     if (r.siren <= 0) {
-      clank(184, 0.42);
-      r.siren = r.carried.length === 2 ? 1.15 : 2.1;
+      rearSiren();
+      r.siren = r.carried.length === 2 ? 0.55 : 0.8;
     }
     r.wave -= dt;
     if (r.wave <= 0) {
-      rearSpawn(r, true);
-      r.wave = r.carried.length === 2 ? 2.4 : 3.6;
+      const double = r.carried.length === 2;
+      const count = double ? 6 : 4;
+      for (let j = 0; j < count; j++) rearSpawn(r, true);
+      r.wave = double ? 1.15 : 1.65;
       clank(110, 0.12);
     }
   }
@@ -10609,7 +10661,7 @@ function rearFight(r, dt) {
       e.a = a;
       e.wind = e.flying ? 0.67 : 0.36;
     } else {
-      const v = dt * driveSpeed(e, dt) * (e.flying ? 30 : 37 + 9 * r.carried.length);
+      const v = dt * driveSpeed(e, dt) * (e.flying ? 30 : 37 + 17 * r.carried.length);
       // Parasites crawl over the machinery, while its ribs stop projectiles.
       e.x += Math.cos(a) * v;
       e.y += Math.sin(a) * v;
@@ -10872,6 +10924,15 @@ function packStart(r, keep = false) {
 }
 // Pre-inventory saves keep their carried eyes, tools and weapon.
 function migratePack(r) {
+  // Earlier versions let the player leave without a bag or a spare pair of pliers.
+  if (r.room !== 4 && !r.down && r.pack && !r.bag) {
+    Object.assign(r, { room: 4, x: 160, y: 133, away: false });
+  }
+  const spare = r.boxes?.['6:0']?.slots;
+  if (r.loot?.[6]?.[0] === 'ammo' && spare?.includes(null)) {
+    spare[spare.indexOf(null)] = item('pliers');
+    r.loot[6][0] = 'pliers';
+  }
   if (r.pack) return;
   const old = [];
   if (r.gun) old.push(item(r.gun === 1 ? 'nailer' : 'gun', Math.min(6, r.ammo)));
@@ -11087,10 +11148,10 @@ function releaseSocket(r, a) {
   packSync(r);
   closeStation();
   r.alarm = 1;
-  r.wave = 1.1;
-  r.siren = 0.6;
+  r.wave = 0.2;
+  r.siren = 0;
   rearSay(
-    r.carried.length === 2 ? 'Deux yeux · rentre au centre' : 'Alarme · ramène l’œil au centre',
+    r.carried.length === 2 ? 'Deux yeux · rentre au centre' : 'ALERTE ROUGE · abri déverrouillé',
     2.4,
   );
   clank(51, 1.2);
@@ -12283,7 +12344,8 @@ function drawRear(g, t, preview = false) {
     if (to < 0) return;
     const x = [160, 312, 160, 7][j],
       y = [47, 115, 179, 115][j],
-      c = to === 4 ? mint : reverseRooms[to][3];
+      locked = to === 4 && refugeLocked(r),
+      c = locked ? red : to === 4 ? mint : reverseRooms[to][3];
     if (j % 2) {
       box(x - 8, y - 22, 17, 44, '#141520');
       for (let v of [-1, 1]) {
@@ -12297,7 +12359,16 @@ function drawRear(g, t, preview = false) {
         box(x + u * 20, j === 0 ? 27 : 177, 2, 18, c);
       }
     }
-    arrow(x, y, j, c);
+    if (locked) {
+      const cy = j === 2 ? 176 : y;
+      for (let k = -2; k <= 2; k++) {
+        if (j % 2) plate(x - 7, cy + k * 8 - 4, 15, 8, steel, rim);
+        else plate(x + k * 8 - 4, cy - 7, 8, 15, steel, rim);
+      }
+      plate(x - 8, cy - 8, 17, 17, ink, red);
+      eye(x, cy, 6, red);
+      line(x - 6, cy + 6, x + 6, cy - 6, 2, red);
+    } else arrow(x, y, j, c);
     glow(x, y, 18, c);
     if (base)
       label(
@@ -12307,7 +12378,8 @@ function drawRear(g, t, preview = false) {
         c,
         7,
       );
-    else if (to === 4) label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, 'ABRI', mint, 7);
+    else if (to === 4)
+      label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, locked ? 'FERMÉ' : 'ABRI', c, 7);
   });
   drawCover(r, art);
   // Use a soft pool of light around the explorer and drifting sparks.
@@ -12415,7 +12487,14 @@ function drawRear(g, t, preview = false) {
     g.restore();
     return { x: r.x, y: r.y - 10 };
   }
-  if (alarm) box(0, 15, 320, 2, blink ? red : '#70333a');
+  if (alarm) {
+    const light = blink ? red : '#70333a';
+    box(0, 15, 320, 2, light);
+    box(0, 17, 2, 168, light);
+    box(318, 17, 2, 168, light);
+    box(0, 183, 320, 2, light);
+    for (const x of [18, 302]) glow(x, 75, 46, light);
+  }
   box(0, 0, 320, 15, ink);
   for (let j = 0; j < 5; j++) {
     box(5 + j * 7, 4, 5, 7, j < r.hp ? red : '#472b35');
@@ -12450,7 +12529,15 @@ function drawRear(g, t, preview = false) {
       y + 1,
       5,
       5,
-      j === 4 ? mint : r.banked.includes(k) ? ink : r.carried.includes(k) ? gold : c + '80',
+      j === 4
+        ? !base && refugeLocked(r)
+          ? red
+          : mint
+        : r.banked.includes(k)
+          ? ink
+          : r.carried.includes(k)
+            ? gold
+            : c + '80',
     );
     if (i === j) box(x + 2, y + 2, 3, 3, cream);
   });
@@ -12500,7 +12587,7 @@ function drawRear(g, t, preview = false) {
             ? 'Glisse à gauche · AGIR près du coffre'
             : 'Flèches · rejoins la caisse · E pour ouvrir'
           : alarm
-            ? 'Alarme · rejoins la case verte'
+            ? 'ALERTE ROUGE · rejoins l’abri'
             : showPads
               ? 'AGIR près d’un objet'
               : 'E agir · B sac · R charger · Espace tirer';

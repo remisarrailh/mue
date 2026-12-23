@@ -105,7 +105,7 @@ function rearReset(r, keep = false) {
   r.loot = reverseRooms.map((_, i) =>
     i === 4
       ? ['kit']
-      : [['med', 'key', 'saw', 'key', '', 'saw', 'ammo', 'key', 'saw'][i], loot[i > 4 ? i - 1 : i]],
+      : [['med', 'key', 'saw', 'key', '', 'saw', 'pliers', 'key', 'saw'][i], loot[i > 4 ? i - 1 : i]],
   );
   packStart(r, keep);
   if (secured === 8) {
@@ -192,35 +192,85 @@ function rearUse(r, a, dt) {
   }
   write();
 }
+function refugeLocked(r) {
+  return r.banked.length < 8 && !r.carried.length;
+}
+function rearSiren() {
+  if (!sound || !window.AudioContext) return;
+  fxAudio ??= new AudioContext();
+  if (fxAudio.state === 'suspended') fxAudio.resume();
+  const t = fxAudio.currentTime;
+  const o = fxAudio.createOscillator(),
+    v = fxAudio.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(590, t);
+  o.frequency.linearRampToValueAtTime(1120, t + 0.21);
+  o.frequency.linearRampToValueAtTime(670, t + 0.44);
+  v.gain.setValueAtTime(0, t);
+  v.gain.linearRampToValueAtTime(0.034, t + 0.025);
+  v.gain.setValueAtTime(0.034, t + 0.33);
+  v.gain.linearRampToValueAtTime(0, t + 0.45);
+  o.connect(v);
+  v.connect(fxAudio.destination);
+  o.start(t);
+  o.stop(t + 0.46);
+}
 function rearSpawn(r, reinforcement = false) {
   const mob = (r.guards[r.room] ??= []);
-  if (mob.length >= 7 || r.banked.length === 8) return;
-  const spots = [
-    [46, 76],
-    [270, 151],
-    [249, 76],
-    [57, 159],
-    [168, 80],
-    [111, 160],
-    [209, 157],
-    [119, 70],
-    [197, 66],
-    [154, 133],
-  ];
+  if (mob.length >= (r.carried.length === 2 ? 18 : 14) || r.banked.length === 8) return;
+  const spots = reinforcement
+    ? [
+        [14, 61],
+        [14, 158],
+        [306, 68],
+        [306, 166],
+        [75, 55],
+        [146, 55],
+        [233, 55],
+        [86, 174],
+        [174, 174],
+        [252, 174],
+      ]
+    : [
+        [46, 76],
+        [270, 151],
+        [249, 76],
+        [57, 159],
+        [168, 80],
+        [111, 160],
+        [209, 157],
+        [119, 70],
+        [197, 66],
+        [154, 133],
+      ];
   const [x, y] =
     spots
-      .filter(([x, y]) => rearDist(r, { x, y }) > 87 && !rearWall(r.room, x, y, 6))
+      .filter(
+        ([x, y]) => rearDist(r, { x, y }) > (reinforcement ? 66 : 87) && !rearWall(r.room, x, y, 6),
+      )
       .sort(
         ([x, y], [u, v]) =>
           mob.filter((e) => rearDist(e, { x, y }) < 24).length -
           mob.filter((e) => rearDist(e, { x: u, y: v }) < 24).length,
       )[0] || spots[0];
   const flying = !reinforcement && mob.length === 1;
-  mob.push({ x, y, hp: flying ? 3 : 2, flying, wait: reinforcement ? 0.65 : 1.15, wind: 0, hit: 0 });
+  mob.push({ x, y, hp: flying ? 3 : 2, flying, wait: reinforcement ? 0.23 : 1.15, wind: 0, hit: 0 });
 }
 function rearMoveRoom(r, dir) {
   const i = rearExits(r.room)[dir];
   if (i < 0) return;
+  const leaving = r.room === 4;
+  if ((i === 4 && refugeLocked(r)) || (leaving && !r.bag && r.banked.length < 8)) {
+    if (!r.notice) {
+      rearSay(leaving ? 'Équipe le sac avant de sortir' : 'Abri verrouillé · œil requis', 1);
+      clank(74, 0.25);
+    }
+    return;
+  }
+  if (leaving && refugeLocked(r)) {
+    clank(52, 0.75);
+    rearSay('Abri verrouillé · œil requis', 1.8);
+  }
   r.clock = 0;
   r.mark = null;
   r.room = i;
@@ -239,7 +289,7 @@ function rearMoveRoom(r, dir) {
       const count = i % 2 === 0 ? 5 : 4;
       for (let j = 0; j < count; j++) rearSpawn(r);
     }
-    if (r.alarm) r.wave = Math.min(r.wave, 1.25);
+    if (r.alarm) r.wave = Math.min(r.wave, 0.32);
     clank(82, 0.28);
   }
   write();
@@ -305,13 +355,15 @@ function rearFight(r, dt) {
   if (r.alarm && r.room !== 4) {
     r.siren = (r.siren ?? 0) - dt;
     if (r.siren <= 0) {
-      clank(184, 0.42);
-      r.siren = r.carried.length === 2 ? 1.15 : 2.1;
+      rearSiren();
+      r.siren = r.carried.length === 2 ? 0.55 : 0.8;
     }
     r.wave -= dt;
     if (r.wave <= 0) {
-      rearSpawn(r, true);
-      r.wave = r.carried.length === 2 ? 2.4 : 3.6;
+      const double = r.carried.length === 2;
+      const count = double ? 6 : 4;
+      for (let j = 0; j < count; j++) rearSpawn(r, true);
+      r.wave = double ? 1.15 : 1.65;
       clank(110, 0.12);
     }
   }
@@ -342,7 +394,7 @@ function rearFight(r, dt) {
       e.a = a;
       e.wind = e.flying ? 0.67 : 0.36;
     } else {
-      const v = dt * driveSpeed(e, dt) * (e.flying ? 30 : 37 + 9 * r.carried.length);
+      const v = dt * driveSpeed(e, dt) * (e.flying ? 30 : 37 + 17 * r.carried.length);
       // Parasites crawl over the machinery, while its ribs stop projectiles.
       e.x += Math.cos(a) * v;
       e.y += Math.sin(a) * v;

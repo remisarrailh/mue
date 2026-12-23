@@ -60,7 +60,9 @@ Déplace-toi avec les flèches ou ZQSD. Sur téléphone, utilise le stick à gau
 
 Commence par équiper le sac dans le coffre du refuge. Touche les objets révélés ou glisse-les vers une case. Une arme occupe une case, chaque œil aussi. Les balles se cumulent dans une case. Au refuge, une fois la fouille terminée, tu peux déposer ou reprendre jusqu’à six balles à la fois. Le coffre conserve les balles après une extraction ou une mort et se réapprovisionne à hauteur de 18 si nécessaire. Dans la salle IV, abrite-toi derrière les murs pour éviter l’onde du Cœur.
 
-Chaque salle active accueille quatre ou cinq parasites. Seuls tes tirs peuvent les blesser. Pendant l’alarme, les renforts peuvent porter leur nombre à sept. À sec ou sans arme, impossible de tirer.
+Chaque salle active accueille quatre ou cinq parasites. Seuls tes tirs peuvent les blesser. Le refuge se verrouille derrière toi. Rapporte un œil pour y entrer. Une fois les huit yeux déposés, il reste ouvert.
+
+L’alerte rouge attire quatre parasites toutes les 1,65 secondes (14 maximum dans la salle). Avec deux yeux, six arrivent toutes les 1,15 secondes (18 maximum). À sec ou sans arme, impossible de tirer.
 
 Le refuge et les dépôts ne rendent aucun PV. Touche un soin dans le sac et réalise trois points de suture pour récupérer jusqu’à deux PV. En cas d’interruption, tu gardes le soin et il faut reprendre la suture depuis le début.
 

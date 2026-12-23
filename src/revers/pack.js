@@ -73,6 +73,15 @@ function packStart(r, keep = false) {
 }
 // Pre-inventory saves keep their carried eyes, tools and weapon.
 function migratePack(r) {
+  // Earlier versions let the player leave without a bag or a spare pair of pliers.
+  if (r.room !== 4 && !r.down && r.pack && !r.bag) {
+    Object.assign(r, { room: 4, x: 160, y: 133, away: false });
+  }
+  const spare = r.boxes?.['6:0']?.slots;
+  if (r.loot?.[6]?.[0] === 'ammo' && spare?.includes(null)) {
+    spare[spare.indexOf(null)] = item('pliers');
+    r.loot[6][0] = 'pliers';
+  }
   if (r.pack) return;
   const old = [];
   if (r.gun) old.push(item(r.gun === 1 ? 'nailer' : 'gun', Math.min(6, r.ammo)));
@@ -288,10 +297,10 @@ function releaseSocket(r, a) {
   packSync(r);
   closeStation();
   r.alarm = 1;
-  r.wave = 1.1;
-  r.siren = 0.6;
+  r.wave = 0.2;
+  r.siren = 0;
   rearSay(
-    r.carried.length === 2 ? 'Deux yeux · rentre au centre' : 'Alarme · ramène l’œil au centre',
+    r.carried.length === 2 ? 'Deux yeux · rentre au centre' : 'ALERTE ROUGE · abri déverrouillé',
     2.4,
   );
   clank(51, 1.2);
