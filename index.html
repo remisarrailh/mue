@@ -10809,7 +10809,10 @@ function equipped(r) {
   return r.pack.find((a) => a && ['gun', 'nailer'].includes(a.kind));
 }
 function reserves(r) {
-  return r.pack.reduce((n, a) => n + (a?.kind === 'ammo' ? a.n : 0), 0);
+  return countRounds(r.pack);
+}
+function countRounds(slots) {
+  return slots.reduce((n, a) => n + (a?.kind === 'ammo' ? a.n : 0), 0);
 }
 function packStart(r, keep = false) {
   station = null;
@@ -10822,7 +10825,9 @@ function packStart(r, keep = false) {
   const kit = [];
   if (!r.bag) kit.push(item('bag'));
   if (!r.gun) kit.push(item('gun'));
-  kit.push(item('ammo', 18));
+  // Rebuild the gear tray without discarding rounds left in the refuge.
+  const stored = countRounds(r.boxes?.kit?.slots ?? []);
+  kit.push(item('ammo', Math.max(18, stored)));
   for (let j = 0; j < 3; j++)
     if ((r.savedTools | 1) & (1 << j) && !(r.tools & (1 << j))) kit.push(item(packTools[j]));
   r.boxes = { kit: { slots: fillSlots(kit), elapsed: 0 } };
@@ -10929,6 +10934,40 @@ function slotAt(u, x, y) {
   if (col < 0 || col > 2 || row < 0 || row > 1) return;
   return { side, index: col + row * 3 };
 }
+// A tap stacks automatically. A drag can also place a separate pile in an empty slot.
+function transferRounds(from, source, to, target, amount, visible) {
+  if (target < 0) target = to.findIndex((a, j) => j < visible && a?.kind === 'ammo');
+  if (target < 0) target = to.findIndex((a, j) => j < visible && !a);
+  if (target < 0) return packNote(visible < 6 ? 'Fouille en cours' : 'Aucune place libre');
+  const pile = from[source];
+  const n = Math.min(amount, pile.n);
+  to[target] ??= item('ammo');
+  to[target].n += n;
+  if (station) station.messageTime = 0;
+  pile.n -= n;
+  if (!pile.n) from[source] = null;
+  clank(212, 0.1);
+}
+function refugeButton(u, x, y) {
+  if (u.kind !== 'box' || u.a.k !== 'kit' || y < 143 || y > 175) return;
+  if (x >= 90 && x < 162) return 'store';
+  if (x >= 166 && x < 240) return 'take';
+}
+function refugeRounds(r, action) {
+  if (!r.bag) return packNote('Prends le sac en premier');
+  const chest = r.boxes.kit;
+  if (chest.elapsed < 6) return packNote('Fouille en cours');
+  const store = action === 'store';
+  const [from, to] = store ? [r.pack, chest.slots] : [chest.slots, r.pack];
+  let left = Math.min(6, countRounds(from));
+  if (!left) return packNote(store ? 'Aucune balle dans le sac' : 'Réserve vide');
+  for (let i = 0; i < from.length && left; i++) {
+    if (from[i]?.kind !== 'ammo') continue;
+    const n = Math.min(left, from[i].n);
+    transferRounds(from, i, to, -1, n, 6);
+    left -= n;
+  }
+}
 function moveSlot(r, u, src, dst) {
   const chest = u.kind === 'box' ? r.boxes[u.a.k] : null;
   const from = src.side === 'pack' ? r.pack : chest.slots;
@@ -10959,23 +10998,21 @@ function moveSlot(r, u, src, dst) {
     else packNote(v.kind === 'eye' ? 'À déposer au refuge' : 'Glisse pour ranger');
     return;
   }
-  if (tap && v.kind === 'ammo') {
-    const stack = (src.side === 'pack' ? chest.slots : r.pack).find(
-      (q, j) => q?.kind === 'ammo' && q.n < 24 && (src.side === 'box' || j < Math.floor(chest.elapsed)),
-    );
-    if (stack) {
-      const count = Math.min(v.n, 24 - stack.n);
-      stack.n += count;
-      v.n -= count;
-      if (!v.n) from[src.index] = null;
-      clank(212, 0.1);
-      return;
-    }
-  }
   if (tap) dst = { side: src.side === 'pack' ? 'box' : 'pack', index: -1 };
   const to = dst.side === 'pack' ? r.pack : chest.slots;
   if (dst.side === 'box' && dst.index >= Math.floor(chest.elapsed)) {
     packNote('Fouille en cours');
+    return;
+  }
+  if (v.kind === 'ammo' && (tap || to[dst.index]?.kind === 'ammo')) {
+    transferRounds(
+      from,
+      src.index,
+      to,
+      tap ? -1 : dst.index,
+      v.n,
+      to === r.pack ? 6 : Math.floor(chest.elapsed),
+    );
     return;
   }
   if (dst.index < 0) {
@@ -11115,6 +11152,7 @@ function stationPointer(e, x, y) {
       y,
       sx: x,
       sy: y,
+      action: refugeButton(u, x, y),
       src,
       round:
         u.kind === 'load' && x >= 20 && x < 22 + Math.min(6, reserves(r)) * 20 && y > 107 && y < 144,
@@ -11127,6 +11165,7 @@ function stationPointer(e, x, y) {
   if (u.kind === 'eye') operateSocket(r, u, k, x, y);
   if (k === 'pointerup') {
     u.drag = null;
+    if (d.action && d.action === refugeButton(u, x, y)) refugeRounds(r, d.action);
     if (d.src) {
       const dst = slotAt(u, x, y);
       if (dst || Math.hypot(x - d.sx, y - d.sy) < 6) moveSlot(r, u, d.src, dst);
@@ -11305,15 +11344,35 @@ function drawStation(g, r, t, art) {
       icon({ kind: 'bag' }, left + 70, 78);
       label(left + 70, 109, 'Équipe le sac', cream, 9);
     }
-    label(12, 150, chest ? 'Glisse ou touche pour transférer' : 'Glisse pour ranger', cream, 9, 'left');
-    label(
-      12,
-      166,
-      chest ? 'Soin · toucher pour utiliser' : 'Balles · toucher pour recharger',
-      mint,
-      8,
-      'left',
-    );
+    if (chest && u.a.k === 'kit' && chest.elapsed >= 6 && r.bag) {
+      shell(16, 159);
+      label(50, 154, 'RÉSERVE', gold, 8);
+      label(50, 168, String(countRounds(chest.slots)), cream, 11);
+      for (const [x, title, n] of [
+        [88, 'Déposer', reserves(r)],
+        [164, 'Prendre', countRounds(chest.slots)],
+      ]) {
+        plate(x, 144, 72, 29, n ? '#173532' : ink, n ? mint : steel);
+        label(x + 36, 162, title + ' ' + Math.min(6, n), n ? cream : rim, 9);
+      }
+    } else {
+      label(
+        12,
+        150,
+        chest ? 'Glisse ou touche pour transférer' : 'Glisse pour ranger',
+        cream,
+        9,
+        'left',
+      );
+      label(
+        12,
+        166,
+        chest ? 'Soin · toucher pour utiliser' : 'Balles · toucher pour recharger',
+        mint,
+        8,
+        'left',
+      );
+    }
     if (d?.src) {
       const a = d.src.side === 'pack' ? r.pack : chest.slots;
       icon(a[d.src.index], d.x, d.y);
@@ -11451,6 +11510,17 @@ function driveState(r) {
     hit = u >= 0.72 && u < 0.91;
   return { id, on, t, u, warn, hit, pulse: Math.sin(u * 2 * Math.PI), lane: Math.floor(t / period) % 2 };
 }
+// Both barriers span the heart's horizontal axis. A ray that misses
+// the near vertical edge travels farther away from that axis afterwards.
+function heartExposed(x, y) {
+  for (const [left, top, width, height] of rearCover[3]) {
+    const edge = left < 160 ? left + width : left;
+    if (edge < 160 ? x > edge : x < edge) continue;
+    const crossing = 112 + ((y - 112) * (edge - 160)) / (x - 160);
+    if (crossing >= top && crossing <= top + height) return false;
+  }
+  return true;
+}
 function driveStep(r, dt) {
   const s = driveState(r);
   if (!s.on) return;
@@ -11485,7 +11555,11 @@ function driveStep(r, dt) {
         dx = pulse * dt * 54;
         break;
       case 3:
-        damage = u > 0.48 && u < 0.95 && Math.abs(Math.hypot(x - 160, y - 112) - (u - 0.48) * 242) < 4;
+        damage =
+          u > 0.48 &&
+          u < 0.95 &&
+          Math.abs(Math.hypot(x - 160, y - 112) - (u - 0.48) * 242) < 4 &&
+          heartExposed(x, y);
         break;
       case 4:
         damage = hit && Math.abs(x - (lane ? 178 : 138)) < 24 && y > 94 && y < 152;
@@ -11551,9 +11625,14 @@ function drawDrive(g, r, art) {
     for (let a = 0; a < h; a += 7)
       for (let b of [x, x + w - 2]) box(b, y + a, 2, 4, warn || hit ? hot : rim);
   }
-  function ring(x, y, radius, hue) {
-    for (let j = 0; j < 105; j++)
-      box(x + radius * Math.cos(j * 0.06), y + radius * Math.sin(j * 0.06), 2, 2, hue);
+  function ring(x, y, radius, hue, visible) {
+    const steps = Math.max(105, Math.ceil(radius * Math.PI));
+    for (let j = 0; j < steps; j++) {
+      const angle = (j * 2 * Math.PI) / steps;
+      const px = x + radius * Math.cos(angle),
+        py = y + radius * Math.sin(angle);
+      if (!visible || visible(px, py)) box(px, py, 2, 2, hue);
+    }
   }
   const theta = on ? t : 0;
   // Twin supply trunks terminate on the actual socket on the service side.
@@ -11654,7 +11733,7 @@ function drawDrive(g, r, art) {
     oval(160, 112, z, z, '#971f31');
     oval(160, 112, z - 6, z - 6, '#361626');
     for (let j = 0; j < 3; j++) box(153 + j * 6, 109, 3, 7, cream);
-    if (u > 0.48 && u < 0.95) ring(160, 112, (u - 0.48) * 242, red);
+    if (u > 0.48 && u < 0.95) ring(160, 112, (u - 0.48) * 242, red, heartExposed);
     else if (on) glow(160, 112, z + 18, red);
     plate(22, 25, 86, 33, ink);
     for (let j = 0; j < 84; j++)

@@ -35,7 +35,10 @@ function equipped(r) {
   return r.pack.find((a) => a && ['gun', 'nailer'].includes(a.kind));
 }
 function reserves(r) {
-  return r.pack.reduce((n, a) => n + (a?.kind === 'ammo' ? a.n : 0), 0);
+  return countRounds(r.pack);
+}
+function countRounds(slots) {
+  return slots.reduce((n, a) => n + (a?.kind === 'ammo' ? a.n : 0), 0);
 }
 function packStart(r, keep = false) {
   station = null;
@@ -48,7 +51,9 @@ function packStart(r, keep = false) {
   const kit = [];
   if (!r.bag) kit.push(item('bag'));
   if (!r.gun) kit.push(item('gun'));
-  kit.push(item('ammo', 18));
+  // Rebuild the gear tray without discarding rounds left in the refuge.
+  const stored = countRounds(r.boxes?.kit?.slots ?? []);
+  kit.push(item('ammo', Math.max(18, stored)));
   for (let j = 0; j < 3; j++)
     if ((r.savedTools | 1) & (1 << j) && !(r.tools & (1 << j))) kit.push(item(packTools[j]));
   r.boxes = { kit: { slots: fillSlots(kit), elapsed: 0 } };
@@ -155,6 +160,40 @@ function slotAt(u, x, y) {
   if (col < 0 || col > 2 || row < 0 || row > 1) return;
   return { side, index: col + row * 3 };
 }
+// A tap stacks automatically. A drag can also place a separate pile in an empty slot.
+function transferRounds(from, source, to, target, amount, visible) {
+  if (target < 0) target = to.findIndex((a, j) => j < visible && a?.kind === 'ammo');
+  if (target < 0) target = to.findIndex((a, j) => j < visible && !a);
+  if (target < 0) return packNote(visible < 6 ? 'Fouille en cours' : 'Aucune place libre');
+  const pile = from[source];
+  const n = Math.min(amount, pile.n);
+  to[target] ??= item('ammo');
+  to[target].n += n;
+  if (station) station.messageTime = 0;
+  pile.n -= n;
+  if (!pile.n) from[source] = null;
+  clank(212, 0.1);
+}
+function refugeButton(u, x, y) {
+  if (u.kind !== 'box' || u.a.k !== 'kit' || y < 143 || y > 175) return;
+  if (x >= 90 && x < 162) return 'store';
+  if (x >= 166 && x < 240) return 'take';
+}
+function refugeRounds(r, action) {
+  if (!r.bag) return packNote('Prends le sac en premier');
+  const chest = r.boxes.kit;
+  if (chest.elapsed < 6) return packNote('Fouille en cours');
+  const store = action === 'store';
+  const [from, to] = store ? [r.pack, chest.slots] : [chest.slots, r.pack];
+  let left = Math.min(6, countRounds(from));
+  if (!left) return packNote(store ? 'Aucune balle dans le sac' : 'Réserve vide');
+  for (let i = 0; i < from.length && left; i++) {
+    if (from[i]?.kind !== 'ammo') continue;
+    const n = Math.min(left, from[i].n);
+    transferRounds(from, i, to, -1, n, 6);
+    left -= n;
+  }
+}
 function moveSlot(r, u, src, dst) {
   const chest = u.kind === 'box' ? r.boxes[u.a.k] : null;
   const from = src.side === 'pack' ? r.pack : chest.slots;
@@ -185,23 +224,21 @@ function moveSlot(r, u, src, dst) {
     else packNote(v.kind === 'eye' ? 'À déposer au refuge' : 'Glisse pour ranger');
     return;
   }
-  if (tap && v.kind === 'ammo') {
-    const stack = (src.side === 'pack' ? chest.slots : r.pack).find(
-      (q, j) => q?.kind === 'ammo' && q.n < 24 && (src.side === 'box' || j < Math.floor(chest.elapsed)),
-    );
-    if (stack) {
-      const count = Math.min(v.n, 24 - stack.n);
-      stack.n += count;
-      v.n -= count;
-      if (!v.n) from[src.index] = null;
-      clank(212, 0.1);
-      return;
-    }
-  }
   if (tap) dst = { side: src.side === 'pack' ? 'box' : 'pack', index: -1 };
   const to = dst.side === 'pack' ? r.pack : chest.slots;
   if (dst.side === 'box' && dst.index >= Math.floor(chest.elapsed)) {
     packNote('Fouille en cours');
+    return;
+  }
+  if (v.kind === 'ammo' && (tap || to[dst.index]?.kind === 'ammo')) {
+    transferRounds(
+      from,
+      src.index,
+      to,
+      tap ? -1 : dst.index,
+      v.n,
+      to === r.pack ? 6 : Math.floor(chest.elapsed),
+    );
     return;
   }
   if (dst.index < 0) {
@@ -341,6 +378,7 @@ function stationPointer(e, x, y) {
       y,
       sx: x,
       sy: y,
+      action: refugeButton(u, x, y),
       src,
       round:
         u.kind === 'load' && x >= 20 && x < 22 + Math.min(6, reserves(r)) * 20 && y > 107 && y < 144,
@@ -353,6 +391,7 @@ function stationPointer(e, x, y) {
   if (u.kind === 'eye') operateSocket(r, u, k, x, y);
   if (k === 'pointerup') {
     u.drag = null;
+    if (d.action && d.action === refugeButton(u, x, y)) refugeRounds(r, d.action);
     if (d.src) {
       const dst = slotAt(u, x, y);
       if (dst || Math.hypot(x - d.sx, y - d.sy) < 6) moveSlot(r, u, d.src, dst);

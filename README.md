@@ -58,7 +58,9 @@ Déplace-toi avec les flèches ou ZQSD. Sur téléphone, utilise le stick à gau
 | Riposter pendant une manipulation | Espace | TIR |
 | Déposer les yeux au centre du refuge | Maintenir E | Maintenir AGIR |
 
-Commence par équiper le sac dans le coffre du refuge. Touche les objets révélés ou glisse-les vers une case. Une arme occupe une case, chaque œil aussi. Glisse les cartouches une par une dans la fente. Le clic maintenu vise et tire, Espace vise automatiquement. Les manipulations ralentissent le temps et tu peux reprendre une extraction interrompue tant que tu survis à la sortie.
+Commence par équiper le sac dans le coffre du refuge. Touche les objets révélés ou glisse-les vers une case. Une arme occupe une case, chaque œil aussi. Les balles se cumulent dans une case. Au refuge, une fois la fouille terminée, tu peux déposer ou reprendre jusqu’à six balles à la fois. Le coffre conserve les balles après une extraction ou une mort et se réapprovisionne à hauteur de 18 si nécessaire. Dans la salle IV, abrite-toi derrière les murs pour éviter l’onde du Cœur.
+
+Glisse les cartouches une par une dans la fente. Le clic maintenu vise et tire, Espace vise automatiquement. Les manipulations ralentissent le temps et tu peux reprendre une extraction interrompue tant que tu survis à la sortie.
 
 Les mécanismes sont dans [drives.js](src/revers/drives.js), les interactions dans [pack.js](src/revers/pack.js) et le dessin des manipulations dans [panels.js](src/revers/panels.js).
 

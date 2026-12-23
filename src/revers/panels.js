@@ -109,15 +109,35 @@ function drawStation(g, r, t, art) {
       icon({ kind: 'bag' }, left + 70, 78);
       label(left + 70, 109, 'Équipe le sac', cream, 9);
     }
-    label(12, 150, chest ? 'Glisse ou touche pour transférer' : 'Glisse pour ranger', cream, 9, 'left');
-    label(
-      12,
-      166,
-      chest ? 'Soin · toucher pour utiliser' : 'Balles · toucher pour recharger',
-      mint,
-      8,
-      'left',
-    );
+    if (chest && u.a.k === 'kit' && chest.elapsed >= 6 && r.bag) {
+      shell(16, 159);
+      label(50, 154, 'RÉSERVE', gold, 8);
+      label(50, 168, String(countRounds(chest.slots)), cream, 11);
+      for (const [x, title, n] of [
+        [88, 'Déposer', reserves(r)],
+        [164, 'Prendre', countRounds(chest.slots)],
+      ]) {
+        plate(x, 144, 72, 29, n ? '#173532' : ink, n ? mint : steel);
+        label(x + 36, 162, title + ' ' + Math.min(6, n), n ? cream : rim, 9);
+      }
+    } else {
+      label(
+        12,
+        150,
+        chest ? 'Glisse ou touche pour transférer' : 'Glisse pour ranger',
+        cream,
+        9,
+        'left',
+      );
+      label(
+        12,
+        166,
+        chest ? 'Soin · toucher pour utiliser' : 'Balles · toucher pour recharger',
+        mint,
+        8,
+        'left',
+      );
+    }
     if (d?.src) {
       const a = d.src.side === 'pack' ? r.pack : chest.slots;
       icon(a[d.src.index], d.x, d.y);

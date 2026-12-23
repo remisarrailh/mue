@@ -30,6 +30,17 @@ function driveState(r) {
     hit = u >= 0.72 && u < 0.91;
   return { id, on, t, u, warn, hit, pulse: Math.sin(u * 2 * Math.PI), lane: Math.floor(t / period) % 2 };
 }
+// Both barriers span the heart's horizontal axis. A ray that misses
+// the near vertical edge travels farther away from that axis afterwards.
+function heartExposed(x, y) {
+  for (const [left, top, width, height] of rearCover[3]) {
+    const edge = left < 160 ? left + width : left;
+    if (edge < 160 ? x > edge : x < edge) continue;
+    const crossing = 112 + ((y - 112) * (edge - 160)) / (x - 160);
+    if (crossing >= top && crossing <= top + height) return false;
+  }
+  return true;
+}
 function driveStep(r, dt) {
   const s = driveState(r);
   if (!s.on) return;
@@ -64,7 +75,11 @@ function driveStep(r, dt) {
         dx = pulse * dt * 54;
         break;
       case 3:
-        damage = u > 0.48 && u < 0.95 && Math.abs(Math.hypot(x - 160, y - 112) - (u - 0.48) * 242) < 4;
+        damage =
+          u > 0.48 &&
+          u < 0.95 &&
+          Math.abs(Math.hypot(x - 160, y - 112) - (u - 0.48) * 242) < 4 &&
+          heartExposed(x, y);
         break;
       case 4:
         damage = hit && Math.abs(x - (lane ? 178 : 138)) < 24 && y > 94 && y < 152;
@@ -130,9 +145,14 @@ function drawDrive(g, r, art) {
     for (let a = 0; a < h; a += 7)
       for (let b of [x, x + w - 2]) box(b, y + a, 2, 4, warn || hit ? hot : rim);
   }
-  function ring(x, y, radius, hue) {
-    for (let j = 0; j < 105; j++)
-      box(x + radius * Math.cos(j * 0.06), y + radius * Math.sin(j * 0.06), 2, 2, hue);
+  function ring(x, y, radius, hue, visible) {
+    const steps = Math.max(105, Math.ceil(radius * Math.PI));
+    for (let j = 0; j < steps; j++) {
+      const angle = (j * 2 * Math.PI) / steps;
+      const px = x + radius * Math.cos(angle),
+        py = y + radius * Math.sin(angle);
+      if (!visible || visible(px, py)) box(px, py, 2, 2, hue);
+    }
   }
   const theta = on ? t : 0;
   // Twin supply trunks terminate on the actual socket on the service side.
@@ -233,7 +253,7 @@ function drawDrive(g, r, art) {
     oval(160, 112, z, z, '#971f31');
     oval(160, 112, z - 6, z - 6, '#361626');
     for (let j = 0; j < 3; j++) box(153 + j * 6, 109, 3, 7, cream);
-    if (u > 0.48 && u < 0.95) ring(160, 112, (u - 0.48) * 242, red);
+    if (u > 0.48 && u < 0.95) ring(160, 112, (u - 0.48) * 242, red, heartExposed);
     else if (on) glow(160, 112, z + 18, red);
     plate(22, 25, 86, 33, ink);
     for (let j = 0; j < 84; j++)
