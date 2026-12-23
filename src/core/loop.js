@@ -24,13 +24,15 @@ function endFrame(dt) {
   if (s.walk && underground()) {
     breeze(0);
     for (let left = dt; left > 0; left -= 0.012) {
+      if (behind() && crossing(net.rear)) break;
       if (behind()) rearStep(Math.min(left, 0.012));
       else mineStep(Math.min(left, 0.012));
     }
     pitResolution(Math.min(6, Math.max(3, Math.ceil((world.clientWidth * devicePixelRatio) / 320))));
     pen.save();
     pen.scale(pitScale, pitScale);
-    if (behind()) drawRear(pen, worldClock);
+    if (behind() && crossing(net.rear)) drawCrossing(pen, net.rear, dt);
+    else if (behind()) drawRear(pen, worldClock);
     else if (hero) drawPit(pen, worldClock);
     pen.restore();
     return;

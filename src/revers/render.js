@@ -234,7 +234,7 @@ function drawRear(g, t, preview = false) {
       box(x - 4, 45, 10, 1, '#45736b');
       if (r.banked.includes(k)) {
         glow(x, 32, 16, mint);
-        eye(x, 32, 6, reverseRooms.find((q) => q[1] === k)[3]);
+        if (preview !== 'crossing') eye(x, 32, 6, reverseRooms.find((q) => q[1] === k)[3]);
       }
     }
     plate(223, 52, 47, 26, '#34222a');
@@ -246,50 +246,52 @@ function drawRear(g, t, preview = false) {
       box(159 + 30 * Math.cos(a), 104 + 15 * Math.sin(a), 3, 2, mint);
     }
     glow(160, 105, 28, mint);
-    label(160, 108, r.banked.length + ' / 8', cream, 10);
-    label(160, 85, r.banked.length === 8 ? 'À L’ABRI' : 'EXTRACTION', mint, 8);
+    if (preview !== 'crossing') label(160, 108, r.banked.length + ' / 8', cream, 10);
+    if (preview !== 'crossing')
+      label(160, 85, r.banked.length === 8 ? 'À L’ABRI' : 'EXTRACTION', mint, 8);
   }
-  rearExits(i).forEach((to, j) => {
-    if (to < 0) return;
-    const x = [160, 312, 160, 7][j],
-      y = [47, 115, 179, 115][j],
-      locked = to === 4 && refugeLocked(r),
-      c = locked ? red : to === 4 ? mint : reverseRooms[to][3];
-    if (j % 2) {
-      box(x - 8, y - 22, 17, 44, '#141520');
-      for (let v of [-1, 1]) {
-        plate(x - 7, y + v * 21 - 3, 15, 7, steel);
-        box(x - 4, y + v * 21, 10, 2, c);
+  if (preview !== 'crossing')
+    rearExits(i).forEach((to, j) => {
+      if (to < 0) return;
+      const x = [160, 312, 160, 7][j],
+        y = [47, 115, 179, 115][j],
+        locked = to === 4 && refugeLocked(r),
+        c = locked ? red : to === 4 ? mint : reverseRooms[to][3];
+      if (j % 2) {
+        box(x - 8, y - 22, 17, 44, '#141520');
+        for (let v of [-1, 1]) {
+          plate(x - 7, y + v * 21 - 3, 15, 7, steel);
+          box(x - 4, y + v * 21, 10, 2, c);
+        }
+      } else {
+        box(x - 22, j === 0 ? 16 : 176, 44, j === 0 ? 40 : 22, '#10131c');
+        for (let u of [-1, 1]) {
+          plate(x + u * 21 - 3, j === 0 ? 17 : 174, 7, j === 0 ? 40 : 24, steel);
+          box(x + u * 20, j === 0 ? 27 : 177, 2, 18, c);
+        }
       }
-    } else {
-      box(x - 22, j === 0 ? 16 : 176, 44, j === 0 ? 40 : 22, '#10131c');
-      for (let u of [-1, 1]) {
-        plate(x + u * 21 - 3, j === 0 ? 17 : 174, 7, j === 0 ? 40 : 24, steel);
-        box(x + u * 20, j === 0 ? 27 : 177, 2, 18, c);
-      }
-    }
-    if (locked) {
-      const cy = j === 2 ? 176 : y;
-      for (let k = -2; k <= 2; k++) {
-        if (j % 2) plate(x - 7, cy + k * 8 - 4, 15, 8, steel, rim);
-        else plate(x + k * 8 - 4, cy - 7, 8, 15, steel, rim);
-      }
-      plate(x - 8, cy - 8, 17, 17, ink, red);
-      eye(x, cy, 6, red);
-      line(x - 6, cy + 6, x + 6, cy - 6, 2, red);
-    } else arrow(x, y, j, c);
-    glow(x, y, 18, c);
-    if (base)
-      label(
-        j === 1 ? 298 : j === 3 ? 21 : x,
-        j === 0 ? 33 : y - 8,
-        reverseRooms[to][0].split(' ')[0],
-        c,
-        7,
-      );
-    else if (to === 4)
-      label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, locked ? 'FERMÉ' : 'ABRI', c, 7);
-  });
+      if (locked) {
+        const cy = j === 2 ? 176 : y;
+        for (let k = -2; k <= 2; k++) {
+          if (j % 2) plate(x - 7, cy + k * 8 - 4, 15, 8, steel, rim);
+          else plate(x + k * 8 - 4, cy - 7, 8, 15, steel, rim);
+        }
+        plate(x - 8, cy - 8, 17, 17, ink, red);
+        eye(x, cy, 6, red);
+        line(x - 6, cy + 6, x + 6, cy - 6, 2, red);
+      } else arrow(x, y, j, c);
+      glow(x, y, 18, c);
+      if (base)
+        label(
+          j === 1 ? 298 : j === 3 ? 21 : x,
+          j === 0 ? 33 : y - 8,
+          reverseRooms[to][0].split(' ')[0],
+          c,
+          7,
+        );
+      else if (to === 4)
+        label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, locked ? 'FERMÉ' : 'ABRI', c, 7);
+    });
   drawCover(r, art);
   // Use a soft pool of light around the explorer and drifting sparks.
   const shade = g.createRadialGradient(r.x, r.y - 10, 32, r.x, r.y - 10, 235);

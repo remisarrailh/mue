@@ -41,6 +41,7 @@ function boot() {
     if (
       location.hash === '#colonne' ||
       [
+        '#envol',
         '#revers',
         '#mine',
         '#foret',
@@ -66,6 +67,7 @@ function boot() {
       lens = { x: 2400, z: 1, target: 2 };
       if (
         [
+          '#envol',
           '#revers',
           '#mine',
           '#foret',
@@ -131,6 +133,7 @@ function boot() {
     $('demo').hidden = false;
   }
   if (net.rear) migratePack(net.rear);
+  if (location.hash === '#envol' && net.rear) restartCrossing(net.rear);
   railInit();
   $('sound').textContent = sound ? 'Son ✓' : 'Son ×';
   group.forEach((o, i) => {
@@ -220,20 +223,20 @@ function boot() {
   group.forEach((o) => (o.cv.hidden = true));
   world.hidden = false;
   $('zoom').textContent = '＋ Machine';
-  if (!resumed && ['#revers', '#mine', '#foret'].includes(location.hash))
+  if (!resumed && ['#envol', '#revers', '#mine', '#foret'].includes(location.hash))
     Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
-  if (!resumed && ['#revers', '#mine', '#eveil', '#foret'].includes(location.hash)) {
+  if (!resumed && ['#envol', '#revers', '#mine', '#eveil', '#foret'].includes(location.hash)) {
     limbs().done.fill(true);
     net.exterior = true;
     retina().locks.fill(true);
     retina().entered = true;
     ending().here = true;
   }
-  if (!resumed && ['#mine', '#revers'].includes(location.hash)) {
+  if (!resumed && ['#mine', '#envol', '#revers'].includes(location.hash)) {
     Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
-    if (location.hash === '#revers') {
+    if (['#envol', '#revers'].includes(location.hash)) {
       Object.assign(group[0].state, { off: true, door: 1, vent: 2.12, fast: false });
       group[0].load({ ...group[0].stash, mode: 'ready' });
       net.input = net.serum = 0;
@@ -246,6 +249,10 @@ function boot() {
         crossed: true,
       });
       enterRear();
+      if (location.hash === '#envol') {
+        net.rear.banked = [0, 1, 2, 3, 4, 5, 6, 7];
+        restartCrossing(net.rear);
+      }
     }
   }
   if (net.awakening?.here && unlockedHull()) {

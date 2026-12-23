@@ -109,7 +109,7 @@ function rearReset(r, keep = false) {
   );
   packStart(r, keep);
   if (secured === 8) {
-    rearSay('Les huit yeux sont à l’abri.', 4);
+    restartCrossing(r);
     clank(330, 1.3);
     clank(495, 1.6);
   }
@@ -494,6 +494,10 @@ function rearStep(dt) {
 }
 function rearKey(e, down) {
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (crossing(net.rear)) {
+    if (down && !e.repeat && e.code === 'KeyR' && net.rear.crossingTime > 38) restartCrossing(net.rear);
+    return true;
+  }
   if (down && net.rear.down) {
     e.preventDefault();
     if (e.code === 'Enter' && !e.repeat) newRearLife(net.rear);
@@ -527,6 +531,13 @@ function rearKey(e, down) {
 }
 function rearInput(e, x, y) {
   const id = e.pointerId;
+  if (crossing(net.rear)) {
+    if ((e.type === 'pointerdown' || e.type === 'pointerup') && sound && fxAudio?.state === 'suspended')
+      fxAudio.resume();
+    if (e.type === 'pointerdown' && x > 255 && y > 169 && net.rear.crossingTime > 38)
+      restartCrossing(net.rear);
+    return;
+  }
   if (net.rear.down) {
     if (e.type === 'pointerdown' && x >= 72 && x <= 248 && y >= 123 && y <= 158) newRearLife(net.rear);
     return;
