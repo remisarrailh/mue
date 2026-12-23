@@ -824,6 +824,7 @@ function hullInput(e) {
     id = e.pointerId;
   if (o.mode === 'inside') {
     if (e.type === 'pointerdown') world.setPointerCapture(id);
+    if (onSilkRoad()) return silkInput(e, (x * 2) / 3, (y * 2) / 3);
     if (screenGesture(e, o, x, y)) return;
     eyeControl(e, x / 3, y / 3);
     return;

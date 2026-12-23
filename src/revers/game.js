@@ -494,6 +494,7 @@ function rearStep(dt) {
 }
 function rearKey(e, down) {
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (onSilkRoad()) return silkKey(e, down);
   if (crossing(net.rear)) {
     if (down && !e.repeat && e.code === 'KeyR' && net.rear.crossingTime > 41) restartCrossing(net.rear);
     return true;

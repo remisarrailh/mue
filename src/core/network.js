@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id),
   copy = structuredClone,
   storeKey = 'lamue.collecteur.v1',
   demo = [
+    '#chenille',
     '#envol',
     '#revers',
     '#mine',

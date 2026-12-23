@@ -31,7 +31,8 @@ function endFrame(dt) {
     pitResolution(Math.min(6, Math.max(3, Math.ceil((world.clientWidth * devicePixelRatio) / 320))));
     pen.save();
     pen.scale(pitScale, pitScale);
-    if (behind() && crossing(net.rear)) drawCrossing(pen, net.rear, dt);
+    if (onSilkRoad()) silkFrame(pen, dt);
+    else if (behind() && crossing(net.rear)) drawCrossing(pen, net.rear, dt);
     else if (behind()) drawRear(pen, worldClock);
     else if (hero) drawPit(pen, worldClock);
     pen.restore();

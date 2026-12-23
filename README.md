@@ -44,7 +44,7 @@ Ajoute un fragment à l’URL, par exemple `src/index.html#mine`. La partie norm
 
 Après la révélation de la machine en 3D, utilise la molette ou pince l’écran à deux doigts pour reculer. Fais glisser la machine pour la tourner, puis zoome sur la face qui t’intéresse. L’écran arrière montre la zone de plateforme en cours.
 
-[Main](https://remisarrailh.github.io/mue/#main) · [Tendons](https://remisarrailh.github.io/mue/#tendons) · [Éveil](https://remisarrailh.github.io/mue/#eveil) · [Forêt](https://remisarrailh.github.io/mue/#foret) · [Mine](https://remisarrailh.github.io/mue/#mine) · [Le Revers](https://remisarrailh.github.io/mue/#revers)
+[Main](https://remisarrailh.github.io/mue/#main) · [Tendons](https://remisarrailh.github.io/mue/#tendons) · [Éveil](https://remisarrailh.github.io/mue/#eveil) · [Forêt](https://remisarrailh.github.io/mue/#foret) · [Mine](https://remisarrailh.github.io/mue/#mine) · [Le Revers](https://remisarrailh.github.io/mue/#revers) · [La route de soie](https://remisarrailh.github.io/mue/#chenille)
 
 ### Le Revers
 
@@ -71,6 +71,21 @@ Le refuge et les dépôts ne rendent aucun PV. Touche un soin dans le sac et ré
 Glisse les cartouches une par une dans la fente. Le clic maintenu vise et tire, Espace vise automatiquement. Les manipulations ralentissent le temps et tu peux reprendre une extraction interrompue tant que tu survis à la sortie.
 
 Les mécanismes sont dans [drives.js](src/revers/drives.js), les interactions dans [pack.js](src/revers/pack.js) et le dessin des manipulations dans [panels.js](src/revers/panels.js).
+
+### V · La route de soie
+
+Après la fuite, la campagne continue automatiquement sur la chenille. Le lien `#chenille` donne accès à la traversée avec une sauvegarde indépendante. Le lien `#envol` reste consacré à la cinématique.
+
+Utilise la molette, le pincement à deux doigts ou les quatre vues en haut de l’écran. Au clavier, les touches 1 à 4 sélectionnent directement la vue.
+
+- **À pied**, touche un segment ou marche avec les flèches. Une fois dessus, manipule son organe dans le sens indiqué.
+- **Corps**, fais glisser deux segments pour les échanger. Touche brièvement un organe pour jouer sa note.
+- **Désert**, regarde le relief des ruines et les obstacles. Touche le paysage pour demander un indice.
+- **Ciel**, observe et écoute les pierres. Touche le paysage pour réécouter le chant.
+
+La traversée comporte cinq obstacles et une montagne. La progression et le tissage sont sauvegardés. La scène intérieure du cocon clôt ce chapitre.
+
+Les étapes, gestes et mélodies sont dans [silk/game.js](src/silk/game.js), les vues et animations dans [silk/render.js](src/silk/render.js). La chenille partage son dessin avec la cinématique.
 
 </details>
 
