@@ -96,17 +96,10 @@ function driveStep(r, dt) {
     }
     if (dx && !(e === r && station) && !rearWall(r.room, x + dx, y, 5))
       e.x = Math.min(311, Math.max(9, x + dx));
-    if (!damage) continue;
-    if (e === r) rearHurt(r);
-    else if (!(e.burn > t)) {
-      e.hp -= 2;
-      e.hit = 0.12;
-      e.burn = t + 1;
-      rearBurst(x, y, redIV, 8);
-    }
+    // Parasites can be moved or slowed by machinery, but only player shots hurt them.
+    if (damage && e === r) rearHurt(r);
   }
 }
-const redIV = '#e34632';
 function drawDrive(g, r, art) {
   const { box, line, plate, oval, glow, cream, gold, mint, ink, steel, rim, red } = art;
   const { id, on, t, u, warn, hit, pulse, lane } = driveState(r);
