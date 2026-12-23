@@ -785,8 +785,8 @@ function screenGesture(e, o, x, y) {
     pts.set(e.pointerId, [x, y]);
     if (pts.size === 2) {
       const [[a, b], [c, d]] = [...pts.values()];
-      o.span = Math.hypot(a - c, b - d);
-      if (ending().walk && Math.min(b, d) < 450) {
+      o.span = behind() && Math.max(b, d) >= 381 ? 0 : Math.hypot(a - c, b - d);
+      if (ending().walk && !behind() && Math.min(b, d) < 450) {
         clearHands();
         return true;
       }

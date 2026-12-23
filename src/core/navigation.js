@@ -12,6 +12,7 @@ const gaze = [],
     [2570, 991],
   ];
 function awake(i) {
+  if (net.rear?.banked.includes(i)) return false;
   if (i === 0) return net.unlocked[1] && group[0].complete();
   if (i === 1) return net.unlocked[2];
   if (i === 2) return net.autonomous;
@@ -25,6 +26,14 @@ function nearEye(i, a, b) {
   return awake(i) && Math.hypot(a - u, b - v) < (i < 3 ? 22 : 39);
 }
 function iris(ctx, i, r, t) {
+  if (net.rear?.banked.includes(i)) {
+    ctx.fillStyle = '#100c12';
+    for (let j = -r; j <= r; j++) {
+      const h = Math.round(r * 0.7 * (1 - (j / r) ** 2));
+      ctx.fillRect(eyes[i][0] + j, eyes[i][1] - h, 1, h * 2 + 1);
+    }
+    return;
+  }
   let [a, b] = eyes[i],
     g = gaze[i] || [a + 22 * Math.sin(t * 0.84), b + 9 * Math.sin(t * 0.57)];
   let dx = g[0] - a,

@@ -274,7 +274,7 @@ landscape.height = 198;
 const landscapePen = landscape.getContext('2d');
 function platformWindow(p, t, size) {
   if (underground()) prepareTerrain();
-  const draw = underground() ? drawPit : drawForest;
+  const draw = behind() ? drawRear : underground() ? drawPit : drawForest;
   const focus = draw(landscapePen, t, true);
   // Follow the character through the peephole, then reveal the full viewport.
   const crop = 1 - smoothHull((size - 0.48) / 0.52);

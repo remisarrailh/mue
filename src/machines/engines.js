@@ -3554,7 +3554,8 @@ function build(id) {
     else draw();
     powerTap(ts / 1000);
     if (id === 0 && showMiner && !tray) drawCollectorMiner(x, ts / 1000);
-    if (awake(id) && !(id === 0 && tray)) iris(x, id, id === 2 ? 14 : 16, ts / 1000);
+    if ((awake(id) || net.rear?.banked.includes(id)) && !(id === 0 && tray))
+      iris(x, id, id === 2 ? 14 : 16, ts / 1000);
     if (ac) {
       master.gain.setTargetAtTime(
         !paused && active === id && mode == 'run' && sound ? 0.115 : 0,

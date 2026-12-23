@@ -156,7 +156,7 @@ function drawMiner(g, h, x, y, t, lamp) {
 
 function drawCollectorMiner(g, t) {
   const m = net.mine;
-  if (!m?.inside || m.y < 579) return;
+  if (behind() || !m?.inside || m.y < 579) return;
   // Same origin as the gate. Keep the entire sprite on screen at the left wall.
   const x = Math.max(9, Math.round(((m.x - 94) * 320) / 420));
   const y = Math.min(196, Math.round(((m.y - 564) * 198) / 260));

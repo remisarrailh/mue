@@ -40,9 +40,17 @@ function boot() {
     for (let j = 0; j < 620; j++) step(0.025);
     if (
       location.hash === '#colonne' ||
-      ['#mine', '#foret', '#eveil', '#tendons', '#volume', '#oeil', '#main', '#organes'].includes(
-        location.hash,
-      )
+      [
+        '#revers',
+        '#mine',
+        '#foret',
+        '#eveil',
+        '#tendons',
+        '#volume',
+        '#oeil',
+        '#main',
+        '#organes',
+      ].includes(location.hash)
     ) {
       Object.assign(net.h, {
         bolted: true,
@@ -57,9 +65,17 @@ function boot() {
       step(0.025);
       lens = { x: 2400, z: 1, target: 2 };
       if (
-        ['#mine', '#foret', '#eveil', '#tendons', '#volume', '#oeil', '#main', '#organes'].includes(
-          location.hash,
-        )
+        [
+          '#revers',
+          '#mine',
+          '#foret',
+          '#eveil',
+          '#tendons',
+          '#volume',
+          '#oeil',
+          '#main',
+          '#organes',
+        ].includes(location.hash)
       ) {
         let n = nerves();
         n.alive = true;
@@ -203,19 +219,33 @@ function boot() {
   group.forEach((o) => (o.cv.hidden = true));
   world.hidden = false;
   $('zoom').textContent = '＋ Machine';
-  if (!resumed && ['#mine', '#foret'].includes(location.hash))
+  if (!resumed && ['#revers', '#mine', '#foret'].includes(location.hash))
     Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
-  if (!resumed && ['#mine', '#eveil', '#foret'].includes(location.hash)) {
+  if (!resumed && ['#revers', '#mine', '#eveil', '#foret'].includes(location.hash)) {
     limbs().done.fill(true);
     net.exterior = true;
     retina().locks.fill(true);
     retina().entered = true;
     ending().here = true;
   }
-  if (!resumed && location.hash === '#mine') {
+  if (!resumed && ['#mine', '#revers'].includes(location.hash)) {
     Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
+    if (location.hash === '#revers') {
+      Object.assign(group[0].state, { off: true, door: 1, vent: 2.12, fast: false });
+      group[0].load({ ...group[0].stash, mode: 'ready' });
+      net.input = net.serum = 0;
+      Object.assign(net.mine, {
+        x: 570,
+        y: 824,
+        gear: 15,
+        reached: true,
+        finished: true,
+        crossed: true,
+      });
+      enterRear();
+    }
   }
   if (net.awakening?.here && unlockedHull()) {
     lens = { x: 1440, z: 1 / 3, target: -1 };

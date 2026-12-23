@@ -364,12 +364,13 @@ function mineStep(dt) {
   m.face = h.face;
   m.ground = h.ground;
   m.climb = h.climb;
-  if (h.x > 568 && h.y >= 816 && collector.door === 1 && !m.crossed) {
+  if (h.x > 568 && h.y >= 816 && collector.door === 1) {
     m.finished = true;
     m.crossed = true;
     clank(313, 1.3);
     clank(469, 1.9);
-    write();
+    enterRear();
+    return;
   }
   if (h.y >= 579 && !m.reached) {
     m.reached = true;

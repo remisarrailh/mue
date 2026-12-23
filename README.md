@@ -32,6 +32,7 @@ Les scripts JavaScript classiques partagent le même environnement global. [src/
 | [chamber](src/chamber/) | Vue 3D, tendons et interface démontable |
 | [forest](src/forest/) | Créatures, cycle jour et nuit, rendu de la forêt |
 | [mine](src/mine/) | Terrain destructible, ressources, fabrication et éclairage |
+| [revers](src/revers/) | Salles derrière les machines, fouille, combat et extraction des yeux |
 | [audio](src/audio/) | Musique des machines et ambiance de la forêt |
 
 La mise en page et les adaptations mobiles sont dans [game.css](src/game.css).
@@ -43,7 +44,9 @@ Ajoute un fragment à l’URL, par exemple `src/index.html#mine`. La partie norm
 
 Après la révélation de la machine en 3D, utilise la molette ou pince l’écran à deux doigts pour reculer. Fais glisser la machine pour la tourner, puis zoome sur la face qui t’intéresse. L’écran arrière montre la zone de plateforme en cours.
 
-[Main](https://remisarrailh.github.io/mue/#main) · [Tendons](https://remisarrailh.github.io/mue/#tendons) · [Éveil](https://remisarrailh.github.io/mue/#eveil) · [Forêt](https://remisarrailh.github.io/mue/#foret) · [Mine](https://remisarrailh.github.io/mue/#mine)
+[Main](https://remisarrailh.github.io/mue/#main) · [Tendons](https://remisarrailh.github.io/mue/#tendons) · [Éveil](https://remisarrailh.github.io/mue/#eveil) · [Forêt](https://remisarrailh.github.io/mue/#foret) · [Mine](https://remisarrailh.github.io/mue/#mine) · [Le Revers](https://remisarrailh.github.io/mue/#revers)
+
+Dans le Revers, déplace-toi avec les flèches ou ZQSD. Maintiens E pour fouiller, libérer un œil ou déposer ton butin au centre du refuge. Espace tire sur le parasite visible le plus proche. Un clic maintenu vise dans la direction du curseur. Sur écran tactile, utilise le stick à gauche et les commandes AGIR et TIR à droite. Pince dans la partie haute de l’écran pour retrouver la vue 3D.
 
 </details>
 

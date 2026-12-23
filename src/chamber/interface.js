@@ -21,6 +21,7 @@ function clearHands() {
   heldPart = null;
   forestKeys.clear();
   pads.clear();
+  rearTouches.clear();
 }
 function rebuildPanel() {
   if (pitScale && !(inEye() && underground())) pitResolution(0);

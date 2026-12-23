@@ -283,6 +283,7 @@ function useGrove() {
   write();
 }
 function walkInput(e, x, y) {
+  if (behind()) return rearInput(e,x,y);
   if (underground()) return mineInput(e, x, y);
   if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
   if (e.type === 'pointerdown') {
@@ -295,6 +296,7 @@ function walkInput(e, x, y) {
   if (e.type === 'pointerup' || e.type === 'pointercancel') pads.delete(e.pointerId);
 }
 function walkKey(e, down) {
+  if (inEye() && behind()) return rearKey(e,down);
   if (inEye() && underground()) return mineKey(e, down);
   let k = {
     KeyE: 'use',
