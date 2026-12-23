@@ -2968,6 +2968,7 @@ const tray=i=>[i%2?291:29,i<2?48:150]
 let heldPart,drops=[],jam,night=0,worldClock=0,lastUI='',forestKeys=new Set(),pads=new Map(),hero
 function clearHands(){digHand=null;heldPart=null;forestKeys.clear();pads.clear()}
 function rebuildPanel(){
+ if(pitScale&&!(inEye()&&underground()))pitResolution(0)
  let inside=inEye(),s=net.awakening,walking=inside&&s?.walk
  let key=[inside,s?.cut,walking,!!night].join()
  if(lastUI===key)return
@@ -3327,6 +3328,74 @@ function mineStep(dt){
  if(h.beat!==beat){h.beat=beat;clank(72,.43)}
  }
 }
+// Keep gameplay in 320 × 198 units, but rasterise text and scenery at display density.
+let pitScale=0
+function pitResolution(scale){
+ if(scale===pitScale)return
+ pitScale=scale
+ world.width=320*(scale||3);world.height=198*(scale||3)
+ world.style.imageRendering=scale?'auto':''
+ pen.imageSmoothingEnabled=false
+}
+const pitTiles=new Map()
+function terrainTiles(colors,lamp){
+ if(pitTiles.has(lamp))return pitTiles.get(lamp)
+ const sheet=document.createElement('canvas'),n=24
+ sheet.width=n*16;sheet.height=n*14
+ let c=sheet.getContext('2d')
+ for(let k=1;k<=13;k++)for(let variant=0;variant<16;variant++){
+ c.save();c.translate(variant*n,k*n)
+ c.beginPath();c.rect(0,0,n,n);c.clip()
+ let seed=pitHash(k,variant)
+ function rand(m){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed*m/4294967296)}
+ function fill(x,y,w,h,tint){c.fillStyle=tint;c.fillRect(x,y,w,h)}
+ function facet(x,y,w,h,dark,mid,bright){
+ for(let j=-h;j<=h;j++){
+ let a=Math.floor(w*(1-Math.abs(j/h)*.65))
+ fill(x-a,y+j,2*a+1,1,dark)
+ if(j<h-1&&j>-h)fill(x-a+1,y+j,Math.max(1,2*a-2),1,mid)
+ if(j<0)fill(x-a+1,y+j,Math.max(1,a-1),1,bright)
+ }
+ }
+ let [base,light]=colors[k===13?10:k],soil=k===9||k===5||k===6
+ if(k<=6){base=soil?'#292330':'#43262a';light=soil?'#40384b':'#623b32'}
+ fill(0,0,n,n,base);fill(0,0,23,23,light)
+ for(let j=0;j<9;j++){
+ let x=rand(n),y=rand(n)
+ fill(x,y,rand(5)+2,rand(2)+1,base)
+ fill(x,y+3,rand(4)+1,1,'#ffffff0d')
+ }
+ if(k===1||k===2){
+ let fiber=k===2
+ for(let j=0;j<3;j++){
+ let start=2+j*8
+ for(let y=0;y<24;y++){
+ let x=start+Math.round(Math.sin(y*.27)*Math.sin(variant+j)*(fiber?2:1))
+ fill(x,y,6,1,fiber?'#5e8139':'#8d4932')
+ fill(x+1,y,2,1,fiber?'#a1c85b':'#c07942')
+ }
+ fill(start,rand(19),2,4,fiber?'#c5de84':'#e59752')
+ }
+ }else if(k>=3&&k<=6){
+ let shade=['#544f60','#a4451e','#196b85','#883c31'][k-3]
+ let a=7+rand(10),b=8+rand(8)
+ facet(a,b,k===5?5:7,k===5?8:6,shade,oreColors[k-1],k===5?'#b8ffff':'#ffd89e')
+ if(variant%3)facet(a>11?5:18,5+rand(13),3,k===5?5:3,shade,oreColors[k-1],oreColors[k-1])
+ fill(a-2,b-3,2,2,'#fff6db')
+ }else if(k===11||k===12){
+ fill(1,1,22,22,base);fill(2,2,20,1,light)
+ for(let x of [3,18])for(let y of [3,18]){fill(x,y,3,3,'#15141c');fill(x,y,2,1,'#afa08b')}
+ fill(7,10,10,4,'#16131c');fill(7,14,10,1,light)
+ }else if(k===10||k===13){
+ if(k===13&&!lamp){fill(0,0,24,24,'#100e1b');fill(rand(12),rand(18),11,3,'#24203c');fill(rand(22),rand(22),2,2,'#73bcba')}
+ else{fill(0,4,24,16,'#b38969');fill(0,5,24,9,'#dabd92');fill(0,5,24,2,'#ffe5be');fill(rand(10),12,10,1,'#ae805e')}
+ }
+ c.restore()
+ }
+ pitTiles.set(lamp,sheet)
+ return sheet
+}
+
 function drawPit(g,t){
  let m=net.mine,h=hero,cx=Math.round(Math.max(0,Math.min(pitW*8-320,h.x-160))),cy=Math.round(Math.max(0,Math.min(pitFloor*8-174,h.y-95)))
  pitCam=[cx,cy]
@@ -3467,7 +3536,7 @@ function drawPit(g,t){
  r(left+25,py+11,4,18,ivory)
  line(left+34,py+11,left+42,py+26,4,ivory);line(left+42,py+26,left+50,py+11,4,ivory)
  }
- let lamp=!!(m.gear&4)
+ let lamp=!!(m.gear&4),tiles=terrainTiles(colors,lamp)
  for(let j=Math.floor(cy/8)-Math.ceil(17*reveal);j<Math.ceil((cy+198)/8)+6;j++)for(let i=reveal?0:Math.floor(cx/8);i<(reveal?pitW:Math.ceil((cx+320)/8));i++){
  let k=cellIII(i,j),x=i*8-cx,y=j*8-cy,q=pitHash(i,j)
  if(!k){
@@ -3476,33 +3545,21 @@ function drawPit(g,t){
  }
  continue
  }
- let [base,light]=colors[k===13?10:k]
- r(x,y,8,8,base);r(x,y,7,7,light)
- if(k===13&&!lamp){
- r(x,y,8,8,'#100e1b')
- r(x,y+q%5,6,2,'#24203c')
- r(x+q%6,y+3,1,1,'#73bcba')
- }else if(k===11||k===12){
- r(x+1,y+1,6,6,base);r(x+1,y+1,1,1,ivory);r(x+2,y+4,4,1,ink)
- }else if(k===10||k===13){r(x,y+3,8,2,'#ae875f');r(x,y+1,8,1,ivory)}
- else{
- for(let l=0;l<4;l++)r(x+((q>>l*3)&5),y+((q>>(l*3+9))&6),2,1,base)
- if(k===1||k===2){r(x+1,y,1,7,oreColors[k-1]);r(x+4,y,2,8,base)}
- if(k>=3&&k<=6){r(x+2,y+2,4,4,oreColors[k-1]);r(x+2,y+2,2,1,ivory)}
- if(k===8)r(x+1,y+1,5,1,Math.sin(t*5+i*.4+j)>.6?'#e4654c':'#a24348')
- }
+ let light=colors[k===13?10:k][1]
+ g.drawImage(tiles,(q%16)*24,k*24,24,24,x,y,8,8)
+ if(k===8&&Math.sin(t*5+i*.4+j)>.6)r(x+1,y+1,5,1,'#e4654c')
  if(j===7){r(x,y,8,2,'#84ab48');r(x+3,y-3,1,4,'#c7dd70')}
  if(j===7&&i>33&&i<42)r(x,y,8,2,'#b7d459')
- if(!cellIII(i,j-1))r(x,y,8,1,k<7?oreColors[k-1]:light)
+ if(!cellIII(i,j-1))r(x,y,8,.5,k<7?oreColors[k-1]:light)
  }
  let x=Math.round(h.x-cx),y=Math.round(h.y-cy),d=h.face
  if(h.y>160&&h.y<560){
- let strength=Math.min(1,(h.y-160)/140)
- for(let u=0;u<320;u+=4)for(let v=0;v<198;v+=4){
- let fall=Math.hypot(u-x,v-y+10)/(lamp?150:62)
- if(fall>.32){g.globalAlpha=Math.min(lamp?.58:.93,(fall-.32)*strength);r(u,v,4,4,ink)}
- }
- g.globalAlpha=1
+ let radius=lamp?150:62
+ let shadow=g.createRadialGradient(x,y-10,radius*.32,x,y-10,radius*1.25)
+ shadow.addColorStop(0,'rgba(13,11,20,0)')
+ shadow.addColorStop(1,lamp?'rgba(13,11,20,.58)':'rgba(13,11,20,.93)')
+ g.globalAlpha=Math.min(1,(h.y-160)/140)
+ r(0,0,320,198,shadow);g.globalAlpha=1
  }
  if(h.climb){
  r(x-1,0,2,y-10,'#c99d63')
@@ -3543,7 +3600,7 @@ function drawPit(g,t){
  panel(16,y,288,29,built?'#408077':ok?amber:'#5b4641')
  tool(32,y+13,i,built?blue:ivory)
  text(49,y+12,name,built?blue:ivory,10,'left')
- text(49,y+23,desc,'#c3aea3',8,'left')
+ text(49,y+23,desc,'#dfd1c5',8,'left')
  if(built)text(269,y+18,'ÉQUIPÉ',blue,10)
  else cost.forEach(([id,n],j)=>{let a=193+j*37;gem(a,y+14,id);text(a+7,y+17,n,m.bag[id]>=n?blue:'#ff8864',10,'left')})
  })
@@ -3552,8 +3609,9 @@ function drawPit(g,t){
  }
  let depth=Math.max(0,Math.floor(h.y/8)-7)
  if(reveal<.65){
- r(103,23,114,14,'#110e18df')
- text(160,33,depth+' m   ·   '+(h.y<168?'Racines':h.y<328?'Géodes':h.y<488?'Moelle':h.y<552?'Blindage':'Collecteur'),ivory)
+ let labelX=y<64?67:160
+ r(labelX-57,23,114,14,'#110e18df')
+ text(labelX,33,depth+' m   ·   '+(h.y<168?'Racines':h.y<328?'Géodes':h.y<488?'Moelle':h.y<552?'Blindage':'Collecteur'),ivory)
  }
  if(reveal<.85&&(h.until>t||h.y<66&&!Object.keys(m.holes).length)){
  panel(69,133,182,17,'#806344')
@@ -3563,9 +3621,12 @@ function drawPit(g,t){
  g.globalAlpha=[...pads.values()].includes(k)?.94:.78
  panel(x-16,157,33,34,'#977655')
  if(k==='dig')tool(x,174,0,amber)
- else for(let j=-6;j<=6;j++){
- if(k==='jump')r(x+j,168+Math.abs(j),2,3,ivory)
- else r(x+(k==='left'?-1:1)*(4-Math.abs(j)),174+j,3,2,ivory)
+ else{
+ let dx=k==='left'?1:-1
+ g.beginPath()
+ if(k==='jump'){g.moveTo(x-7,177);g.lineTo(x,170);g.lineTo(x+7,177)}
+ else {g.moveTo(x+3*dx,167);g.lineTo(x-4*dx,174);g.lineTo(x+3*dx,181)}
+ g.lineWidth=2;g.strokeStyle=ivory;g.stroke()
  }
  g.globalAlpha=1
  }
@@ -4156,8 +4217,10 @@ function endFrame(dt){
  if(s.walk&&underground()){
  breeze(0)
  for(let left=dt;left>0;left-=.012)mineStep(Math.min(left,.012))
- drawPit(g,worldClock)
- pen.imageSmoothingEnabled=false;pen.drawImage(innerCanvas,0,0,960,594)
+ pitResolution(Math.min(6,Math.max(3,Math.ceil(world.clientWidth*devicePixelRatio/320))))
+ pen.save();pen.scale(pitScale,pitScale)
+ drawPit(pen,worldClock)
+ pen.restore()
  return
  }
  breeze(night?hullUnit((night-2.45)/1.6):Number(s.walk))
