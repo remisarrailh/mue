@@ -46,7 +46,21 @@ Après la révélation de la machine en 3D, utilise la molette ou pince l’écr
 
 [Main](https://remisarrailh.github.io/mue/#main) · [Tendons](https://remisarrailh.github.io/mue/#tendons) · [Éveil](https://remisarrailh.github.io/mue/#eveil) · [Forêt](https://remisarrailh.github.io/mue/#foret) · [Mine](https://remisarrailh.github.io/mue/#mine) · [Le Revers](https://remisarrailh.github.io/mue/#revers)
 
-Dans le Revers, déplace-toi avec les flèches ou ZQSD. Maintiens E pour fouiller, libérer un œil ou déposer ton butin au centre du refuge. Espace tire sur le parasite visible le plus proche. Un clic maintenu vise dans la direction du curseur. Sur écran tactile, utilise le stick à gauche et les commandes AGIR et TIR à droite. Pince dans la partie haute de l’écran pour retrouver la vue 3D.
+### Le Revers
+
+Déplace-toi avec les flèches ou ZQSD. Sur téléphone, utilise le stick à gauche et pince dans le haut de l’écran pour retrouver la vue 3D.
+
+| Action | Clavier et souris | Tactile |
+| --- | --- | --- |
+| Ouvrir un coffre ou intervenir sur un œil | E | AGIR |
+| Ouvrir le sac | B ou I | SAC |
+| Charger une arme | R | CHARGE |
+| Riposter pendant une manipulation | Espace | TIR |
+| Déposer les yeux au centre du refuge | Maintenir E | Maintenir AGIR |
+
+Commence par équiper le sac dans le coffre du refuge. Touche les objets révélés ou glisse-les vers une case. Une arme occupe une case, chaque œil aussi. Glisse les cartouches une par une dans la fente. Le clic maintenu vise et tire, Espace vise automatiquement. Les manipulations ralentissent le temps et tu peux reprendre une extraction interrompue tant que tu survis à la sortie.
+
+Les mécanismes sont dans [drives.js](src/revers/drives.js), les interactions dans [pack.js](src/revers/pack.js) et le dessin des manipulations dans [panels.js](src/revers/panels.js).
 
 </details>
 

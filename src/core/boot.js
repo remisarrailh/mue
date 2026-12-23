@@ -130,6 +130,7 @@ function boot() {
     message('Démo · Sauvegarde séparée à partir de la forêt.', 6);
     $('demo').hidden = false;
   }
+  if (net.rear) migratePack(net.rear);
   railInit();
   $('sound').textContent = sound ? 'Son ✓' : 'Son ×';
   group.forEach((o, i) => {

@@ -1,0 +1,419 @@
+const packNames = {
+  bag: 'Sac',
+  gun: 'Fusil',
+  nailer: 'Cloueur',
+  ammo: 'Balles',
+  med: 'Soin',
+  pliers: 'Pince',
+  key: 'Clé',
+  saw: 'Scie',
+  eye: 'Œil',
+};
+const packTools = ['pliers', 'key', 'saw'];
+let station = null;
+function item(kind, n = 0) {
+  return { kind, n };
+}
+function fillSlots(list) {
+  return Array.from({ length: 6 }, (_, j) => list[j] ?? null);
+}
+function packSync(r) {
+  r.tools = 0;
+  r.carried = [];
+  let gun = null;
+  for (const a of r.pack) {
+    if (!a) continue;
+    const k = packTools.indexOf(a.kind);
+    if (k >= 0) r.tools |= 1 << k;
+    if (a.kind === 'eye') r.carried.push(a.n);
+    if (a.kind === 'gun' || a.kind === 'nailer') gun = a;
+  }
+  r.gun = !gun ? 0 : gun.kind === 'gun' ? 2 : 1;
+  r.ammo = gun?.n || 0;
+}
+function equipped(r) {
+  return r.pack.find((a) => a && ['gun', 'nailer'].includes(a.kind));
+}
+function reserves(r) {
+  return r.pack.reduce((n, a) => n + (a?.kind === 'ammo' ? a.n : 0), 0);
+}
+function packStart(r, keep = false) {
+  station = null;
+  if (!keep) {
+    r.bag = false;
+    r.pack = fillSlots([]);
+    r.cuts = {};
+  }
+  packSync(r);
+  const kit = [];
+  if (!r.bag) kit.push(item('bag'));
+  if (!r.gun) kit.push(item('gun'));
+  kit.push(item('ammo', 18));
+  for (let j = 0; j < 3; j++)
+    if ((r.savedTools | 1) & (1 << j) && !(r.tools & (1 << j))) kit.push(item(packTools[j]));
+  r.boxes = { kit: { slots: fillSlots(kit), elapsed: 0 } };
+  for (let i = 0; i < 9; i++) {
+    if (i === 4) continue;
+    for (let j = 0; j < 2; j++) {
+      const loot = r.loot[i][j];
+      const first = loot === 'shells' ? 'gun' : loot === 'nails' ? 'nailer' : loot;
+      const list = [
+        item(first, first === 'ammo' ? 12 : 0),
+        item('ammo', 6 + Math.floor(Math.random() * 5)),
+      ];
+      if (Math.random() < 0.45) list.push(item('med'));
+      r.boxes[i + ':' + j] = { slots: fillSlots(list), elapsed: 0 };
+    }
+  }
+}
+// Pre-inventory saves keep their carried eyes, tools and weapon.
+function migratePack(r) {
+  if (r.pack) return;
+  const old = [];
+  if (r.gun) old.push(item(r.gun === 1 ? 'nailer' : 'gun', Math.min(6, r.ammo)));
+  packTools.forEach((v, k) => {
+    if (r.tools & (1 << k)) old.push(item(v));
+  });
+  r.carried.forEach((k) => old.push(item('eye', k)));
+  const extra = r.ammo - (r.gun ? Math.min(r.ammo, 6) : 0);
+  const overflow = old.length === 6;
+  if (!overflow && extra) old.push(item('ammo', extra));
+  r.pack = fillSlots(old);
+  r.bag = !!old.length;
+  r.cuts = {};
+  packStart(r, true);
+  if (overflow && extra) r.boxes.kit.slots[0].n += extra;
+}
+function closeStation() {
+  station = null;
+  rearTouches.clear();
+  forestKeys.clear();
+}
+function openStation(kind, a) {
+  const r = net.rear;
+  if (kind === 'load' && !r.gun) {
+    rearSay('Il manque une arme');
+    return;
+  }
+  if (kind === 'load' && r.ammo >= 6) {
+    rearSay('Chargeur plein');
+    return;
+  }
+  if (kind === 'load' && !reserves(r)) {
+    rearSay('Aucune balle dans le sac');
+    return;
+  }
+  if (kind === 'pack' && !r.bag) {
+    rearSay('Le sac est dans le coffre du refuge');
+    return;
+  }
+  closeStation();
+  station = { kind, a, x: r.x < 160 ? 151 : 5 };
+  r.search = 0;
+  r.notice = 0;
+  clank(143, 0.11);
+}
+function packLabel(r, a) {
+  if (!r.bag) return 'Sac requis';
+  if (r.carried.length === 2 || !r.pack.includes(null)) return 'Sac plein';
+  if (!(r.tools & (1 << a.tool))) return rearTools[a.tool] + ' requise';
+  return '';
+}
+function rearInteract(r, a) {
+  if (!a || r.down) return;
+  if (a.k === 'eye') {
+    const need = packLabel(r, a);
+    if (need) {
+      rearSay(need);
+      return;
+    }
+    r.cuts[a.eye] ??= { clips: [0, 0, 0], turn: 0, passes: 0, pos: 0 };
+    openStation('eye', a);
+  } else if (!['save', 'exit'].includes(a.k)) openStation('box', a);
+}
+function stationStep(r, dt) {
+  const u = station;
+  if (u.kind === 'box') {
+    const b = r.boxes[u.a.k];
+    const before = Math.floor(b.elapsed);
+    b.elapsed = Math.min(6, b.elapsed + dt / (u.a.k === 'kit' ? 0.62 : 1.04));
+    if (Math.floor(b.elapsed) > before) clank(b.slots[before] ? 407 : 104, 0.08);
+  }
+  if (u.messageTime > 0) u.messageTime -= dt;
+  if (u.insert > 0) u.insert -= dt;
+}
+function packNote(text) {
+  station.message = text;
+  station.messageTime = 1.5;
+  clank(91, 0.1);
+}
+function slotAt(u, x, y) {
+  const side = u.kind === 'box' && x < 155 ? 'box' : 'pack';
+  const left = side === 'box' ? 10 : u.kind === 'box' ? 166 : 86;
+  const col = Math.floor((x - left) / 48),
+    row = Math.floor((y - 53) / 41);
+  if (col < 0 || col > 2 || row < 0 || row > 1) return;
+  return { side, index: col + row * 3 };
+}
+function moveSlot(r, u, src, dst) {
+  const chest = u.kind === 'box' ? r.boxes[u.a.k] : null;
+  const from = src.side === 'pack' ? r.pack : chest.slots;
+  const v = from[src.index];
+  if (!v) return;
+  if (v.kind === 'bag') {
+    r.bag = true;
+    from[src.index] = null;
+    packNote('Sac équipé');
+    return;
+  }
+  if (!r.bag) {
+    packNote('Prends le sac en premier');
+    return;
+  }
+  const tap = !dst || (dst.side === src.side && dst.index === src.index);
+  if (src.side === 'pack' && v.kind === 'med' && tap && r.hp < 5) {
+    r.hp = Math.min(5, r.hp + 2);
+    from[src.index] = null;
+    packNote('Soin +2');
+    return;
+  }
+  if (tap && !chest) {
+    if (v.kind === 'ammo') {
+      closeStation();
+      openStation('load');
+    } else if (v.kind === 'med') packNote('Santé pleine');
+    else packNote(v.kind === 'eye' ? 'À déposer au refuge' : 'Glisse pour ranger');
+    return;
+  }
+  if (tap && v.kind === 'ammo') {
+    const stack = (src.side === 'pack' ? chest.slots : r.pack).find(
+      (q, j) => q?.kind === 'ammo' && q.n < 24 && (src.side === 'box' || j < Math.floor(chest.elapsed)),
+    );
+    if (stack) {
+      const count = Math.min(v.n, 24 - stack.n);
+      stack.n += count;
+      v.n -= count;
+      if (!v.n) from[src.index] = null;
+      clank(212, 0.1);
+      return;
+    }
+  }
+  if (tap) dst = { side: src.side === 'pack' ? 'box' : 'pack', index: -1 };
+  const to = dst.side === 'pack' ? r.pack : chest.slots;
+  if (dst.side === 'box' && dst.index >= Math.floor(chest.elapsed)) {
+    packNote('Fouille en cours');
+    return;
+  }
+  if (dst.index < 0) {
+    dst.index = to.findIndex((a, k) => !a && (to === r.pack || k < Math.floor(chest.elapsed)));
+    if (to === r.pack && ['gun', 'nailer'].includes(v.kind) && r.gun)
+      dst.index = r.pack.indexOf(equipped(r));
+  }
+  if (dst.index < 0) {
+    packNote('Aucune place libre');
+    return;
+  }
+  const other = to[dst.index];
+  if (other?.kind === 'bag') {
+    packNote('Prends le sac en premier');
+    return;
+  }
+  if (from !== to && (other?.kind === 'eye' || v.kind === 'eye')) {
+    packNote('Œil à déposer au refuge');
+    return;
+  }
+  from[src.index] = other;
+  to[dst.index] = v;
+  if (r.pack.filter((q) => ['gun', 'nailer'].includes(q?.kind)).length > 1) {
+    from[src.index] = v;
+    to[dst.index] = other;
+    packNote('Échange les deux armes');
+    return;
+  }
+  packSync(r);
+  clank(242, 0.12);
+}
+function loadRound(r) {
+  const gun = equipped(r),
+    j = r.pack.findIndex((a) => a?.kind === 'ammo' && a.n > 0);
+  if (!gun || gun.n >= 6 || j < 0) return;
+  if (!--r.pack[j].n) r.pack[j] = null;
+  gun.n++;
+  station.insert = 0.18;
+  packSync(r);
+  clank(210 + gun.n * 34, 0.13);
+  write();
+  if (gun.n === 6 || !reserves(r)) {
+    closeStation();
+    rearSay(gun.n + ' / 6 chargées', 1);
+  }
+}
+function releaseSocket(r, a) {
+  r.pack[r.pack.indexOf(null)] = item('eye', a.eye);
+  packSync(r);
+  closeStation();
+  r.alarm = 1;
+  r.wave = 1.1;
+  r.siren = 0.6;
+  rearSay(
+    r.carried.length === 2 ? 'Deux yeux · rentre au centre' : 'Alarme · ramène l’œil au centre',
+    2.4,
+  );
+  clank(51, 1.2);
+  clank(131, 0.65);
+  rearBurst(a.x, a.y, '#ffb256', 20);
+  write();
+}
+function clipPoint(j, n) {
+  const a = -Math.PI / 2 + (j * Math.PI * 2) / 3;
+  return { x: 82 + Math.cos(a) * (29 + 19 * n), y: 94 + Math.sin(a) * (29 + 19 * n), a };
+}
+function operateSocket(r, u, kind, x, y) {
+  const a = u.a,
+    p = r.cuts[a.eye],
+    d = u.drag;
+  if (kind === 'pointerdown') {
+    if (a.tool === 0) {
+      d.clip = p.clips.findIndex((q, j) => q < 1 && rearDist(clipPoint(j, q), { x, y }) < 16);
+    } else if (a.tool === 1 && Math.abs(Math.hypot(x - 82, y - 94) - 35) < 21)
+      d.angle = Math.atan2(y - 94, x - 82);
+    else if (a.tool === 2 && Math.abs(x - (44 + 76 * p.pos)) < 26 && Math.abs(y - 115) < 27)
+      d.saw = true;
+    return;
+  }
+  if (kind !== 'pointermove') return;
+  if (d.clip >= 0) {
+    const j = d.clip,
+      c = clipPoint(j, 0);
+    const progress = ((x - c.x) * Math.cos(c.a) + (y - c.y) * Math.sin(c.a)) / 17;
+    p.clips[j] = Math.max(p.clips[j], hullUnit(progress));
+    if (p.clips[j] === 1) {
+      clank(370, 0.15);
+      d.clip = -1;
+    }
+  }
+  if (d.angle != null && Math.hypot(x - 82, y - 94) > 15) {
+    const angle = Math.atan2(y - 94, x - 82),
+      delta = angle - d.angle;
+    const last = p.turn;
+    p.turn = Math.max(0, last + Math.atan2(Math.sin(delta), Math.cos(delta)));
+    d.angle = angle;
+    if (Math.floor(last * 3) !== Math.floor(p.turn * 3)) clank(190, 0.06);
+  }
+  if (d.saw) {
+    p.pos = hullUnit((x - 44) / 76);
+    if (p.passes % 2 ? p.pos < 0.08 : p.pos > 0.92) {
+      p.passes++;
+      clank(113, 0.22);
+    }
+  }
+  if (p.clips.every((v) => v === 1) || p.turn >= Math.PI * 2 || p.passes >= 4) releaseSocket(r, a);
+}
+function stationPointer(e, x, y) {
+  const r = net.rear,
+    u = station,
+    id = e.pointerId,
+    k = e.type;
+  const small = ['eye', 'load'].includes(u.kind);
+  const ox = small ? u.x : 0;
+  x -= ox;
+  if (k === 'pointerdown') {
+    if (y > 145 && y < 181 && x > (small ? 98 : 245)) {
+      closeStation();
+      rearTouches.set(id, { k: 'fire' });
+      return;
+    }
+    if (y < 48 && x > (small ? 132 : 282)) {
+      closeStation();
+      return;
+    }
+    if (small && (x < 0 || x > 164)) {
+      closeStation();
+      rearTouches.set(id, { k: e.pointerType === 'mouse' ? 'aim' : 'fire', x: x + ox, y: y + 8 });
+      return;
+    }
+    if (u.drag) return;
+    const src = !small && slotAt(u, x, y);
+    if (src?.side === 'box' && src.index >= Math.floor(r.boxes[u.a.k].elapsed)) return;
+    u.drag = {
+      id,
+      x,
+      y,
+      sx: x,
+      sy: y,
+      src,
+      round:
+        u.kind === 'load' && x >= 20 && x < 22 + Math.min(6, reserves(r)) * 20 && y > 107 && y < 144,
+    };
+  }
+  const d = u.drag;
+  if (!d || d.id !== id) return;
+  d.x = x;
+  d.y = y;
+  if (u.kind === 'eye') operateSocket(r, u, k, x, y);
+  if (k === 'pointerup') {
+    u.drag = null;
+    if (d.src) {
+      const dst = slotAt(u, x, y);
+      if (dst || Math.hypot(x - d.sx, y - d.sy) < 6) moveSlot(r, u, d.src, dst);
+    }
+    if (d.round && Math.abs(x - 82) < 22 && Math.abs(y - 82) < 21) loadRound(r);
+    write();
+  }
+  if (k === 'pointercancel') u.drag = null;
+}
+function stationKey(e, down) {
+  const r = net.rear;
+  if (!down) return false;
+  const code = e.code;
+  if (
+    ![
+      'KeyB',
+      'KeyI',
+      'KeyR',
+      'KeyE',
+      'Escape',
+      'Space',
+      'KeyA',
+      'KeyQ',
+      'KeyD',
+      'KeyS',
+      'KeyW',
+      'KeyZ',
+      'ArrowLeft',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowRight',
+    ].includes(code)
+  )
+    return false;
+  if (!station && !['KeyB', 'KeyI', 'KeyR', 'KeyE'].includes(code)) return false;
+  if (e.repeat) return !!station || ['KeyB', 'KeyI', 'KeyR'].includes(code);
+  if (station) {
+    const old = station.kind;
+    closeStation();
+    if (
+      code === 'Escape' ||
+      code === 'KeyE' ||
+      (code === 'KeyR' && old === 'load') ||
+      (['KeyI', 'KeyB'].includes(code) && old === 'pack')
+    )
+      return true;
+  }
+  if (code === 'KeyR') {
+    openStation('load');
+    return true;
+  }
+  if (code === 'KeyB' || code === 'KeyI') {
+    openStation('pack');
+    return true;
+  }
+  if (code === 'KeyE') {
+    const a = rearNearby(r);
+    if (a && !['save', 'exit'].includes(a.k)) {
+      rearInteract(r, a);
+      return true;
+    }
+  }
+  return false;
+}

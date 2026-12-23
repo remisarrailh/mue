@@ -8048,6 +8048,7 @@ function clearHands() {
   forestKeys.clear();
   pads.clear();
   rearTouches.clear();
+  station = null;
 }
 function rebuildPanel() {
   if (pitScale && !(inEye() && underground())) pitResolution(0);
@@ -10335,7 +10336,7 @@ function rearSay(s, time = 2) {
   net.rear.note = s;
   net.rear.notice = time;
 }
-function rearReset(r) {
+function rearReset(r, keep = false) {
   const secured = r.banked.length;
   Object.assign(r, {
     room: 4,
@@ -10353,7 +10354,7 @@ function rearReset(r) {
     cool: 0,
     down: 0,
     alarm: 0,
-    opened: [],
+    clock: 0,
     guards: {},
     wave: 4,
     flash: 0,
@@ -10373,6 +10374,7 @@ function rearReset(r) {
       ? ['kit']
       : [['med', 'key', 'saw', 'key', '', 'saw', 'ammo', 'key', 'saw'][i], loot[i > 4 ? i - 1 : i]],
   );
+  packStart(r, keep);
   if (secured === 8) {
     rearSay('Les huit yeux sont à l’abri.', 4);
     clank(330, 1.3);
@@ -10401,19 +10403,18 @@ function leaveRear() {
 function rearTargets(r) {
   if (r.room === 4) {
     const list = [{ x: 246, y: 68, k: 'exit' }];
-    if (!r.opened.includes('kit') && r.banked.length < 8) list.push({ x: 71, y: 112, k: 'kit' });
-    if (r.carried.length || r.tools !== r.savedTools || r.hp < 5 || r.away)
+    if (r.banked.length < 8) list.push({ x: 71, y: 112, k: 'kit' });
+    if (r.carried.length || r.tools & ~r.savedTools || r.hp < 5 || r.away)
       list.push({ x: 160, y: 105, k: 'save' });
     return list;
   }
   const [, eye, tool] = reverseRooms[r.room],
     list = [];
   if (!r.banked.includes(eye) && !r.carried.includes(eye))
-    list.push({ x: 103, y: 66, k: 'eye', tool, eye });
+    list.push({ x: socketsIV[eye][0], y: socketsIV[eye][1] + 18, k: 'eye', tool, eye });
   for (let j = 0; j < 2; j++) {
     const k = r.room + ':' + j;
-    if (!r.opened.includes(k))
-      list.push({ x: j ? 263 : 45, y: j ? 91 : 134, k, item: r.loot[r.room][j] });
+    if (r.boxes[k]) list.push({ x: j ? 263 : 45, y: j ? 91 : 134, k, item: r.loot[r.room][j] });
   }
   return list;
 }
@@ -10421,13 +10422,9 @@ function rearNearby(r) {
   return rearTargets(r).find((a) => rearDist(r, a) < (a.k === 'eye' ? 27 : a.k === 'kit' ? 30 : 24));
 }
 function rearLabel(r, a) {
-  if (a.k === 'eye') {
-    if (r.carried.length === 2) return 'Sac plein · retour au refuge';
-    if (!(r.tools & (1 << a.tool))) return rearTools[a.tool] + ' requise';
-    return 'Libérer · ' + rearTools[a.tool];
-  }
-  if (a.k === 'save') return r.carried.length ? 'Mettre à l’abri' : 'Refaire le plein';
-  if (a.k === 'exit') return r.carried.length ? 'Dépose les yeux au centre' : 'Retour à la mine';
+  if (a.k === 'eye') return packLabel(r, a) || 'Libérer · ' + rearTools[a.tool];
+  if (a.k === 'save') return r.carried.length ? 'Maintenir · déposer' : 'Maintenir · sécuriser';
+  if (a.k === 'exit') return r.carried.length ? 'Dépose les yeux au centre' : 'Maintenir · mine';
   return a.k === 'kit' ? 'Fouiller la caisse' : 'Fouiller';
 }
 function rearUse(r, a, dt) {
@@ -10435,17 +10432,13 @@ function rearUse(r, a, dt) {
     r.search = 0;
     return;
   }
-  if (
-    (a.k === 'eye' && (r.carried.length === 2 || !(r.tools & (1 << a.tool)))) ||
-    (a.k === 'exit' && r.carried.length)
-  )
-    return;
+  if (!['save', 'exit'].includes(a.k) || (a.k === 'exit' && r.carried.length)) return;
   if (r.work !== a.k) {
     r.search = 0;
     r.work = a.k;
   }
   const old = r.search;
-  r.search += dt / (a.k === 'eye' ? 1.32 : a.k === 'save' ? 0.78 : 0.46);
+  r.search += dt / (a.k === 'save' ? 0.78 : 0.46);
   if (Math.floor(old * 5) !== Math.floor(r.search * 5)) clank(178 + 80 * r.search, 0.06);
   if (r.search < 1) return;
   r.search = 0;
@@ -10456,61 +10449,14 @@ function rearUse(r, a, dt) {
   if (a.k === 'save') {
     const n = r.carried.length;
     r.banked.push(...r.carried);
-    r.savedTools = r.tools;
-    const gun = r.gun;
-    rearReset(r);
+    r.savedTools |= r.tools;
+    r.pack = r.pack.map((v) => (v?.kind === 'eye' ? null : v));
+    rearReset(r, true);
     r.away = false;
-    if (gun && r.tools & 1 && r.banked.length < 8) {
-      r.gun = gun;
-      r.ammo = gun === 2 ? 14 : 22;
-      r.opened.push('kit');
-    }
     if (r.banked.length < 8)
       rearSay(n ? 'Extraction · ' + r.banked.length + ' / 8' : 'Réserves renouvelées');
     clank(440, 0.6);
     clank(660, 0.7);
-  } else if (a.k === 'eye') {
-    r.carried.push(a.eye);
-    r.alarm = 1;
-    r.wave = 1.1;
-    r.siren = 0.6;
-    rearSay(
-      r.carried.length === 2 ? 'Deux yeux · rentre au centre' : 'Alarme · ramène l’œil au centre',
-      2.4,
-    );
-    clank(51, 1.2);
-    clank(131, 0.65);
-    rearBurst(a.x, a.y, '#ffb256', 20);
-  } else {
-    r.opened.push(a.k);
-    const item = a.item || a.k;
-    if (item === 'kit') {
-      r.tools |= 1;
-      r.gun = 1;
-      r.ammo += 20;
-      rearSay('Pince + cloueur · 20 clous');
-    } else if (item === 'key' || item === 'saw') {
-      const j = item === 'key' ? 1 : 2;
-      if (r.tools & (1 << j)) {
-        r.ammo += 10;
-        rearSay('+10 munitions');
-      } else {
-        r.tools |= 1 << j;
-        rearSay(rearTools[j] + ' récupérée');
-      }
-    } else if (item === 'med') {
-      r.hp = Math.min(5, r.hp + 2);
-      r.ammo += 5;
-      rearSay('Soin +2 · munitions +5');
-    } else if (item === 'ammo') {
-      r.ammo += 14;
-      rearSay('+14 munitions');
-    } else {
-      r.gun = item === 'shells' ? 2 : 1;
-      r.ammo += r.gun === 2 ? 10 : 18;
-      rearSay(r.gun === 2 ? 'Fusil à rivets · dispersion' : 'Cloueur · tir rapide');
-    }
-    clank(379, 0.26);
   }
   write();
 }
@@ -10538,6 +10484,8 @@ function rearSpawn(r, reinforcement = false) {
 function rearMoveRoom(r, dir) {
   const i = rearExits(r.room)[dir];
   if (i < 0) return;
+  r.clock = 0;
+  r.mark = null;
   r.room = i;
   if (dir % 2) r.x = dir === 1 ? 15 : 305;
   else r.y = dir === 0 ? 169 : 60;
@@ -10587,7 +10535,11 @@ function rearFire(r, mob) {
   const gun = r.ammo ? r.gun : 0;
   r.cool = gun === 1 ? 0.17 : 0.49;
   r.flash = 0.1;
-  if (gun) r.ammo--;
+  if (gun) {
+    equipped(r).n--;
+    r.ammo--;
+    if (!r.ammo) rearSay(showPads ? 'Vide · touche CHARGE' : 'Vide · R pour recharger');
+  }
   for (const spread of gun === 2 ? [-0.24, -0.12, 0, 0.12, 0.24] : gun ? [0] : [-0.42, 0, 0.42]) {
     rearShots.push({
       x: r.x,
@@ -10617,6 +10569,7 @@ function rearFight(r, dt) {
     }
   }
   for (const e of mob) {
+    if (e.hp <= 0) continue;
     e.wait -= dt;
     e.hit -= dt;
     const d = rearDist(r, e),
@@ -10642,7 +10595,7 @@ function rearFight(r, dt) {
       e.a = a;
       e.wind = e.flying ? 0.67 : 0.36;
     } else {
-      const v = dt * (e.flying ? 30 : 37 + 9 * r.carried.length);
+      const v = dt * driveSpeed(e, dt) * (e.flying ? 30 : 37 + 9 * r.carried.length);
       // Parasites crawl over the machinery, while its ribs stop projectiles.
       e.x += Math.cos(a) * v;
       e.y += Math.sin(a) * v;
@@ -10681,6 +10634,7 @@ function rearFight(r, dt) {
 }
 function rearHurt(r) {
   if (r.shield > 0) return;
+  if (station) closeStation();
   r.shield = 1;
   r.hp--;
   r.search = 0;
@@ -10698,6 +10652,7 @@ function rearHeld(k) {
 function rearStep(dt) {
   const r = net.rear;
   if (r.down) {
+    if (station) closeStation();
     r.down -= dt;
     if (r.down <= 0) {
       rearReset(r);
@@ -10708,6 +10663,11 @@ function rearStep(dt) {
     return;
   }
   for (const k of ['notice', 'shield', 'flash', 'cool']) r[k] = Math.max(0, r[k] - dt);
+  if (station) {
+    stationStep(r, dt);
+    dt *= 0.25;
+  }
+  r.clock = (r.clock ?? 0) + dt;
   const stick = [...rearTouches.values()].find((a) => a.k === 'stick');
   let dx = Number(rearHeld('right')) - Number(rearHeld('left')) + (stick ? stick.x : 0);
   let dy = Number(rearHeld('down')) - Number(rearHeld('up')) + (stick ? stick.y : 0);
@@ -10715,7 +10675,7 @@ function rearStep(dt) {
   if (len > 0.15) {
     r.step += dt * 13;
     if (Math.abs(dx) > 0.15) r.face = dx < 0 ? -1 : 1;
-    const v = (dt * (100 - r.carried.length * 8)) / Math.max(1, len);
+    const v = (dt * driveSpeed(r, dt) * (100 - r.carried.length * 8)) / Math.max(1, len);
     const x = r.x + dx * v,
       y = r.y + dy * v;
     if (!rearWall(r.room, x, r.y, 5)) r.x = x;
@@ -10725,10 +10685,17 @@ function rearStep(dt) {
     r.x = Math.max(7, Math.min(313, r.x));
     r.y = Math.max(51, Math.min(177, r.y));
   }
-  rearUse(r, rearNearby(r), dt);
+  if (!station) rearUse(r, rearNearby(r), dt);
+  if (behind()) driveStep(r, dt);
   if (behind()) rearFight(r, dt);
 }
 function rearKey(e, down) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (down && net.rear.down) return true;
+  if (stationKey(e, down)) {
+    e.preventDefault();
+    return true;
+  }
   const k = {
     KeyA: 'left',
     KeyQ: 'left',
@@ -10753,12 +10720,38 @@ function rearKey(e, down) {
 }
 function rearInput(e, x, y) {
   const id = e.pointerId;
+  if (net.rear.down) return;
+  if (station) {
+    stationPointer(e, x, y);
+    return;
+  }
+
   if (e.type === 'pointerup' || e.type === 'pointercancel') {
     rearTouches.delete(id);
     return;
   }
   if (e.type === 'pointerdown') {
     showPads = e.pointerType !== 'mouse';
+    const r = net.rear;
+    if (y < 21 && x >= 39 && x < 104) {
+      openStation('load');
+      return;
+    }
+    if (y < 21 && x >= 188 && x < 249) {
+      openStation('pack');
+      return;
+    }
+    if (showPads && y >= 127 && x >= 134 && x < 210) {
+      openStation(x < 171 ? 'pack' : 'load');
+      return;
+    }
+    if (showPads && y >= 127 && x >= 210 && x < 268) {
+      const a = rearNearby(r);
+      if (a && !['save', 'exit'].includes(a.k)) {
+        rearInteract(r, a);
+        return;
+      }
+    }
     const k = !showPads ? 'aim' : y < 127 ? 'zoom' : x < 134 ? 'stick' : x < 268 ? 'use' : 'fire';
     rearTouches.set(id, { k, x: 0, y: 0, ox: x, oy: y });
   }
@@ -10774,6 +10767,1108 @@ function rearInput(e, x, y) {
       d = Math.max(16, Math.hypot(dx, dy));
     p.x = dx / d;
     p.y = dy / d;
+  }
+}
+</script>
+    <script>
+// src/revers/pack.js
+const packNames = {
+  bag: 'Sac',
+  gun: 'Fusil',
+  nailer: 'Cloueur',
+  ammo: 'Balles',
+  med: 'Soin',
+  pliers: 'Pince',
+  key: 'Clé',
+  saw: 'Scie',
+  eye: 'Œil',
+};
+const packTools = ['pliers', 'key', 'saw'];
+let station = null;
+function item(kind, n = 0) {
+  return { kind, n };
+}
+function fillSlots(list) {
+  return Array.from({ length: 6 }, (_, j) => list[j] ?? null);
+}
+function packSync(r) {
+  r.tools = 0;
+  r.carried = [];
+  let gun = null;
+  for (const a of r.pack) {
+    if (!a) continue;
+    const k = packTools.indexOf(a.kind);
+    if (k >= 0) r.tools |= 1 << k;
+    if (a.kind === 'eye') r.carried.push(a.n);
+    if (a.kind === 'gun' || a.kind === 'nailer') gun = a;
+  }
+  r.gun = !gun ? 0 : gun.kind === 'gun' ? 2 : 1;
+  r.ammo = gun?.n || 0;
+}
+function equipped(r) {
+  return r.pack.find((a) => a && ['gun', 'nailer'].includes(a.kind));
+}
+function reserves(r) {
+  return r.pack.reduce((n, a) => n + (a?.kind === 'ammo' ? a.n : 0), 0);
+}
+function packStart(r, keep = false) {
+  station = null;
+  if (!keep) {
+    r.bag = false;
+    r.pack = fillSlots([]);
+    r.cuts = {};
+  }
+  packSync(r);
+  const kit = [];
+  if (!r.bag) kit.push(item('bag'));
+  if (!r.gun) kit.push(item('gun'));
+  kit.push(item('ammo', 18));
+  for (let j = 0; j < 3; j++)
+    if ((r.savedTools | 1) & (1 << j) && !(r.tools & (1 << j))) kit.push(item(packTools[j]));
+  r.boxes = { kit: { slots: fillSlots(kit), elapsed: 0 } };
+  for (let i = 0; i < 9; i++) {
+    if (i === 4) continue;
+    for (let j = 0; j < 2; j++) {
+      const loot = r.loot[i][j];
+      const first = loot === 'shells' ? 'gun' : loot === 'nails' ? 'nailer' : loot;
+      const list = [
+        item(first, first === 'ammo' ? 12 : 0),
+        item('ammo', 6 + Math.floor(Math.random() * 5)),
+      ];
+      if (Math.random() < 0.45) list.push(item('med'));
+      r.boxes[i + ':' + j] = { slots: fillSlots(list), elapsed: 0 };
+    }
+  }
+}
+// Pre-inventory saves keep their carried eyes, tools and weapon.
+function migratePack(r) {
+  if (r.pack) return;
+  const old = [];
+  if (r.gun) old.push(item(r.gun === 1 ? 'nailer' : 'gun', Math.min(6, r.ammo)));
+  packTools.forEach((v, k) => {
+    if (r.tools & (1 << k)) old.push(item(v));
+  });
+  r.carried.forEach((k) => old.push(item('eye', k)));
+  const extra = r.ammo - (r.gun ? Math.min(r.ammo, 6) : 0);
+  const overflow = old.length === 6;
+  if (!overflow && extra) old.push(item('ammo', extra));
+  r.pack = fillSlots(old);
+  r.bag = !!old.length;
+  r.cuts = {};
+  packStart(r, true);
+  if (overflow && extra) r.boxes.kit.slots[0].n += extra;
+}
+function closeStation() {
+  station = null;
+  rearTouches.clear();
+  forestKeys.clear();
+}
+function openStation(kind, a) {
+  const r = net.rear;
+  if (kind === 'load' && !r.gun) {
+    rearSay('Il manque une arme');
+    return;
+  }
+  if (kind === 'load' && r.ammo >= 6) {
+    rearSay('Chargeur plein');
+    return;
+  }
+  if (kind === 'load' && !reserves(r)) {
+    rearSay('Aucune balle dans le sac');
+    return;
+  }
+  if (kind === 'pack' && !r.bag) {
+    rearSay('Le sac est dans le coffre du refuge');
+    return;
+  }
+  closeStation();
+  station = { kind, a, x: r.x < 160 ? 151 : 5 };
+  r.search = 0;
+  r.notice = 0;
+  clank(143, 0.11);
+}
+function packLabel(r, a) {
+  if (!r.bag) return 'Sac requis';
+  if (r.carried.length === 2 || !r.pack.includes(null)) return 'Sac plein';
+  if (!(r.tools & (1 << a.tool))) return rearTools[a.tool] + ' requise';
+  return '';
+}
+function rearInteract(r, a) {
+  if (!a || r.down) return;
+  if (a.k === 'eye') {
+    const need = packLabel(r, a);
+    if (need) {
+      rearSay(need);
+      return;
+    }
+    r.cuts[a.eye] ??= { clips: [0, 0, 0], turn: 0, passes: 0, pos: 0 };
+    openStation('eye', a);
+  } else if (!['save', 'exit'].includes(a.k)) openStation('box', a);
+}
+function stationStep(r, dt) {
+  const u = station;
+  if (u.kind === 'box') {
+    const b = r.boxes[u.a.k];
+    const before = Math.floor(b.elapsed);
+    b.elapsed = Math.min(6, b.elapsed + dt / (u.a.k === 'kit' ? 0.62 : 1.04));
+    if (Math.floor(b.elapsed) > before) clank(b.slots[before] ? 407 : 104, 0.08);
+  }
+  if (u.messageTime > 0) u.messageTime -= dt;
+  if (u.insert > 0) u.insert -= dt;
+}
+function packNote(text) {
+  station.message = text;
+  station.messageTime = 1.5;
+  clank(91, 0.1);
+}
+function slotAt(u, x, y) {
+  const side = u.kind === 'box' && x < 155 ? 'box' : 'pack';
+  const left = side === 'box' ? 10 : u.kind === 'box' ? 166 : 86;
+  const col = Math.floor((x - left) / 48),
+    row = Math.floor((y - 53) / 41);
+  if (col < 0 || col > 2 || row < 0 || row > 1) return;
+  return { side, index: col + row * 3 };
+}
+function moveSlot(r, u, src, dst) {
+  const chest = u.kind === 'box' ? r.boxes[u.a.k] : null;
+  const from = src.side === 'pack' ? r.pack : chest.slots;
+  const v = from[src.index];
+  if (!v) return;
+  if (v.kind === 'bag') {
+    r.bag = true;
+    from[src.index] = null;
+    packNote('Sac équipé');
+    return;
+  }
+  if (!r.bag) {
+    packNote('Prends le sac en premier');
+    return;
+  }
+  const tap = !dst || (dst.side === src.side && dst.index === src.index);
+  if (src.side === 'pack' && v.kind === 'med' && tap && r.hp < 5) {
+    r.hp = Math.min(5, r.hp + 2);
+    from[src.index] = null;
+    packNote('Soin +2');
+    return;
+  }
+  if (tap && !chest) {
+    if (v.kind === 'ammo') {
+      closeStation();
+      openStation('load');
+    } else if (v.kind === 'med') packNote('Santé pleine');
+    else packNote(v.kind === 'eye' ? 'À déposer au refuge' : 'Glisse pour ranger');
+    return;
+  }
+  if (tap && v.kind === 'ammo') {
+    const stack = (src.side === 'pack' ? chest.slots : r.pack).find(
+      (q, j) => q?.kind === 'ammo' && q.n < 24 && (src.side === 'box' || j < Math.floor(chest.elapsed)),
+    );
+    if (stack) {
+      const count = Math.min(v.n, 24 - stack.n);
+      stack.n += count;
+      v.n -= count;
+      if (!v.n) from[src.index] = null;
+      clank(212, 0.1);
+      return;
+    }
+  }
+  if (tap) dst = { side: src.side === 'pack' ? 'box' : 'pack', index: -1 };
+  const to = dst.side === 'pack' ? r.pack : chest.slots;
+  if (dst.side === 'box' && dst.index >= Math.floor(chest.elapsed)) {
+    packNote('Fouille en cours');
+    return;
+  }
+  if (dst.index < 0) {
+    dst.index = to.findIndex((a, k) => !a && (to === r.pack || k < Math.floor(chest.elapsed)));
+    if (to === r.pack && ['gun', 'nailer'].includes(v.kind) && r.gun)
+      dst.index = r.pack.indexOf(equipped(r));
+  }
+  if (dst.index < 0) {
+    packNote('Aucune place libre');
+    return;
+  }
+  const other = to[dst.index];
+  if (other?.kind === 'bag') {
+    packNote('Prends le sac en premier');
+    return;
+  }
+  if (from !== to && (other?.kind === 'eye' || v.kind === 'eye')) {
+    packNote('Œil à déposer au refuge');
+    return;
+  }
+  from[src.index] = other;
+  to[dst.index] = v;
+  if (r.pack.filter((q) => ['gun', 'nailer'].includes(q?.kind)).length > 1) {
+    from[src.index] = v;
+    to[dst.index] = other;
+    packNote('Échange les deux armes');
+    return;
+  }
+  packSync(r);
+  clank(242, 0.12);
+}
+function loadRound(r) {
+  const gun = equipped(r),
+    j = r.pack.findIndex((a) => a?.kind === 'ammo' && a.n > 0);
+  if (!gun || gun.n >= 6 || j < 0) return;
+  if (!--r.pack[j].n) r.pack[j] = null;
+  gun.n++;
+  station.insert = 0.18;
+  packSync(r);
+  clank(210 + gun.n * 34, 0.13);
+  write();
+  if (gun.n === 6 || !reserves(r)) {
+    closeStation();
+    rearSay(gun.n + ' / 6 chargées', 1);
+  }
+}
+function releaseSocket(r, a) {
+  r.pack[r.pack.indexOf(null)] = item('eye', a.eye);
+  packSync(r);
+  closeStation();
+  r.alarm = 1;
+  r.wave = 1.1;
+  r.siren = 0.6;
+  rearSay(
+    r.carried.length === 2 ? 'Deux yeux · rentre au centre' : 'Alarme · ramène l’œil au centre',
+    2.4,
+  );
+  clank(51, 1.2);
+  clank(131, 0.65);
+  rearBurst(a.x, a.y, '#ffb256', 20);
+  write();
+}
+function clipPoint(j, n) {
+  const a = -Math.PI / 2 + (j * Math.PI * 2) / 3;
+  return { x: 82 + Math.cos(a) * (29 + 19 * n), y: 94 + Math.sin(a) * (29 + 19 * n), a };
+}
+function operateSocket(r, u, kind, x, y) {
+  const a = u.a,
+    p = r.cuts[a.eye],
+    d = u.drag;
+  if (kind === 'pointerdown') {
+    if (a.tool === 0) {
+      d.clip = p.clips.findIndex((q, j) => q < 1 && rearDist(clipPoint(j, q), { x, y }) < 16);
+    } else if (a.tool === 1 && Math.abs(Math.hypot(x - 82, y - 94) - 35) < 21)
+      d.angle = Math.atan2(y - 94, x - 82);
+    else if (a.tool === 2 && Math.abs(x - (44 + 76 * p.pos)) < 26 && Math.abs(y - 115) < 27)
+      d.saw = true;
+    return;
+  }
+  if (kind !== 'pointermove') return;
+  if (d.clip >= 0) {
+    const j = d.clip,
+      c = clipPoint(j, 0);
+    const progress = ((x - c.x) * Math.cos(c.a) + (y - c.y) * Math.sin(c.a)) / 17;
+    p.clips[j] = Math.max(p.clips[j], hullUnit(progress));
+    if (p.clips[j] === 1) {
+      clank(370, 0.15);
+      d.clip = -1;
+    }
+  }
+  if (d.angle != null && Math.hypot(x - 82, y - 94) > 15) {
+    const angle = Math.atan2(y - 94, x - 82),
+      delta = angle - d.angle;
+    const last = p.turn;
+    p.turn = Math.max(0, last + Math.atan2(Math.sin(delta), Math.cos(delta)));
+    d.angle = angle;
+    if (Math.floor(last * 3) !== Math.floor(p.turn * 3)) clank(190, 0.06);
+  }
+  if (d.saw) {
+    p.pos = hullUnit((x - 44) / 76);
+    if (p.passes % 2 ? p.pos < 0.08 : p.pos > 0.92) {
+      p.passes++;
+      clank(113, 0.22);
+    }
+  }
+  if (p.clips.every((v) => v === 1) || p.turn >= Math.PI * 2 || p.passes >= 4) releaseSocket(r, a);
+}
+function stationPointer(e, x, y) {
+  const r = net.rear,
+    u = station,
+    id = e.pointerId,
+    k = e.type;
+  const small = ['eye', 'load'].includes(u.kind);
+  const ox = small ? u.x : 0;
+  x -= ox;
+  if (k === 'pointerdown') {
+    if (y > 145 && y < 181 && x > (small ? 98 : 245)) {
+      closeStation();
+      rearTouches.set(id, { k: 'fire' });
+      return;
+    }
+    if (y < 48 && x > (small ? 132 : 282)) {
+      closeStation();
+      return;
+    }
+    if (small && (x < 0 || x > 164)) {
+      closeStation();
+      rearTouches.set(id, { k: e.pointerType === 'mouse' ? 'aim' : 'fire', x: x + ox, y: y + 8 });
+      return;
+    }
+    if (u.drag) return;
+    const src = !small && slotAt(u, x, y);
+    if (src?.side === 'box' && src.index >= Math.floor(r.boxes[u.a.k].elapsed)) return;
+    u.drag = {
+      id,
+      x,
+      y,
+      sx: x,
+      sy: y,
+      src,
+      round:
+        u.kind === 'load' && x >= 20 && x < 22 + Math.min(6, reserves(r)) * 20 && y > 107 && y < 144,
+    };
+  }
+  const d = u.drag;
+  if (!d || d.id !== id) return;
+  d.x = x;
+  d.y = y;
+  if (u.kind === 'eye') operateSocket(r, u, k, x, y);
+  if (k === 'pointerup') {
+    u.drag = null;
+    if (d.src) {
+      const dst = slotAt(u, x, y);
+      if (dst || Math.hypot(x - d.sx, y - d.sy) < 6) moveSlot(r, u, d.src, dst);
+    }
+    if (d.round && Math.abs(x - 82) < 22 && Math.abs(y - 82) < 21) loadRound(r);
+    write();
+  }
+  if (k === 'pointercancel') u.drag = null;
+}
+function stationKey(e, down) {
+  const r = net.rear;
+  if (!down) return false;
+  const code = e.code;
+  if (
+    ![
+      'KeyB',
+      'KeyI',
+      'KeyR',
+      'KeyE',
+      'Escape',
+      'Space',
+      'KeyA',
+      'KeyQ',
+      'KeyD',
+      'KeyS',
+      'KeyW',
+      'KeyZ',
+      'ArrowLeft',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowRight',
+    ].includes(code)
+  )
+    return false;
+  if (!station && !['KeyB', 'KeyI', 'KeyR', 'KeyE'].includes(code)) return false;
+  if (e.repeat) return !!station || ['KeyB', 'KeyI', 'KeyR'].includes(code);
+  if (station) {
+    const old = station.kind;
+    closeStation();
+    if (
+      code === 'Escape' ||
+      code === 'KeyE' ||
+      (code === 'KeyR' && old === 'load') ||
+      (['KeyI', 'KeyB'].includes(code) && old === 'pack')
+    )
+      return true;
+  }
+  if (code === 'KeyR') {
+    openStation('load');
+    return true;
+  }
+  if (code === 'KeyB' || code === 'KeyI') {
+    openStation('pack');
+    return true;
+  }
+  if (code === 'KeyE') {
+    const a = rearNearby(r);
+    if (a && !['save', 'exit'].includes(a.k)) {
+      rearInteract(r, a);
+      return true;
+    }
+  }
+  return false;
+}
+</script>
+    <script>
+// src/revers/panels.js
+function drawStation(g, r, t, art) {
+  const u = station;
+  const { box, line, plate, oval, label, tool, eye, glow, cream, gold, mint, ink, steel, rim, red } =
+    art;
+  const small = u.kind === 'load' || u.kind === 'eye',
+    chest = u.kind === 'box' ? r.boxes[u.a.k] : null;
+  const w = small ? 164 : 316,
+    d = u.drag;
+  g.save();
+  if (small) g.translate(u.x, 0);
+  else g.translate(2, 0);
+  plate(0, 22, w, 158, '#171921', '#bd9665');
+  for (const x of [3, w - 7]) for (const y of [25, 172]) box(x, y, 3, 3, rim);
+  plate(w - 27, 24, 24, 21, steel);
+  label(w - 15, 39, '×', cream, 15);
+  const defend = small ? 103 : 245;
+  plate(defend, 148, w - defend - 6, 25, '#892e31', red);
+  label((defend + w - 6) / 2, 164, showPads ? 'TIR' : 'ESPACE', cream, 10);
+  function shell(x, y) {
+    box(x - 5, y - 10, 10, 20, ink);
+    box(x - 4, y - 8, 8, 15, '#bf4431');
+    box(x - 2, y - 8, 2, 14, '#ff8361');
+    box(x - 4, y - 10, 8, 3, steel);
+    box(x - 5, y + 5, 10, 5, gold);
+    box(x - 4, y + 6, 3, 3, cream);
+  }
+  function icon(v, x, y) {
+    if (!v) return;
+    const k = v.kind;
+    if (k === 'eye') {
+      eye(x, y, 9);
+      return;
+    }
+    if (packTools.includes(k)) {
+      g.save();
+      g.translate(x, y);
+      g.scale(1.7, 1.7);
+      tool(0, 0, packTools.indexOf(k), gold);
+      g.restore();
+      return;
+    }
+    if (k === 'bag') {
+      plate(x - 6, y - 11, 13, 9, ink);
+      plate(x - 10, y - 8, 21, 18, '#895737', gold);
+      plate(x - 7, y, 15, 9, '#694633');
+      box(x - 1, y, 3, 4, gold);
+      for (const a of [-7, 6]) box(x + a, y - 6, 2, 6, '#e2944b');
+    } else if (k === 'ammo') {
+      shell(x - 4, y);
+      shell(x + 4, y - 1);
+    } else if (k === 'med') {
+      plate(x - 10, y - 8, 21, 16, '#a83634');
+      box(x - 6, y - 2, 12, 4, cream);
+      box(x - 2, y - 6, 4, 12, cream);
+    } else {
+      plate(x - 17, y - 5, 34, 6, steel);
+      box(x - 10, y - 4, 9, 5, k === 'gun' ? gold : mint);
+      line(x - 8, y, x - 13, y + 8, 4, '#a16846');
+      box(x + 1, y + 1, 11, 3, '#9b603c');
+      box(x + 16, y - 6, 2, 6, rim);
+    }
+  }
+  if (!small) {
+    const slots = (x, list, side) => {
+      for (let j = 0; j < 6; j++) {
+        const a = x + (j % 3) * 48,
+          b = 53 + Math.floor(j / 3) * 41;
+        const hidden = side === 'box' && chest.elapsed < j + 1;
+        const v = list[j],
+          hot = d && d.x >= a && d.x < a + 46 && d.y >= b && d.y < b + 40;
+        plate(
+          a,
+          b,
+          45,
+          38,
+          hidden ? '#372a24' : '#0e111a',
+          hot ? mint : side === 'pack' ? '#41665f' : '#9e7146',
+        );
+        if (hidden) {
+          label(a + 22, b + 22, '?', rim, 14);
+          if (j === Math.floor(chest.elapsed)) box(a + 2, b + 34, 41 * (chest.elapsed - j), 2, gold);
+        } else if (v) {
+          icon(v, a + 22, b + 13);
+          label(
+            a + 22,
+            b + 33,
+            packNames[v.kind] + (['ammo', 'gun', 'nailer'].includes(v.kind) ? ' ' + v.n : ''),
+            cream,
+            7,
+          );
+        } else box(a + 20, b + 18, 5, 1, steel);
+      }
+    };
+    if (chest) {
+      label(
+        77,
+        40,
+        chest.elapsed < 6 ? 'FOUILLE  ' + Math.floor(chest.elapsed) + '/6' : 'COFFRE',
+        gold,
+        10,
+      );
+      slots(8, chest.slots, 'box');
+    }
+    const left = chest ? 164 : 84;
+    label(left + 60, 40, r.bag ? 'SAC  ' + r.pack.filter(Boolean).length + '/6' : 'SANS SAC', mint, 10);
+    if (r.bag) slots(left, r.pack, 'pack');
+    else {
+      plate(left, 53, 141, 79, ink);
+      icon({ kind: 'bag' }, left + 70, 78);
+      label(left + 70, 109, 'Équipe le sac', cream, 9);
+    }
+    label(12, 150, chest ? 'Glisse ou touche pour transférer' : 'Glisse pour ranger', cream, 9, 'left');
+    label(
+      12,
+      166,
+      chest ? 'Soin · toucher pour utiliser' : 'Balles · toucher pour recharger',
+      mint,
+      8,
+      'left',
+    );
+    if (d?.src) {
+      const a = d.src.side === 'pack' ? r.pack : chest.slots;
+      icon(a[d.src.index], d.x, d.y);
+    }
+  } else if (u.kind === 'load') {
+    label(66, 39, r.gun === 2 ? 'FUSIL' : 'CLOUEUR', gold, 11);
+    for (let j = 0; j < 6; j++) box(50 + j * 11, 46, 9, 4, j < r.ammo ? gold : steel);
+    plate(10, 55, 144, 48, '#292a32');
+    plate(17, 61, 130, 38, steel);
+    plate(51, 64, 62, 32, ink);
+    for (let j = 0; j < 4; j++) box(22 + j * 6, 67, 3, 23, ink);
+    for (let j = 0; j < 5; j++) box(119 + j * 5, 67, 3, 23, ink);
+    glow(82, 80, 24, gold);
+    plate(73, 67, 18, 27, ink, gold);
+    for (let j = 0; j < 2; j++) {
+      line(77, 84 + j * 4, 82, 79 + j * 4, 1, gold);
+      line(82, 79 + j * 4, 87, 84 + j * 4, 1, gold);
+    }
+    const n = reserves(r);
+    for (let j = 0; j < Math.min(n, 6); j++) {
+      if (!d?.round || Math.floor((d.sx - 22) / 20) !== j) shell(32 + j * 20, 124);
+    }
+    if (u.insert > 0) {
+      shell(82, 80 - 8 * (1 - u.insert / 0.18));
+      glow(82, 80, 22, gold);
+    }
+    label(51, 155, r.ammo + ' / 6', cream, 11);
+    label(51, 168, 'Stock ' + n, gold, 8);
+    if (d?.round) shell(d.x, d.y);
+  } else {
+    const a = u.a,
+      p = r.cuts[a.eye];
+    label(64, 39, 'ŒIL · ' + rearTools[a.tool].toUpperCase(), gold, 10);
+    for (const [z, c] of [
+      [48, ink],
+      [45, rim],
+      [41, '#382128'],
+      [31, ink],
+      [27, '#832f30'],
+    ])
+      oval(82, 94, z, z, c);
+    eye(82, 94, 19);
+    if (a.tool === 0) {
+      for (let j = 0; j < 3; j++) {
+        const q = p.clips[j],
+          c = clipPoint(j, q),
+          end = clipPoint(j, 1);
+        line(82 + Math.cos(c.a) * 19, 94 + Math.sin(c.a) * 19, end.x, end.y, 4, ink);
+        oval(end.x, end.y, 6, 6, gold);
+        oval(end.x, end.y, 4, 4, ink);
+        plate(c.x - 8, c.y - 7, 17, 15, q === 1 ? steel : '#aa592b', q === 1 ? rim : gold);
+        if (q < 1) tool(c.x, c.y, 0, cream);
+      }
+    } else if (a.tool === 1) {
+      for (let j = 0; j < 24; j++) {
+        const a = (Math.PI * j) / 12;
+        box(80 + 37 * Math.sin(a), 92 - 37 * Math.cos(a), 5, 5, a < p.turn ? mint : steel);
+      }
+      const x = 82 + 36 * Math.sin(p.turn),
+        y = 94 - 36 * Math.cos(p.turn);
+      oval(x, y, 10, 10, gold);
+      tool(x, y, 1, ink);
+      label(137, 90, '↻', gold, 19);
+    } else {
+      for (let j = 0; j < 4; j++) box(54 + j * 16, 104, 11, 29, j < p.passes ? ink : '#ba4b3b');
+      const x = 44 + 76 * p.pos;
+      plate(31, 113, 102, 7, steel);
+      plate(x - 12, 104, 25, 22, '#ac632e', gold);
+      tool(x, 115, 2, cream);
+      label(82, 137, p.passes % 2 ? '◀' : '▶', gold, 11);
+    }
+    label(49, 162, ['Écarte', 'Dévisse', 'Scie'][a.tool], cream, 10);
+  }
+  g.restore();
+  const danger = (r.guards[r.room] || []).some((e) => rearDist(r, e) < 55 || e.wind > 0);
+  if (danger) {
+    const x = small ? u.x + defend : 245;
+    glow(x + 31, 158, 30, red);
+    box(x, 144, 55, 2, Math.sin(t * 21) > 0 ? red : cream);
+  }
+  const help = small
+    ? u.kind === 'load'
+      ? 'Glisse une balle dans la fente'
+      : [
+          'Tire les trois pinces vers l’extérieur',
+          'Fais tourner la clé dans le sens horaire',
+          'Fais coulisser la scie aller-retour',
+        ][u.a.tool]
+    : 'Le temps ralentit · les parasites restent actifs';
+  box(0, 185, 320, 13, ink);
+  label(
+    160,
+    195,
+    danger
+      ? 'Parasite proche · ' + (showPads ? 'TIR' : 'Espace') + ' pour riposter'
+      : u.messageTime > 0
+        ? u.message
+        : help,
+    danger ? red : u.messageTime > 0 ? gold : cream,
+    8,
+  );
+}
+</script>
+    <script>
+// src/revers/drives.js
+// Geometry is shared by the mechanism, the warning and the hit test.
+// Indexed by eye on the original facade, not by room number.
+const socketsIV = [
+  [94, 47],
+  [214, 47],
+  [99, 48],
+  [226, 48],
+  [79, 45],
+  [216, 46],
+  [86, 48],
+  [215, 48],
+];
+const deckColors = [
+  '#392827',
+  '#192e36',
+  '#292536',
+  '#391e29',
+  '#372d21',
+  '#29243a',
+  '#172934',
+  '#34232a',
+];
+function driveState(r) {
+  const id = reverseRooms[r.room][1],
+    t = r.clock || 0;
+  const on = id >= 0 && !r.banked.includes(id) && !r.carried.includes(id);
+  const period = [4.5, 6, 5, 3.8, 4, 4.2, 5, 4.7][id] || 1;
+  const u = on ? (t / period) % 1 : 0;
+  const warn = u > 0.48 && u < 0.72,
+    hit = u >= 0.72 && u < 0.91;
+  return { id, on, t, u, warn, hit, pulse: Math.sin(u * 2 * Math.PI), lane: Math.floor(t / period) % 2 };
+}
+function driveStep(r, dt) {
+  const s = driveState(r);
+  if (!s.on) return;
+  const { id, u, t, hit, pulse, lane } = s;
+  if (id === 7 && (!r.mark || r.mark.cycle !== Math.floor(t / 4.7)) && u > 0.45) {
+    r.mark = { x: r.x, y: r.y, cycle: Math.floor(t / 4.7) };
+  }
+  if (s.warn && !r.warned) {
+    clank(310, 0.15);
+    r.warned = true;
+  }
+  if (!s.warn) r.warned = false;
+  const mob = r.guards[r.room] || [];
+  for (const e of [r, ...mob]) {
+    const { x, y } = e;
+    let damage = false,
+      dx = 0;
+    switch (id) {
+      case 0:
+        damage = hit && Math.abs(x - (lane ? 190 : 135)) < 12 && y > 65;
+        break;
+      case 1:
+        for (let j = 0; j < 3; j++) {
+          if (((x - 63 - 94 * j) / 34) ** 2 + ((y - [94, 125, 155][j]) / 18) ** 2 < 1) {
+            if (!j) damage = true;
+            if (j === 1) e.slow = 0.15;
+            if (j === 2) e.haste = 0.15;
+          }
+        }
+        break;
+      case 2:
+        dx = pulse * dt * 54;
+        break;
+      case 3:
+        damage = u > 0.48 && u < 0.95 && Math.abs(Math.hypot(x - 160, y - 112) - (u - 0.48) * 242) < 4;
+        break;
+      case 4:
+        damage = hit && Math.abs(x - (lane ? 178 : 138)) < 24 && y > 94 && y < 152;
+        break;
+      case 5:
+        damage = hit && Math.abs(y - (lane ? 145 : 89)) < 7 && x > 68 && x < 252;
+        break;
+      case 6:
+        damage = hit && Math.abs(x - (65 + (u - 0.72) * 1000)) < 6 && y > 80 && y < 165;
+        break;
+      case 7:
+        damage = hit && r.mark && rearDist(e, r.mark) < 23;
+        break;
+    }
+    if (dx && !(e === r && station) && !rearWall(r.room, x + dx, y, 5))
+      e.x = Math.min(311, Math.max(9, x + dx));
+    if (!damage) continue;
+    if (e === r) rearHurt(r);
+    else if (!(e.burn > t)) {
+      e.hp -= 2;
+      e.hit = 0.12;
+      e.burn = t + 1;
+      rearBurst(x, y, redIV, 8);
+    }
+  }
+}
+const redIV = '#e34632';
+function drawDrive(g, r, art) {
+  const { box, line, plate, oval, glow, cream, gold, mint, ink, steel, rim, red } = art;
+  const { id, on, t, u, warn, hit, pulse, lane } = driveState(r);
+  const c = on ? reverseRooms[r.room][3] : steel;
+  const hot = hit ? cream : warn && Math.sin(t * 23) > 0 ? red : gold;
+  const [sx, sy] = socketsIV[id];
+  function pipe(x, y, X, Y, w = 7, color = c) {
+    for (const [a, b] of [
+      [w + 2, ink],
+      [w, steel],
+      [w - 3, color],
+      [1, rim],
+    ])
+      line(x - a / 2, y - a / 2, X - a / 2, Y - a / 2, a, b);
+  }
+  function gear(x, y, z, a) {
+    for (let j = 0; j < 14; j++) {
+      let b = a + (j * Math.PI) / 7;
+      plate(x + Math.cos(b) * z - 3, y + Math.sin(b) * z - 3, 6, 6, rim);
+    }
+    oval(x, y, z, z, ink);
+    oval(x, y, z - 2, z - 2, rim);
+    oval(x, y, z - 5, z - 5, ink);
+    for (let j = 0; j < 6; j++) {
+      let b = a + (j * Math.PI) / 3;
+      line(x, y, x + Math.cos(b) * (z - 4), y + Math.sin(b) * (z - 4), 2, steel);
+    }
+    oval(x, y, 5, 5, c);
+    oval(x, y, 2, 2, ink);
+  }
+  function zone(x, y, w, h) {
+    if (!on) return;
+    box(x, y, w, h, hit ? '#ff542178' : warn ? '#ff8b3538' : '#0c090f59');
+    for (let a = 1; a < w - 1; a += 6)
+      for (let b of [y, y + h - 2]) box(x + a, b, 4, 2, warn || hit ? hot : rim);
+    for (let a = 0; a < h; a += 7)
+      for (let b of [x, x + w - 2]) box(b, y + a, 2, 4, warn || hit ? hot : rim);
+  }
+  function ring(x, y, radius, hue) {
+    for (let j = 0; j < 105; j++)
+      box(x + radius * Math.cos(j * 0.06), y + radius * Math.sin(j * 0.06), 2, 2, hue);
+  }
+  const theta = on ? t : 0;
+  // Twin supply trunks terminate on the actual socket on the service side.
+  for (let k = 0; k < 2; k++) {
+    const x = k ? 273 : 35;
+    pipe(x, 20, x, 41 + k * 7, 10);
+    pipe(x, 41 + k * 7, sx, sy, 8);
+  }
+  if (id === 0) {
+    // Pressure dial, crank, three heat pipes and the original sliding lever.
+    gear(42, 47, 19, theta);
+    line(42 + 13 * Math.cos(theta), 47 + 13 * Math.sin(theta), 90, 48, 4, rim);
+    for (let j = 0; j < 3; j++) pipe(112 + j * 8, 18, 112 + j * 8, 62, 7, j === 1 ? red : rim);
+    for (const [z, color] of [
+      [28, ink],
+      [26, rim],
+      [23, ink],
+      [21, '#d7c797'],
+    ])
+      oval(231, 46, z, z, color);
+    for (let j = 0; j < 19; j++) {
+      let a = 2.6 + j * 0.236;
+      line(
+        231 + 19 * Math.cos(a),
+        46 + 19 * Math.sin(a),
+        231 + 15 * Math.cos(a),
+        46 + 15 * Math.sin(a),
+        1,
+        j > 13 ? red : ink,
+      );
+    }
+    const a = 2.6 + Math.min(1, u / 0.72) * 4.2;
+    line(231, 46, 231 + 17 * Math.cos(a), 46 + 17 * Math.sin(a), 2, '#9b2518');
+    oval(231, 46, 3, 3, ink);
+    plate(265, 21, 10, 49, steel);
+    plate(259, 58 - Math.min(1, u / 0.72) * 29, 21, 8, '#9c4c32', gold);
+    for (let x of [135, 190]) {
+      plate(x - 11, 60, 22, 9, steel);
+      box(x - 7, 65, 14, 2, ink);
+      if (x !== (lane ? 190 : 135)) continue;
+      zone(x - 11, 69, 22, 107);
+      if (warn || hit)
+        for (let j = 0; j < 32; j++) {
+          const v = (t * 113 + j * 21) % 107;
+          if (hit || v < 18) oval(x + Math.sin(j * 8 + v * 0.08) * 7, 69 + v, 3, 5, '#fff6dc88');
+        }
+    }
+  } else if (id === 1) {
+    for (let j = 0; j < 3; j++) {
+      const x = 63 + j * 94,
+        y = [94, 125, 155][j],
+        color = [red, mint, gold][j];
+      if (on) {
+        oval(x, y, 34, 18, color + '43');
+        oval(x, y, 28, 14, color + '30');
+        for (let b = 0; b < 17; b++)
+          box(x + Math.sin(b * 42) * 25, y + Math.cos(b * 7) * 9 + 2 * pulse, 3, 1, color);
+      }
+      plate(36 + j * 25, 22, 23, 43, steel);
+      box(40 + j * 25, 27, 15, 34, ink);
+      const level = on ? Math.round(22 + 7 * Math.sin(t * 2 + j)) : 3;
+      box(41 + j * 25, 61 - level, 13, level, color);
+      box(42 + j * 25, 61 - level, 11, 2, cream);
+      pipe(46 + j * 25, 66, x, y - 14, 6, color);
+    }
+    gear(121, 48, 13, -theta);
+    gear(259, 49, 16, theta);
+    for (let j = 0; j < 3; j++) box(185, 28 + j * 13, 57, 12, [red, mint, gold][j]);
+  } else if (id === 2) {
+    // Paired lungs drive a cross-draft through the entire room.
+    for (let side of [-1, 1]) {
+      const x = 99 + side * 25,
+        w = 20 + Math.round(4 * pulse);
+      oval(x, 47, w + 2, 30, ink);
+      oval(x, 47, w, 28, '#7e302b');
+      for (let j = -3; j <= 3; j++) {
+        const width = w - j * j;
+        box(x - width, 46 + j * 6, 2 * width, 4, '#b64c36');
+        box(x - width, 46 + j * 6, width, 1, '#e5734e');
+      }
+    }
+    for (let j = 0; j < 7; j++) plate(93, 16 + 4 * j, 13, 5, steel);
+    gear(242, 48, 25, theta * 2);
+    for (let j = 0; j < 7; j++) plate(186, 19 + 7 * j, 25, 8, '#8e4835');
+    if (on)
+      for (let j = 0; j < 42; j++) {
+        const x = (j * 43 + 320 - 54 * Math.cos(u * 6.28)) % 310;
+        box(x, 72 + ((j * 31) % 100), 2 + Math.abs(pulse) * 13, 1, '#e9c39675');
+      }
+  } else if (id === 3) {
+    // Feed and return meet under the heart's shock wave.
+    for (let side of [-1, 1]) {
+      pipe(160 + side * 143, 112, 160, 112, 12, side === 1 ? mint : '#942b35');
+      gear(160 + side * 103, 49, 15, theta * side);
+    }
+    const z = 16 + Math.round(6 * Math.max(0, 1 - Math.abs(u - 0.48) * 12));
+    oval(160, 112, z + 3, z + 3, ink);
+    oval(160, 112, z, z, '#971f31');
+    oval(160, 112, z - 6, z - 6, '#361626');
+    for (let j = 0; j < 3; j++) box(153 + j * 6, 109, 3, 7, cream);
+    if (u > 0.48 && u < 0.95) ring(160, 112, (u - 0.48) * 242, red);
+    else if (on) glow(160, 112, z + 18, red);
+    plate(22, 25, 86, 33, ink);
+    for (let j = 0; j < 84; j++)
+      box(23 + j, 40 + Math.sin(j * 0.5) * 13 * Math.exp(-(((j - 84 * u) / 7) ** 2)), 2, 2, red);
+  } else if (id === 4) {
+    gear(37, 44, 21, theta);
+    gear(235, 41, 20, -theta);
+    gear(264, 55, 14, theta);
+    for (let j = 0; j < 4; j++) plate(191 + j * 7, 16, 6, 39, '#9a6548');
+    const x = lane ? 178 : 138;
+    zone(x - 24, 94, 48, 58);
+    const y = hit ? 126 : warn ? 76 : 57;
+    for (let j = -1; j < 2; j++) plate(x + j * 12 - 4, 38, 9, y - 36, rim);
+    plate(x - 24, y - 5, 48, 19, '#9c6636', gold);
+    for (let j = -21; j < 19; j += 8) line(x + j, y + 1, x + j + 5, y + 7, 3, ink);
+    for (let j = 0; j < 5; j++) plate(x - 24 + j * 10, 152, 9, 7, '#b49069');
+  } else if (id === 5) {
+    for (let j = 0; j < 11; j++) {
+      const x = 25 + j * 25,
+        y = 36 + Math.sin(theta * 2 + j * 0.64) * 9;
+      plate(x, y - 8, 20, 16, '#97755e', cream);
+      plate(x + 6, y - 14, 8, 27, '#563743', rim);
+      box(x + 7, y - 3, 6, 6, c);
+    }
+    for (const y of [89, 145]) {
+      for (const x of [68, 252]) {
+        oval(x, y, 9, 9, ink);
+        oval(x, y, 6, 6, c);
+      }
+      if (y === (lane ? 145 : 89)) {
+        zone(68, y - 7, 184, 14);
+        if (hit)
+          for (let j = 0; j < 184; j++) box(68 + j, y + Math.sin(j * 0.5 + t * 54) * 4, 2, 2, cream);
+      }
+    }
+  } else if (id === 6) {
+    for (let j = 0; j < 3; j++) {
+      const x = 195 + j * 32;
+      plate(x - 10, 23, 20, 43, ink);
+      oval(x, 44, 6 + j, 18, '#35647a');
+      oval(x - 2, 44, 3, 14, '#76c4c2');
+      line(x, 44, 86, 48, 1, [red, mint, gold][j]);
+    }
+    const x = 65 + Math.max(0, Math.min(1, (u - 0.72) / 0.19)) * 190;
+    line(86, 48, x, 80, 2, c);
+    if (warn) for (let j = 65; j < 255; j += 13) line(j, 127, j + 6, 132, 2, red);
+    if (hit) {
+      box(x - 5, 80, 11, 85, '#f647426b');
+      box(x - 1, 80, 3, 85, cream);
+      glow(x, 163, 14, red);
+    }
+    for (let j = 0; j < 3; j++) plate(27 + j * 10, 27, 8, 9 + j * 10, rim);
+  } else if (id === 7) {
+    const x = 74,
+      y = 45;
+    oval(x, y, 21, 21, '#437676');
+    oval(x, y, 18, 18, '#86bbb2');
+    oval(x - 7, y - 7, 6, 4, cream);
+    for (let j = 0; j < 5; j++) {
+      const a = j * 1.257 + theta * 0.16;
+      const D = hit ? 14 : 23;
+      pipe(
+        x + 37 * Math.cos(a),
+        y + 31 * Math.sin(a),
+        x + D * Math.cos(a),
+        y + D * Math.sin(a),
+        10,
+        '#b96b4a',
+      );
+      oval(x + 34 * Math.cos(a), y + 29 * Math.sin(a), 5, 5, ink);
+    }
+    if (r.mark && (warn || hit)) {
+      const { x, y } = r.mark;
+      ring(x, y, 23, hot);
+      ring(x, y, 19, red);
+      if (hit)
+        for (let j = -2; j <= 2; j++)
+          plate(x + j * 8 - 4, y - 31 + Math.abs(j) * 5, 8, 45, '#9a533a', cream);
+    }
+  }
+}
+function driveSpeed(e, dt) {
+  e.slow = Math.max(0, (e.slow || 0) - dt);
+  e.haste = Math.max(0, (e.haste || 0) - dt);
+  return e.slow ? 0.55 : e.haste ? 1.48 : 1;
+}
+function drawServiceDeck(r, art) {
+  const { box, line, plate, oval, ink, rim, steel, gold } = art;
+  const { id, t, on, pulse } = driveState(r),
+    time = on ? t : 0;
+  if (id < 0) return;
+  if (id === 0) {
+    for (const x of [25, 75, 223, 277]) {
+      plate(x, 57, 14, 121, '#281918');
+      for (let j = 0; j < 3; j++) {
+        box(x + 2 + j * 4, 58, 3, 118, '#764134');
+        box(x + 2 + j * 4, 58, 1, 118, '#a46744');
+      }
+      for (const y of [62, 106, 155]) plate(x - 2, y, 18, 6, steel);
+    }
+  } else if (id === 1) {
+    for (let j = 0; j < 3; j++) {
+      const x = 19 + j * 96;
+      plate(x, 58, 89, 116, '#10252e', '#375760');
+      for (let k = 0; k < 37; k++) {
+        const q = pitHash(k, j),
+          a = x + 4 + (q % 67),
+          b = 60 + (q % 104);
+        box(a + Math.floor(Math.sin(time * 2 + k) * 2), b, 4 + (q % 11), 1, '#335461');
+      }
+      for (let k = 0; k < 7; k++) box(x + 6, 63 + k * 16, 78, 2, '#0b1720');
+    }
+  } else if (id === 2) {
+    for (let j = 0; j < 10; j++) {
+      const y = 58 + j * 12;
+      for (let side of [-1, 1]) {
+        const end = 160 + side * 12;
+        line(160 + side * 140, y - 5, end, y + 2, 5, '#12101b');
+        line(160 + side * 140, y - 6, end, y + 1, 2, '#5e393a');
+      }
+      plate(151, y - 3, 18, 10, '#4e3638');
+    }
+  } else if (id === 3) {
+    for (let k = 6; k > 0; k--) {
+      oval(160, 113, k * 21, k * 10, ink);
+      oval(160, 113, k * 21 - 2, k * 10 - 2, '#331a24');
+    }
+    for (let j = 0; j < 24; j++) {
+      const a = (j * Math.PI) / 12;
+      line(160, 112, 160 + 123 * Math.cos(a), 112 + 58 * Math.sin(a), 1, '#642633');
+    }
+  } else if (id === 4) {
+    for (let j = 0; j < 2; j++) {
+      const y = 67 + j * 72;
+      plate(15, y, 290, 32, ink);
+      for (let n = 0; n < 27; n++) {
+        const x = 15 + ((n * 11 + time * 24 * (j ? 1 : -1) + 29000) % 285);
+        plate(x, y + 3, 8, 25, '#4d3830', '#926346');
+      }
+      for (let x = 20; x < 300; x += 10) line(x, y + 1, x + 5, y + 5, 2, '#bd843b');
+    }
+  } else if (id === 5) {
+    for (let x = 36; x < 295; x += 45) {
+      plate(x, 55, 18, 124, ink);
+      for (let n = 1; n < 4; n++) box(x + n * 4, 55, 2, 122, '#6a4569');
+      for (let j = 0; j < 4; j++) plate(x - 3, 69 + j * 28, 24, 7, '#3b2b45');
+      box(x + 2, 58 + ((time * 50 + x) % 110), 14, 3, '#c792c6');
+    }
+  } else if (id === 6) {
+    for (let j = -6; j <= 6; j++) {
+      const x = 160 + j * 21;
+      line(x, 61, 160 + j * 32, 178, 1, '#375667');
+      const y = 64 + Math.floor((j + 6) ** 2 * 0.78);
+      box(12, y, 296, 1, '#375667');
+    }
+    for (let x of [38, 277])
+      for (let y of [74, 152]) {
+        oval(x, y, 13, 13, ink);
+        oval(x, y, 10, 10, '#315a74');
+        line(x - 7, y + 6, x + 6, y - 7, 2, '#88bdc2');
+      }
+  } else if (id === 7) {
+    for (let j = 0; j < 5; j++) {
+      const x = 30 + j * 61,
+        y = 83 + Math.round(Math.abs(j - 2) * 19 + 6 * pulse);
+      line(160, 178, x, y, 8, ink);
+      line(160, 178, x, y, 5, '#7c4137');
+      line(x, y, x, 58, 6, '#603631');
+      oval(x, y, 9, 9, ink);
+      oval(x, y, 6, 6, '#92543e');
+      oval(x, y, 3, 3, steel);
+    }
+  }
+}
+function drawCover(r, art) {
+  const { box, line, plate, oval, ink, rim, steel, cream, gold } = art;
+  const { id, on, t } = driveState(r),
+    time = on ? t : 0;
+  for (const [x, y, w, h] of rearCover[r.room]) {
+    const X = x + w / 2,
+      Y = y + h / 2 - 5;
+    box(x - 2, y + 2, w + 5, h + 2, '#0c0b10aa');
+    plate(x, y - 8, w, h + 8, '#393038');
+    if (id === 0 || id === 2) {
+      for (let j = 0; j < h; j += 5) plate(x + 2, y + j - 6, w - 4, 5, id === 2 ? '#963e31' : '#935530');
+      for (let k of [3, w - 7]) box(x + k, y - 7, 3, h + 6, rim);
+    } else if (id === 1 || id === 6) {
+      plate(x + 2, y - 6, w - 4, h + 1, '#1c5162');
+      box(x + 4, y - 4, 2, h - 4, '#7ad7d0');
+      for (let j = 0; j < 4; j++) line(x + 6, y + j * 3 + 4, x + w - 5, y + j * 3 - 3, 1, '#65949f');
+    } else if (id === 3) {
+      for (let j = 0; j < h; j += 8) plate(x + 2, y + j - 5, w - 4, 7, '#77343c');
+      oval(X, Y, 7, 7, ink);
+      oval(X, Y, 5, 5, '#b73140');
+      box(X - 1, Y - 4, 2, 8, cream);
+    } else if (id === 5) {
+      oval(X, Y, 12, 12, rim);
+      oval(X, Y, 9, 9, ink);
+      for (let j = 0; j < 6; j++) {
+        const a = (j * Math.PI) / 3 + time;
+        line(X, Y, X + 10 * Math.cos(a), Y + 10 * Math.sin(a), 2, gold);
+      }
+      oval(X, Y, 4, 4, steel);
+    } else if (id === 7) {
+      plate(x + 3, y - 6, w - 6, h + 5, '#964e36');
+      for (let j = 0; j < h; j += 14) plate(x, y + j - 4, w, 6, rim);
+      line(x + 6, y - 6, x + 6, y + h - 3, 1, gold);
+    } else {
+      for (let a = 5; a < w - 5; a += 15) {
+        oval(x + a + 3, Y, 7, 7, rim);
+        oval(x + a + 3, Y, 6, 6, ink);
+        for (let j = -3; j <= 3; j++) box(x + a + 3 - Math.abs(j), Y + j, 2 * Math.abs(j) + 1, 1, gold);
+      }
+    }
   }
 }
 </script>
@@ -10866,7 +11961,14 @@ function drawRear(g, t, preview = false) {
       let x = a * 32,
         y = 42 + b * 18,
         q = pitHash(a, b + i * 12);
-      plate(x, y, 32, 18, ['#232532', '#252732', '#272934', '#202430'][q % 4], '#383945');
+      plate(
+        x,
+        y,
+        32,
+        18,
+        base ? ['#232532', '#252732', '#272934', '#202430'][q % 4] : deckColors[id],
+        '#383945',
+      );
       box(x + 3, y + 3, 2, 1, '#615653');
       box(x + 28, y + 13, 2, 1, ink);
       if (q % 6 === 0) for (let k = 0; k < 6; k++) box(x + 5 + k * 4, y + 5, 2, 8, '#10121b');
@@ -10875,44 +11977,47 @@ function drawRear(g, t, preview = false) {
           box(x + 5 + ((((q >> k) % 14) + 14) % 14), y + 6 + k * 2, 5, 1, '#191b25');
     }
   // Inset inspection windows under the grating reveal the organ's drive.
-  for (let side of [-1, 1]) {
-    const x = 160 + side * 96,
-      y = side === 1 ? 150 : 81;
-    g.save();
-    g.beginPath();
-    g.rect(x - 37, y - 15, 74, 30);
-    g.clip();
-    box(x - 37, y - 15, 74, 30, ink);
-    for (let j = 0; j < 6; j++) {
-      let u = x - 35 + j * 13,
-        v = y + Math.round(Math.sin(t * 2 + j + i) * 6);
-      if (id === 1 || id === 5 || base) {
-        plate(u, y - 20, 10, 40, '#26383c');
-        box(u + 2, v - 5, 6, 12, base ? '#377972' : tint);
-        box(u + 2, v - 5, 2, 12, cream);
-      } else if (id === 0 || id === 4 || id === 7) {
-        plate(u, y - 20, 9, 24 + v - y, steel);
-        box(u + 2, v + 2, 5, 20, '#a25a36');
-        plate(u - 1, v + 6, 11, 6, tint);
-      } else {
-        oval(u, v, 8, 7 + Math.round(3 * Math.sin(t * 3)), tint);
-        line(u, v, u + 3, y + 22, 3, '#562738');
+  if (base)
+    for (let side of [-1, 1]) {
+      const x = 160 + side * 96,
+        y = side === 1 ? 150 : 81;
+      g.save();
+      g.beginPath();
+      g.rect(x - 37, y - 15, 74, 30);
+      g.clip();
+      box(x - 37, y - 15, 74, 30, ink);
+      for (let j = 0; j < 6; j++) {
+        let u = x - 35 + j * 13,
+          v = y + Math.round(Math.sin(t * 2 + j + i) * 6);
+        if (id === 1 || id === 5 || base) {
+          plate(u, y - 20, 10, 40, '#26383c');
+          box(u + 2, v - 5, 6, 12, base ? '#377972' : tint);
+          box(u + 2, v - 5, 2, 12, cream);
+        } else if (id === 0 || id === 4 || id === 7) {
+          plate(u, y - 20, 9, 24 + v - y, steel);
+          box(u + 2, v + 2, 5, 20, '#a25a36');
+          plate(u - 1, v + 6, 11, 6, tint);
+        } else {
+          oval(u, v, 8, 7 + Math.round(3 * Math.sin(t * 3)), tint);
+          line(u, v, u + 3, y + 22, 3, '#562738');
+        }
       }
+      box(x - 37, y - 15, 74, 30, '#0c0f1bb5');
+      for (let k = -35; k <= 35; k += 7) box(x + k, y - 15, 3, 30, '#323340');
+      box(x - 37, y - 15, 74, 2, rim);
+      box(x - 37, y + 13, 74, 2, '#443634');
+      g.restore();
     }
-    box(x - 37, y - 15, 74, 30, '#0c0f1bb5');
-    for (let k = -35; k <= 35; k += 7) box(x + k, y - 15, 3, 30, '#323340');
-    box(x - 37, y - 15, 74, 2, rim);
-    box(x - 37, y + 13, 74, 2, '#443634');
-    g.restore();
-  }
-  for (let a of [132, 185]) {
-    box(a, 43, 3, 137, ink);
-    box(a, 44, 1, 136, '#726351');
-  }
-  for (let b of [91, 140]) {
-    box(0, b, 320, 3, ink);
-    box(0, b + 1, 320, 1, '#615452');
-  }
+  if (base)
+    for (let a of [132, 185]) {
+      box(a, 43, 3, 137, ink);
+      box(a, 44, 1, 136, '#726351');
+    }
+  if (base)
+    for (let b of [91, 140]) {
+      box(0, b, 320, 3, ink);
+      box(0, b + 1, 320, 1, '#615452');
+    }
   for (let a = 0; a < 320; a += 32) {
     plate(a, 14, 32, 40, '#24202a', '#64504a');
     for (let j = 0; j < 4; j++) {
@@ -10940,46 +12045,40 @@ function drawRear(g, t, preview = false) {
       box(x + k, y, 1, 1, j % 2 ? '#864633' : '#684544');
     }
   }
+  const art = {
+    box,
+    line,
+    plate,
+    oval,
+    label,
+    tool,
+    eye,
+    glow,
+    cream,
+    gold,
+    mint,
+    ink,
+    steel,
+    rim,
+    red,
+  };
+  drawServiceDeck(r, art);
   // Silhouettes of the eight mechanisms behind the sockets.
   if (!base) {
-    for (let n = 0; n < 6; n++) {
-      const x = 36 + n * 22;
-      line(x, 17, x + 5, 32, 4, ink);
-      line(x + 5, 32, 102, 53, 4, ink);
-      line(x, 17, x + 5, 32, 1, '#aa4b35');
-      line(x + 5, 32, 102, 53, 1, '#b3633c');
-    }
-    for (let a = 0; a < 3; a++) {
-      const x = 232 + a * 14;
-      plate(x, 18, 13, 39, '#191727');
-      let h = 8 + Math.round(7 * Math.sin(t * 2 + a + i));
-      box(x + 3, 50 - h, 7, h, tint);
-      box(x + 3, 49 - h, 7, 1, cream);
-    }
-    const x = 104,
-      y = 48;
-    for (let k = 0; k < 18; k++) {
-      const a = (k * Math.PI) / 9 + t * 0.15;
-      box(x + Math.cos(a) * 25 - 3, y + Math.sin(a) * 23 - 3, 6, 6, '#977357');
-    }
-    oval(x, y, 26, 24, ink);
-    oval(x, y, 23, 21, rim);
-    oval(x, y, 21, 19, '#421e25');
-    // Housing echoes the organ on the other side.
-    if (id === 2)
-      for (let d of [-1, 1]) oval(x + d * 10, y, 9, 13 + Math.round(2 * Math.sin(t * 3)), tint);
-    if (id === 1) for (let j = 0; j < 3; j++) box(x - 14, y - 12 + j * 8, 29, 8, [red, mint, gold][j]);
-    if (id === 7)
-      for (let j = 0; j < 5; j++) plate(x - 16 + j * 7, y - 14 + (j - 2) ** 2, 6, 22, '#bb694c');
-    if (id === 5) for (let j = 0; j < 6; j++) plate(x - 12, y - 15 + j * 5, 25, 5, tint);
-    if (id === 6 || id === 0) {
-      oval(x, y, 17, 17, tint);
-      oval(x, y, 15, 15, ink);
-    }
-    if (id === 4 || id === 3)
-      for (let j = -2; j < 3; j++) box(x + j * 6, y - 12 + Math.sin(t * 3 + j) * 4, 4, 20, tint);
+    drawDrive(g, r, art);
+    const [x, y] = socketsIV[id];
+    oval(x, y, 21, 21, ink);
+    oval(x, y, 19, 19, rim);
+    oval(x, y, 17, 17, '#381824');
     if (!r.banked.includes(id) && !r.carried.includes(id)) {
-      const progress = r.work === 'eye' ? r.search : 0;
+      const p = r.cuts[id];
+      const progress = !p
+        ? 0
+        : lock === 0
+          ? p.clips.reduce((a, b) => a + b) / 3
+          : lock === 1
+            ? p.turn / (2 * Math.PI)
+            : p.passes / 4;
       for (let j = 0; j < 6; j++) {
         const a = (j * Math.PI) / 3 + t * 0.15;
         const d = 23 + Math.max(0, progress * 6 - j) * 1.6;
@@ -11056,13 +12155,7 @@ function drawRear(g, t, preview = false) {
       );
     else if (to === 4) label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, 'ABRI', mint, 7);
   });
-  for (const [x, y, w, h] of rearCover[i]) {
-    box(x - 2, y + 2, w + 5, h + 2, '#0c0b10aa');
-    plate(x, y - 8, w, h + 8, '#473c40');
-    plate(x, y - 8, w, h - 3, '#635455');
-    for (let j = 3; j < w - 4; j += 6) box(x + j, y - 4, 4, 5, ink);
-    box(x + 4, y + h - 5, w - 8, 2, tint);
-  }
+  drawCover(r, art);
   // Use a soft pool of light around the explorer and drifting sparks.
   const shade = g.createRadialGradient(r.x, r.y - 10, 32, r.x, r.y - 10, 235);
   shade.addColorStop(0, '#00000000');
@@ -11080,14 +12173,20 @@ function drawRear(g, t, preview = false) {
     if (['eye', 'save', 'exit'].includes(a.k)) continue;
     const x = a.x,
       y = a.y;
+    const b = r.boxes[a.k],
+      empty = b.elapsed >= 6 && b.slots.every((v) => !v);
+    if (empty) {
+      plate(x - 11, y - 8, 23, 9, steel);
+      box(x - 8, y - 7, 17, 3, ink);
+      continue;
+    }
     glow(x, y - 6, 19, gold);
     plate(x - 11, y - 15, 23, 17, '#87512e', gold);
     plate(x - 12, y - 17, 25, 8, '#996632', gold);
     for (const v of [-8, 6]) box(x + v, y - 16, 3, 16, '#412c26');
     box(x - 3, y - 10, 7, 5, ink);
     box(x - 2, y - 10, 5, 3, cream);
-    if (a.item === 'key' || a.item === 'saw') tool(x, y - 25, a.item === 'key' ? 1 : 2, gold);
-    else arrow(x, y - 24 + Math.sin(t * 4) * 2, 2, gold);
+    arrow(x, y - 24 + Math.sin(t * 4) * 2, 2, gold);
   }
   for (const e of r.guards[i] || []) {
     const x = e.x,
@@ -11166,16 +12265,15 @@ function drawRear(g, t, preview = false) {
   for (let j = 0; j < 5; j++) {
     box(5 + j * 7, 4, 5, 7, j < r.hp ? red : '#472b35');
   }
-  label(
-    44,
-    11,
-    r.gun && r.ammo ? (r.gun === 1 ? 'Clous ' : 'Rivets ') + r.ammo : 'Mêlée',
-    gold,
-    8,
-    'left',
-  );
+  label(44, 11, r.gun ? (r.gun === 1 ? 'Clous ' : 'Fusil ') + r.ammo + '/6' : 'Mêlée', gold, 8, 'left');
   label(151, 11, name, tint, 9);
-  for (let j = 0; j < 3; j++) tool(207 + j * 13, 7, j, r.tools & (1 << j) ? cream : '#564c51');
+  label(
+    214,
+    11,
+    r.bag ? 'Sac ' + r.pack.filter(Boolean).length + '/6' : 'Sans sac',
+    r.bag ? mint : rim,
+    8,
+  );
   for (let j = 0; j < 2; j++)
     if (r.carried.length > j) eye(250 + j * 14, 7, 5, gold);
     else oval(250 + j * 14, 7, 5, 3, '#463745');
@@ -11194,7 +12292,7 @@ function drawRear(g, t, preview = false) {
     );
     if (i === j) box(x + 2, y + 2, 3, 3, cream);
   });
-  if (near) {
+  if (near && !station) {
     const text = (showPads ? 'AGIR · ' : '[E] ') + rearLabel(r, near),
       w = Math.ceil(g.measureText(text).width) + 10;
     const x = Math.min(317 - w / 2, Math.max(w / 2 + 3, r.x)),
@@ -11203,9 +12301,16 @@ function drawRear(g, t, preview = false) {
     label(x, y, text, cream, 8);
     if (r.search) box(x - w / 2, y + 3, w * r.search, 2, mint);
   }
-  if (showPads) {
+  if (showPads && !station) {
     g.save();
     g.globalAlpha = r.y > 136 && (r.x < 64 || r.x > 215) ? 0.34 : 0.76;
+    for (const [x, k] of [
+      [152, 'SAC'],
+      [189, 'CHARGE'],
+    ]) {
+      plate(x - 17, 149, 35, 22, ink, rim);
+      label(x, 163, k, cream, 8);
+    }
     const stick = [...rearTouches.values()].find((a) => a.k === 'stick');
     const x = stick?.ox ?? 34,
       y = stick?.oy ?? 157;
@@ -11228,17 +12333,18 @@ function drawRear(g, t, preview = false) {
       ? 'Dépose les yeux sur le cercle central'
       : base && r.banked.length === 8
         ? 'Les huit yeux sont à l’abri'
-        : base && !r.opened.includes('kit')
+        : base && !r.bag
           ? showPads
-            ? 'Glisse à gauche · maintiens AGIR près de la caisse'
-            : 'Flèches · rejoins la caisse · maintiens E'
+            ? 'Glisse à gauche · AGIR près du coffre'
+            : 'Flèches · rejoins la caisse · E pour ouvrir'
           : alarm
             ? 'Alarme · rejoins la case verte'
             : showPads
-              ? 'Maintiens AGIR près d’un objet'
-              : 'ZQSD / flèches    Maintenir E    Espace ou clic pour tirer';
+              ? 'AGIR près d’un objet'
+              : 'E agir · B sac · R charger · Espace tirer';
   box(0, 185, 320, 13, ink);
   label(160, 195, hint, r.notice ? gold : alarm ? red : cream, 8);
+  if (station) drawStation(g, r, t, art);
   if (r.down) {
     box(0, 0, 320, 198, '#310910aa');
     label(160, 101, 'SIGNAL PERDU', cream, 15);
@@ -12962,6 +14068,7 @@ function boot() {
     message('Démo · Sauvegarde séparée à partir de la forêt.', 6);
     $('demo').hidden = false;
   }
+  if (net.rear) migratePack(net.rear);
   railInit();
   $('sound').textContent = sound ? 'Son ✓' : 'Son ×';
   group.forEach((o, i) => {
