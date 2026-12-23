@@ -4620,6 +4620,7 @@ const $ = (id) => document.getElementById(id),
   copy = structuredClone,
   storeKey = 'lamue.collecteur.v1',
   demo = [
+    '#boyau',
     '#chenille',
     '#envol',
     '#revers',
@@ -13413,7 +13414,6 @@ let silkPinch = 0,
   silkWheel = 0,
   silkClock = 0,
   silkDrag = null,
-  silkPulse = null,
   silkText = '',
   silkUntil = 0;
 function onSilkRoad() {
@@ -13434,6 +13434,11 @@ function silkResetPass(s) {
     miles: 0,
     arms: [0, 1],
     free: 0,
+    flow: [],
+    push: 0,
+    edge: undefined,
+    steam: -10,
+    bump: -10,
     air: [0, 1, 2, 0, 1, 0, 2, 1],
     weights: [6, 7],
     tilt: 0,
@@ -13447,7 +13452,6 @@ function silkResetPass(s) {
   silkDrag = null;
   silkDir = 0;
   silkUntil = 0;
-  silkPulse = null;
 }
 function silkState() {
   const s = (net.silk ??= { stage: 0, motion: 0, inside: false });
@@ -13491,6 +13495,68 @@ function silkWind(s) {
 function silkWave(s) {
   return s.time % 2.1;
 }
+// The logical transfer is atomic. The trailing air front drives the membrane and the hiss.
+function silkPressure(s, j) {
+  if (!Number.isInteger(j)) {
+    const i = Math.floor(j);
+    return silkPressure(s, i) * (i + 1 - j) + silkPressure(s, i + 1) * (j - i);
+  }
+  let n = s.air[j] || 0;
+  for (const f of s.flow || []) {
+    const q = silkClamp((s.time - f.start) / f.duration);
+    if (f.to === j) n -= 1 - silkClamp((q - 0.62) / 0.38);
+    if (f.from === j) n += 1 - silkClamp(q / 0.38);
+  }
+  return silkClamp(n, 0, 2);
+}
+function silkHiss() {
+  if (!sound || !window.AudioContext) return;
+  const a = (fxAudio ??= new AudioContext()),
+    t = a.currentTime;
+  const noise = a.createBuffer(1, Math.floor(a.sampleRate * 0.72), a.sampleRate),
+    samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  const src = a.createBufferSource(),
+    filter = a.createBiquadFilter(),
+    level = a.createGain();
+  src.buffer = noise;
+  filter.type = 'bandpass';
+  filter.Q.value = 0.85;
+  filter.frequency.setValueAtTime(5050, t);
+  filter.frequency.exponentialRampToValueAtTime(920, t + 0.67);
+  level.gain.setValueAtTime(0, t);
+  level.gain.linearRampToValueAtTime(0.26, t + 0.028);
+  level.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+  src.connect(filter);
+  filter.connect(level);
+  level.connect(a.destination);
+  src.start();
+}
+function silkTunnel(s, dt) {
+  s.flow ??= [];
+  for (const f of s.flow) {
+    if (s.time < f.start + f.duration || f.done) continue;
+    f.done = true;
+    if (f.to < 0) {
+      s.steam = s.time;
+      silkHiss();
+    } else silkTone(1);
+  }
+  s.flow = s.flow.filter((f) => !f.done);
+  // The foremost inflated segment stops against the lip of the tunnel.
+  const stop = s.air.reduce((last, n, i) => (n ? i : last), -1);
+  const phase = s.time % 3.55;
+  const push = silkClamp((phase - 0.62) / 1.02) * silkClamp((2.35 - phase) / 0.61);
+  s.push = stop < 0 ? 0 : push;
+  const edge = stop < 0 ? 540 : 82 + 53 * stop + 69 - 34 * push;
+  s.edge = (s.edge ?? edge) + (edge - (s.edge ?? edge)) * (1 - Math.exp(-dt * 12));
+  if (stop >= 0 && phase >= 1.68 && phase - dt < 1.68) {
+    s.bump = s.time;
+    clank(73, 0.32);
+  }
+  if (stop < 0 && !s.flow.length && s.time - (s.steam ?? -10) > 0.82) silkWin(s);
+}
+
 function silkBody(s, j) {
   const q = j / 8,
     sw = Math.sin(s.time * 3 - j * 0.9) * 3;
@@ -13521,8 +13587,9 @@ function silkBody(s, j) {
     x = a - 260 * (1 - q) - 24;
     y = Math.min(288, b + 174 * (1 - q) + 21) + sw;
   } else if (s.stage === 3) {
-    x = 82 + 53 * j;
-    y = 242 + sw * 0.5 - (s.air[j] || 0) * 13;
+    const n = silkPressure(s, j);
+    x = 82 + 53 * j + (s.push || 0) * (6 + 5 * q);
+    y = 249 + sw * 0.42 - n * 20 + (j === 8 ? 3 : 0);
   } else if (s.stage === 4) {
     y = 216 + sw + s.tilt * (q - 0.5) * 122;
   } else {
@@ -13608,18 +13675,16 @@ function silkRelease(s, d, x, y) {
   } else if (s.stage === 3 && j >= 0 && j < 8 && s.air[j] && Math.abs(dx) > 23) {
     let k = j + Math.sign(dx);
     while (dx < 0 && k >= 0 && !s.air[k] && a < 82 + 53 * k - 23) k--;
-    if (k === -1) {
+    if (k < 0 || (k < 8 && s.air[k] < 2)) {
       s.air[j]--;
-      silkTone(1, 0);
-    } else if (k < 8 && s.air[k] < 2) {
-      s.air[j]--;
-      s.air[k]++;
-      silkTone(1, k);
+      if (k >= 0) s.air[k]++;
+      s.flow ??= [];
+      s.flow.push({ from: j, to: k, start: s.time, duration: 0.19 + Math.abs(k - j) * 0.064 });
+      clank(185, 0.09);
     } else {
       silkSay('La peau est déjà tendue.');
       clank(98, 0.25);
     }
-    if (!s.air.some(Boolean)) silkWin(s);
   } else if (s.stage === 4 && d.cargo >= 0) {
     const to = silkClamp(Math.round((a - 74) / 59), 0, 7);
     if (!s.weights.includes(to)) {
@@ -13632,7 +13697,7 @@ function silkRelease(s, d, x, y) {
     s.lastBeat = beat;
     if (Math.abs(silkWave(s) - 1.54) < 0.265) {
       s.beats++;
-      silkTone(s.beats, 4);
+      silkTone(s.beats);
       if (s.beats >= 3) silkWin(s);
     } else {
       s.beats = Math.max(0, s.beats - 1);
@@ -13692,8 +13757,7 @@ function silkSetView(s, z) {
 
   write();
 }
-function silkTone(k, id = -1) {
-  silkPulse = { k, id, time: silkClock };
+function silkTone(k) {
   if (!sound || !window.AudioContext) return;
   const a = (fxAudio ??= new AudioContext());
   if (a.state === 'suspended') a.resume();
@@ -13751,6 +13815,7 @@ function silkStep(s, dt) {
     return;
   }
   s.time += dt;
+  if (s.stage === 3) silkTunnel(s, dt);
   s.trail = Math.min(1, s.trail + dt * 0.3);
   if (silkDir) s.target = silkClamp(s.rider + silkDir, 0, 7);
   s.rider += Math.sign(s.target - s.rider) * Math.min(Math.abs(s.target - s.rider), dt * 3);
@@ -14121,9 +14186,7 @@ function silkFrame(out, dt) {
     }
     if (stage === 3) {
       rock(-230, 282, 1100);
-      rect(522, -50, 290, 255, '#201827');
-      for (let j = 0; j < 16; j++) rect(520 + j * 12, 194, 10, 14 + rand(j) * 8, '#975041');
-      line(21, 201, 520, 201, 2, '#f8b96c66');
+      rect(s.edge ?? 522, 50, 960, 232, '#090d1bc9');
     }
     if (stage === 4) {
       rect(-220, 229, 1100, 220, '#155066');
@@ -14139,6 +14202,12 @@ function silkFrame(out, dt) {
       const [x, y] = dots[j];
       for (const q of [-1, 1]) {
         const dx = q * 16 + sin(t * 5 + j) * 5;
+        if (stage === 3) {
+          const knee = 265 + 5 * sin(j + t * 8);
+          line(x, y, x + dx, knee, 7, ink);
+          line(x + dx, knee, x + dx - 8, 282, 5, '#c96942');
+          continue;
+        }
         line(x, y + 13, x + dx, y + 34, 8, ink);
         line(x + dx, y + 34, x + dx - 7, y + 44, 5, '#c96942');
       }
@@ -14150,16 +14219,21 @@ function silkFrame(out, dt) {
           (j === 8 ? 6 : 0);
       g.save();
       g.translate(x, y);
+      if (stage === 3) {
+        const n = silkPressure(s, j);
+        const contact = unit(1 - Math.abs(x + 25 - (s.edge ?? 522)) / 16) * (s.push || 0);
+        g.scale(1 + n * 0.085 - 0.12 * contact, j === 8 ? 0.84 : 1 + n * 0.72 + contact * 0.18);
+      }
       if (stage === 1 && j === 8) g.transform(1, 0, warn * 0.6, 1, 0, 0);
       drawCarapace(art, 0, 0, r, j === 8 ? 0 : 9, t);
       g.restore();
       if (j === 8) continue;
       if (stage === 3) {
-        const air = s.air[j];
-        oval(x, y, 17 + air * 6, 16 + air * 10, '#092531');
-        oval(x, y, 13 + air * 6, 13 + air * 10, air ? '#348887' : '#264456');
-        for (let i = 0; i < air; i++) {
-          const h = y + 11 * (i * 2 - air + 1) + 2 * sin(t * 4 + j);
+        const air = silkPressure(s, j);
+        oval(x, y, 16 + air * 5, 16 + air * 16, '#092531');
+        oval(x, y, 13 + air * 5, 13 + air * 16, air ? '#348887' : '#264456');
+        for (let i = 0; i < Math.round(air); i++) {
+          const h = y + 14 * (i * 2 - air + 1) + 2 * sin(t * 4 + j);
           oval(x, h, 10, 10, mint);
           oval(x, h + 1, 8, 8, '#367582');
           rect(x - 5, h - 5, 5, 3, cream);
@@ -14216,12 +14290,61 @@ function silkFrame(out, dt) {
       }
     }
     if (stage === 3) {
-      for (let j = 0; j < 3; j++) line(43 - j * 8, 236 - j * 3, 40 - j * 8, 255 + j * 3, 4, mint);
-      if (drag?.slot >= 0 && s.air[drag.slot]) oval(mx, my, 10, 10, '#c8fff099');
-      if (silkPulse?.id === 0 && t - silkPulse.time < 0.6)
-        for (let i = 0; i < 8; i++)
-          oval(41 - 100 * (t - silkPulse.time), 236 + rand(i) * 26, 4, 4, mint);
+      const [tail, base] = dots[0],
+        age = s.time - (s.steam ?? -10);
+      const opening = unit(age * 15) * unit((0.77 - age) * 2.1);
+      const endX = tail - 38,
+        endY = base - 3;
+      function bubble(x, y, r) {
+        oval(x, y, r + 1, r + 1, '#064858');
+        oval(x, y, r, r, mint);
+        oval(x, y + 0.8, r * 0.8, r * 0.8, '#319698');
+        rect(x - r * 0.44, y - r * 0.64, r * 0.45, r * 0.34, cream);
+      }
+      for (let j = 0; j < 8; j++) {
+        const [x, y] = dots[j],
+          [a, b] = j === 0 ? [endX, endY] : dots[j - 1];
+        const from = s.air[j] ? x - 17 : x - 10,
+          to = j === 0 ? a : a + (s.air[j - 1] ? 17 : 10);
+        line(from, y, to, b, 9, ink);
+        line(from, y, to, b, 5, '#21626a');
+        const q = (s.time * 1.25 + j * 0.19) % 1;
+        oval(from + (to - from) * q, y + (b - y) * q, 2, 2, mint);
+      }
+      for (const flow of s.flow || []) {
+        const q = unit((s.time - flow.start) / flow.duration);
+        const j = flow.from + (flow.to - flow.from) * q;
+        const i = floor(j),
+          u = j - i;
+        const [x, y] = i < 0 ? [endX, endY] : dots[i],
+          [a, b] = dots[i + 1];
+        const px = x + (a - x) * u,
+          py = y + (b - y) * u;
+        glow(px, py, 22, '#95ffddb0');
+        bubble(px, py, 8);
+      }
+      if (drag?.slot >= 0 && s.air[drag.slot]) bubble(mx, my, 10);
+      // Three hinged gills. Steam begins when the bubble reaches the outlet.
+      oval(endX + 4, endY, 19, 21, ink);
+      for (let j = -1; j <= 1; j++) {
+        const y = endY + j * 11;
+        line(endX + 11, y, endX - 9, y + 6, 7, '#287878');
+        line(endX + 11, y - 1, endX - 9, y + 4 - 11 * opening, 4, mint);
+      }
+      if (age >= 0 && age < 0.8) {
+        glow(endX - 6, endY, opening * 42 + 1, '#bffff290');
+        for (let k = 0; k < 52; k++) {
+          const u = (age - rand(k) * 0.23) / 0.55;
+          if (u < 0 || u > 1) continue;
+          const x = endX - 8 - u * (36 + rand(k + 5) * 68),
+            y = endY + ((k % 3) - 1) * 11 - u * u * 64 + sin(k * 21 + u * 5) * (3 + u * 16);
+          g.globalAlpha = (1 - u) * 0.74;
+          oval(x, y, 3 + u * 10, 2 + u * 8, k % 3 ? '#acfff0' : '#ffffff');
+        }
+        g.globalAlpha = 1;
+      }
     }
+
     if (stage === 4) {
       s.weights.forEach((v, j) => {
         const lift = drag?.cargo === j;
@@ -14239,17 +14362,42 @@ function silkFrame(out, dt) {
       for (let i = 0; i < 95; i++) rect(i * 10 - 130, 229 + sin(i + t * 2) * 2, 10, 3, mint);
     }
     const [x, y] = silkBody(s, s.rider);
+    const crouch = stage === 3 && x > (s.edge ?? 522) - 10;
     pilgrim(
       x,
       y -
         (stage === 4 && s.weights.includes(Math.round(s.rider))
           ? 68
           : stage === 3
-            ? 27 + s.air[Math.round(s.rider)] * 10
+            ? 24 + silkPressure(s, s.rider) * 17
             : 33),
-      1,
+      crouch ? 0.53 : 1,
       abs(s.rider - s.target) > 0.01,
     );
+    if (stage === 3) {
+      const x = s.edge ?? 522;
+      const age = s.time - (s.bump ?? -10),
+        impact = unit(1 - age * 3);
+      const shake = impact * sin(age * 70) * 3;
+      rect(x, -200, 1000, 412 + shake, '#1c1425');
+      for (let j = 0; j < 31; j++) {
+        const a = x + j * 27,
+          h = rand(j + 1) * 76;
+        rect(a, 88 + h, 25, 116 - h + shake, '#3b2737');
+        rect(a + 2, 91 + h, 5, 106 - h, '#543043');
+        rect(a, 200 + shake, 28, 8, '#935044');
+        rect(a + 1, 208 + shake, 25, 4, '#e3985a');
+      }
+      rect(x, 20, 6, 191, '#a3573c');
+      for (let j = 0; j < 6; j++) rect(x, 72 + j * 23, 17, 7, '#794137');
+      if (impact > 0)
+        for (let k = 0; k < 17; k++) {
+          const a = x - 2 - rand(k + 23) * 90 * age,
+            b = 195 - rand(k) * 99 * age + age * age * 580;
+          rect(a, b, 3, 3, k % 3 ? gold : cream);
+        }
+    }
+
     g.restore();
   }
 
@@ -16050,6 +16198,7 @@ for (let type of ['fullscreenchange', 'webkitfullscreenchange'])
     <script>
 // src/core/boot.js
 function boot() {
+  const chapter = location.hash === '#boyau' ? '#chenille' : location.hash;
   net = factoryNet();
   group = [0, 1, 2].map(build);
   group.forEach(eyeEvents);
@@ -16103,7 +16252,7 @@ function boot() {
         '#oeil',
         '#main',
         '#organes',
-      ].includes(location.hash)
+      ].includes(chapter)
     ) {
       Object.assign(net.h, {
         bolted: true,
@@ -16130,7 +16279,7 @@ function boot() {
           '#oeil',
           '#main',
           '#organes',
-        ].includes(location.hash)
+        ].includes(chapter)
       ) {
         let n = nerves();
         n.alive = true;
@@ -16143,7 +16292,7 @@ function boot() {
           net.exterior = true;
           lastView = [Math.PI, 0.05, 0.694];
         }
-        if (['#volume', '#tendons'].includes(location.hash)) {
+        if (['#volume', '#tendons'].includes(chapter)) {
           Object.assign(limbs(), {
             done: [true, true],
             level: [1, 1],
@@ -16276,23 +16425,20 @@ function boot() {
   group.forEach((o) => (o.cv.hidden = true));
   world.hidden = false;
   $('zoom').textContent = '＋ Machine';
-  if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#foret'].includes(location.hash))
+  if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#foret'].includes(chapter))
     Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
-  if (
-    !resumed &&
-    ['#chenille', '#envol', '#revers', '#mine', '#eveil', '#foret'].includes(location.hash)
-  ) {
+  if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#eveil', '#foret'].includes(chapter)) {
     limbs().done.fill(true);
     net.exterior = true;
     retina().locks.fill(true);
     retina().entered = true;
     ending().here = true;
   }
-  if (!resumed && ['#mine', '#chenille', '#envol', '#revers'].includes(location.hash)) {
+  if (!resumed && ['#mine', '#chenille', '#envol', '#revers'].includes(chapter)) {
     Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
-    if (['#chenille', '#envol', '#revers'].includes(location.hash)) {
+    if (['#chenille', '#envol', '#revers'].includes(chapter)) {
       Object.assign(group[0].state, { off: true, door: 1, vent: 2.12, fast: false });
       group[0].load({ ...group[0].stash, mode: 'ready' });
       net.input = net.serum = 0;
@@ -16305,10 +16451,12 @@ function boot() {
         crossed: true,
       });
       enterRear();
-      if (location.hash === '#envol' || location.hash === '#chenille') {
+      if (location.hash === '#envol' || chapter === '#chenille') {
         net.rear.banked = [0, 1, 2, 3, 4, 5, 6, 7];
-        if (location.hash === '#chenille') net.rear.crossingTime = 42;
-        else restartCrossing(net.rear);
+        if (chapter === '#chenille') {
+          net.rear.crossingTime = 42;
+          if (location.hash === '#boyau') silkState().stage = 3;
+        } else restartCrossing(net.rear);
       }
     }
   }
@@ -16333,7 +16481,7 @@ function boot() {
     openHull();
   }
   if (location.hash === '#convoyeur') zoom(false, 1);
-  if (['#yeux', '#tiroir', '#eau', '#auto'].includes(location.hash)) zoom(false, 0);
+  if (['#yeux', '#tiroir', '#eau', '#auto'].includes(chapter)) zoom(false, 0);
   if (restoredView && !orbit && exteriorReady()) {
     lastView = restoredView;
     openHull();

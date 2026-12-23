@@ -37,7 +37,6 @@ let silkPinch = 0,
   silkWheel = 0,
   silkClock = 0,
   silkDrag = null,
-  silkPulse = null,
   silkText = '',
   silkUntil = 0;
 function onSilkRoad() {
@@ -58,6 +57,11 @@ function silkResetPass(s) {
     miles: 0,
     arms: [0, 1],
     free: 0,
+    flow: [],
+    push: 0,
+    edge: undefined,
+    steam: -10,
+    bump: -10,
     air: [0, 1, 2, 0, 1, 0, 2, 1],
     weights: [6, 7],
     tilt: 0,
@@ -71,7 +75,6 @@ function silkResetPass(s) {
   silkDrag = null;
   silkDir = 0;
   silkUntil = 0;
-  silkPulse = null;
 }
 function silkState() {
   const s = (net.silk ??= { stage: 0, motion: 0, inside: false });
@@ -115,6 +118,68 @@ function silkWind(s) {
 function silkWave(s) {
   return s.time % 2.1;
 }
+// The logical transfer is atomic. The trailing air front drives the membrane and the hiss.
+function silkPressure(s, j) {
+  if (!Number.isInteger(j)) {
+    const i = Math.floor(j);
+    return silkPressure(s, i) * (i + 1 - j) + silkPressure(s, i + 1) * (j - i);
+  }
+  let n = s.air[j] || 0;
+  for (const f of s.flow || []) {
+    const q = silkClamp((s.time - f.start) / f.duration);
+    if (f.to === j) n -= 1 - silkClamp((q - 0.62) / 0.38);
+    if (f.from === j) n += 1 - silkClamp(q / 0.38);
+  }
+  return silkClamp(n, 0, 2);
+}
+function silkHiss() {
+  if (!sound || !window.AudioContext) return;
+  const a = (fxAudio ??= new AudioContext()),
+    t = a.currentTime;
+  const noise = a.createBuffer(1, Math.floor(a.sampleRate * 0.72), a.sampleRate),
+    samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  const src = a.createBufferSource(),
+    filter = a.createBiquadFilter(),
+    level = a.createGain();
+  src.buffer = noise;
+  filter.type = 'bandpass';
+  filter.Q.value = 0.85;
+  filter.frequency.setValueAtTime(5050, t);
+  filter.frequency.exponentialRampToValueAtTime(920, t + 0.67);
+  level.gain.setValueAtTime(0, t);
+  level.gain.linearRampToValueAtTime(0.26, t + 0.028);
+  level.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+  src.connect(filter);
+  filter.connect(level);
+  level.connect(a.destination);
+  src.start();
+}
+function silkTunnel(s, dt) {
+  s.flow ??= [];
+  for (const f of s.flow) {
+    if (s.time < f.start + f.duration || f.done) continue;
+    f.done = true;
+    if (f.to < 0) {
+      s.steam = s.time;
+      silkHiss();
+    } else silkTone(1);
+  }
+  s.flow = s.flow.filter((f) => !f.done);
+  // The foremost inflated segment stops against the lip of the tunnel.
+  const stop = s.air.reduce((last, n, i) => (n ? i : last), -1);
+  const phase = s.time % 3.55;
+  const push = silkClamp((phase - 0.62) / 1.02) * silkClamp((2.35 - phase) / 0.61);
+  s.push = stop < 0 ? 0 : push;
+  const edge = stop < 0 ? 540 : 82 + 53 * stop + 69 - 34 * push;
+  s.edge = (s.edge ?? edge) + (edge - (s.edge ?? edge)) * (1 - Math.exp(-dt * 12));
+  if (stop >= 0 && phase >= 1.68 && phase - dt < 1.68) {
+    s.bump = s.time;
+    clank(73, 0.32);
+  }
+  if (stop < 0 && !s.flow.length && s.time - (s.steam ?? -10) > 0.82) silkWin(s);
+}
+
 function silkBody(s, j) {
   const q = j / 8,
     sw = Math.sin(s.time * 3 - j * 0.9) * 3;
@@ -145,8 +210,9 @@ function silkBody(s, j) {
     x = a - 260 * (1 - q) - 24;
     y = Math.min(288, b + 174 * (1 - q) + 21) + sw;
   } else if (s.stage === 3) {
-    x = 82 + 53 * j;
-    y = 242 + sw * 0.5 - (s.air[j] || 0) * 13;
+    const n = silkPressure(s, j);
+    x = 82 + 53 * j + (s.push || 0) * (6 + 5 * q);
+    y = 249 + sw * 0.42 - n * 20 + (j === 8 ? 3 : 0);
   } else if (s.stage === 4) {
     y = 216 + sw + s.tilt * (q - 0.5) * 122;
   } else {
@@ -232,18 +298,16 @@ function silkRelease(s, d, x, y) {
   } else if (s.stage === 3 && j >= 0 && j < 8 && s.air[j] && Math.abs(dx) > 23) {
     let k = j + Math.sign(dx);
     while (dx < 0 && k >= 0 && !s.air[k] && a < 82 + 53 * k - 23) k--;
-    if (k === -1) {
+    if (k < 0 || (k < 8 && s.air[k] < 2)) {
       s.air[j]--;
-      silkTone(1, 0);
-    } else if (k < 8 && s.air[k] < 2) {
-      s.air[j]--;
-      s.air[k]++;
-      silkTone(1, k);
+      if (k >= 0) s.air[k]++;
+      s.flow ??= [];
+      s.flow.push({ from: j, to: k, start: s.time, duration: 0.19 + Math.abs(k - j) * 0.064 });
+      clank(185, 0.09);
     } else {
       silkSay('La peau est déjà tendue.');
       clank(98, 0.25);
     }
-    if (!s.air.some(Boolean)) silkWin(s);
   } else if (s.stage === 4 && d.cargo >= 0) {
     const to = silkClamp(Math.round((a - 74) / 59), 0, 7);
     if (!s.weights.includes(to)) {
@@ -256,7 +320,7 @@ function silkRelease(s, d, x, y) {
     s.lastBeat = beat;
     if (Math.abs(silkWave(s) - 1.54) < 0.265) {
       s.beats++;
-      silkTone(s.beats, 4);
+      silkTone(s.beats);
       if (s.beats >= 3) silkWin(s);
     } else {
       s.beats = Math.max(0, s.beats - 1);
@@ -316,8 +380,7 @@ function silkSetView(s, z) {
 
   write();
 }
-function silkTone(k, id = -1) {
-  silkPulse = { k, id, time: silkClock };
+function silkTone(k) {
   if (!sound || !window.AudioContext) return;
   const a = (fxAudio ??= new AudioContext());
   if (a.state === 'suspended') a.resume();
@@ -375,6 +438,7 @@ function silkStep(s, dt) {
     return;
   }
   s.time += dt;
+  if (s.stage === 3) silkTunnel(s, dt);
   s.trail = Math.min(1, s.trail + dt * 0.3);
   if (silkDir) s.target = silkClamp(s.rider + silkDir, 0, 7);
   s.rider += Math.sign(s.target - s.rider) * Math.min(Math.abs(s.target - s.rider), dt * 3);

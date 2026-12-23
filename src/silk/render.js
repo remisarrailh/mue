@@ -259,9 +259,7 @@ function silkFrame(out, dt) {
     }
     if (stage === 3) {
       rock(-230, 282, 1100);
-      rect(522, -50, 290, 255, '#201827');
-      for (let j = 0; j < 16; j++) rect(520 + j * 12, 194, 10, 14 + rand(j) * 8, '#975041');
-      line(21, 201, 520, 201, 2, '#f8b96c66');
+      rect(s.edge ?? 522, 50, 960, 232, '#090d1bc9');
     }
     if (stage === 4) {
       rect(-220, 229, 1100, 220, '#155066');
@@ -277,6 +275,12 @@ function silkFrame(out, dt) {
       const [x, y] = dots[j];
       for (const q of [-1, 1]) {
         const dx = q * 16 + sin(t * 5 + j) * 5;
+        if (stage === 3) {
+          const knee = 265 + 5 * sin(j + t * 8);
+          line(x, y, x + dx, knee, 7, ink);
+          line(x + dx, knee, x + dx - 8, 282, 5, '#c96942');
+          continue;
+        }
         line(x, y + 13, x + dx, y + 34, 8, ink);
         line(x + dx, y + 34, x + dx - 7, y + 44, 5, '#c96942');
       }
@@ -288,16 +292,21 @@ function silkFrame(out, dt) {
           (j === 8 ? 6 : 0);
       g.save();
       g.translate(x, y);
+      if (stage === 3) {
+        const n = silkPressure(s, j);
+        const contact = unit(1 - Math.abs(x + 25 - (s.edge ?? 522)) / 16) * (s.push || 0);
+        g.scale(1 + n * 0.085 - 0.12 * contact, j === 8 ? 0.84 : 1 + n * 0.72 + contact * 0.18);
+      }
       if (stage === 1 && j === 8) g.transform(1, 0, warn * 0.6, 1, 0, 0);
       drawCarapace(art, 0, 0, r, j === 8 ? 0 : 9, t);
       g.restore();
       if (j === 8) continue;
       if (stage === 3) {
-        const air = s.air[j];
-        oval(x, y, 17 + air * 6, 16 + air * 10, '#092531');
-        oval(x, y, 13 + air * 6, 13 + air * 10, air ? '#348887' : '#264456');
-        for (let i = 0; i < air; i++) {
-          const h = y + 11 * (i * 2 - air + 1) + 2 * sin(t * 4 + j);
+        const air = silkPressure(s, j);
+        oval(x, y, 16 + air * 5, 16 + air * 16, '#092531');
+        oval(x, y, 13 + air * 5, 13 + air * 16, air ? '#348887' : '#264456');
+        for (let i = 0; i < Math.round(air); i++) {
+          const h = y + 14 * (i * 2 - air + 1) + 2 * sin(t * 4 + j);
           oval(x, h, 10, 10, mint);
           oval(x, h + 1, 8, 8, '#367582');
           rect(x - 5, h - 5, 5, 3, cream);
@@ -354,12 +363,61 @@ function silkFrame(out, dt) {
       }
     }
     if (stage === 3) {
-      for (let j = 0; j < 3; j++) line(43 - j * 8, 236 - j * 3, 40 - j * 8, 255 + j * 3, 4, mint);
-      if (drag?.slot >= 0 && s.air[drag.slot]) oval(mx, my, 10, 10, '#c8fff099');
-      if (silkPulse?.id === 0 && t - silkPulse.time < 0.6)
-        for (let i = 0; i < 8; i++)
-          oval(41 - 100 * (t - silkPulse.time), 236 + rand(i) * 26, 4, 4, mint);
+      const [tail, base] = dots[0],
+        age = s.time - (s.steam ?? -10);
+      const opening = unit(age * 15) * unit((0.77 - age) * 2.1);
+      const endX = tail - 38,
+        endY = base - 3;
+      function bubble(x, y, r) {
+        oval(x, y, r + 1, r + 1, '#064858');
+        oval(x, y, r, r, mint);
+        oval(x, y + 0.8, r * 0.8, r * 0.8, '#319698');
+        rect(x - r * 0.44, y - r * 0.64, r * 0.45, r * 0.34, cream);
+      }
+      for (let j = 0; j < 8; j++) {
+        const [x, y] = dots[j],
+          [a, b] = j === 0 ? [endX, endY] : dots[j - 1];
+        const from = s.air[j] ? x - 17 : x - 10,
+          to = j === 0 ? a : a + (s.air[j - 1] ? 17 : 10);
+        line(from, y, to, b, 9, ink);
+        line(from, y, to, b, 5, '#21626a');
+        const q = (s.time * 1.25 + j * 0.19) % 1;
+        oval(from + (to - from) * q, y + (b - y) * q, 2, 2, mint);
+      }
+      for (const flow of s.flow || []) {
+        const q = unit((s.time - flow.start) / flow.duration);
+        const j = flow.from + (flow.to - flow.from) * q;
+        const i = floor(j),
+          u = j - i;
+        const [x, y] = i < 0 ? [endX, endY] : dots[i],
+          [a, b] = dots[i + 1];
+        const px = x + (a - x) * u,
+          py = y + (b - y) * u;
+        glow(px, py, 22, '#95ffddb0');
+        bubble(px, py, 8);
+      }
+      if (drag?.slot >= 0 && s.air[drag.slot]) bubble(mx, my, 10);
+      // Three hinged gills. Steam begins when the bubble reaches the outlet.
+      oval(endX + 4, endY, 19, 21, ink);
+      for (let j = -1; j <= 1; j++) {
+        const y = endY + j * 11;
+        line(endX + 11, y, endX - 9, y + 6, 7, '#287878');
+        line(endX + 11, y - 1, endX - 9, y + 4 - 11 * opening, 4, mint);
+      }
+      if (age >= 0 && age < 0.8) {
+        glow(endX - 6, endY, opening * 42 + 1, '#bffff290');
+        for (let k = 0; k < 52; k++) {
+          const u = (age - rand(k) * 0.23) / 0.55;
+          if (u < 0 || u > 1) continue;
+          const x = endX - 8 - u * (36 + rand(k + 5) * 68),
+            y = endY + ((k % 3) - 1) * 11 - u * u * 64 + sin(k * 21 + u * 5) * (3 + u * 16);
+          g.globalAlpha = (1 - u) * 0.74;
+          oval(x, y, 3 + u * 10, 2 + u * 8, k % 3 ? '#acfff0' : '#ffffff');
+        }
+        g.globalAlpha = 1;
+      }
     }
+
     if (stage === 4) {
       s.weights.forEach((v, j) => {
         const lift = drag?.cargo === j;
@@ -377,17 +435,42 @@ function silkFrame(out, dt) {
       for (let i = 0; i < 95; i++) rect(i * 10 - 130, 229 + sin(i + t * 2) * 2, 10, 3, mint);
     }
     const [x, y] = silkBody(s, s.rider);
+    const crouch = stage === 3 && x > (s.edge ?? 522) - 10;
     pilgrim(
       x,
       y -
         (stage === 4 && s.weights.includes(Math.round(s.rider))
           ? 68
           : stage === 3
-            ? 27 + s.air[Math.round(s.rider)] * 10
+            ? 24 + silkPressure(s, s.rider) * 17
             : 33),
-      1,
+      crouch ? 0.53 : 1,
       abs(s.rider - s.target) > 0.01,
     );
+    if (stage === 3) {
+      const x = s.edge ?? 522;
+      const age = s.time - (s.bump ?? -10),
+        impact = unit(1 - age * 3);
+      const shake = impact * sin(age * 70) * 3;
+      rect(x, -200, 1000, 412 + shake, '#1c1425');
+      for (let j = 0; j < 31; j++) {
+        const a = x + j * 27,
+          h = rand(j + 1) * 76;
+        rect(a, 88 + h, 25, 116 - h + shake, '#3b2737');
+        rect(a + 2, 91 + h, 5, 106 - h, '#543043');
+        rect(a, 200 + shake, 28, 8, '#935044');
+        rect(a + 1, 208 + shake, 25, 4, '#e3985a');
+      }
+      rect(x, 20, 6, 191, '#a3573c');
+      for (let j = 0; j < 6; j++) rect(x, 72 + j * 23, 17, 7, '#794137');
+      if (impact > 0)
+        for (let k = 0; k < 17; k++) {
+          const a = x - 2 - rand(k + 23) * 90 * age,
+            b = 195 - rand(k) * 99 * age + age * age * 580;
+          rect(a, b, 3, 3, k % 3 ? gold : cream);
+        }
+    }
+
     g.restore();
   }
 

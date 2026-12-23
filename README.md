@@ -74,7 +74,7 @@ Les mécanismes sont dans [drives.js](src/revers/drives.js), les interactions da
 
 ### V · La route de soie
 
-Après la fuite, la campagne continue automatiquement sur la chenille. Le lien `#chenille` donne accès à la traversée avec une sauvegarde indépendante. Le lien `#envol` reste consacré à la cinématique.
+Après la fuite, la campagne continue automatiquement sur la chenille. Le lien `#chenille` donne accès à la traversée avec une sauvegarde indépendante. Le [raccourci du boyau](https://remisarrailh.github.io/mue/#boyau) ouvre la quatrième étape dans un autre emplacement de sauvegarde. Le lien `#envol` reste consacré à la cinématique.
 
 Sur téléphone, pince l’écran ou touche une des quatre vues. Sur ordinateur, les touches 1 à 4 et la molette permettent de régler le zoom. Touche un segment pour t’y déplacer ou marche avec les flèches. Le bouton **?** affiche un indice sur demande.
 

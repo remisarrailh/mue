@@ -1,4 +1,5 @@
 function boot() {
+  const chapter = location.hash === '#boyau' ? '#chenille' : location.hash;
   net = factoryNet();
   group = [0, 1, 2].map(build);
   group.forEach(eyeEvents);
@@ -52,7 +53,7 @@ function boot() {
         '#oeil',
         '#main',
         '#organes',
-      ].includes(location.hash)
+      ].includes(chapter)
     ) {
       Object.assign(net.h, {
         bolted: true,
@@ -79,7 +80,7 @@ function boot() {
           '#oeil',
           '#main',
           '#organes',
-        ].includes(location.hash)
+        ].includes(chapter)
       ) {
         let n = nerves();
         n.alive = true;
@@ -92,7 +93,7 @@ function boot() {
           net.exterior = true;
           lastView = [Math.PI, 0.05, 0.694];
         }
-        if (['#volume', '#tendons'].includes(location.hash)) {
+        if (['#volume', '#tendons'].includes(chapter)) {
           Object.assign(limbs(), {
             done: [true, true],
             level: [1, 1],
@@ -225,23 +226,20 @@ function boot() {
   group.forEach((o) => (o.cv.hidden = true));
   world.hidden = false;
   $('zoom').textContent = '＋ Machine';
-  if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#foret'].includes(location.hash))
+  if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#foret'].includes(chapter))
     Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
-  if (
-    !resumed &&
-    ['#chenille', '#envol', '#revers', '#mine', '#eveil', '#foret'].includes(location.hash)
-  ) {
+  if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#eveil', '#foret'].includes(chapter)) {
     limbs().done.fill(true);
     net.exterior = true;
     retina().locks.fill(true);
     retina().entered = true;
     ending().here = true;
   }
-  if (!resumed && ['#mine', '#chenille', '#envol', '#revers'].includes(location.hash)) {
+  if (!resumed && ['#mine', '#chenille', '#envol', '#revers'].includes(chapter)) {
     Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
-    if (['#chenille', '#envol', '#revers'].includes(location.hash)) {
+    if (['#chenille', '#envol', '#revers'].includes(chapter)) {
       Object.assign(group[0].state, { off: true, door: 1, vent: 2.12, fast: false });
       group[0].load({ ...group[0].stash, mode: 'ready' });
       net.input = net.serum = 0;
@@ -254,10 +252,12 @@ function boot() {
         crossed: true,
       });
       enterRear();
-      if (location.hash === '#envol' || location.hash === '#chenille') {
+      if (location.hash === '#envol' || chapter === '#chenille') {
         net.rear.banked = [0, 1, 2, 3, 4, 5, 6, 7];
-        if (location.hash === '#chenille') net.rear.crossingTime = 42;
-        else restartCrossing(net.rear);
+        if (chapter === '#chenille') {
+          net.rear.crossingTime = 42;
+          if (location.hash === '#boyau') silkState().stage = 3;
+        } else restartCrossing(net.rear);
       }
     }
   }
@@ -282,7 +282,7 @@ function boot() {
     openHull();
   }
   if (location.hash === '#convoyeur') zoom(false, 1);
-  if (['#yeux', '#tiroir', '#eau', '#auto'].includes(location.hash)) zoom(false, 0);
+  if (['#yeux', '#tiroir', '#eau', '#auto'].includes(chapter)) zoom(false, 0);
   if (restoredView && !orbit && exteriorReady()) {
     lastView = restoredView;
     openHull();
