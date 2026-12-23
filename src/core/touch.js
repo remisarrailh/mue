@@ -1,0 +1,116 @@
+function touchGame(e) {
+  if (e.pointerType !== 'touch' || e.target.tagName !== 'CANVAS') return;
+  let id = e.pointerId;
+  if (e.type === 'pointerdown') {
+    e.stopPropagation();
+    if (document.body.classList.contains('showUnits')) {
+      fitGame();
+      blockTap = performance.now() + 400;
+      return;
+    }
+    if (paused || fly || devMode) return;
+    fingers.set(id, e);
+    if (fingers.size === 1 && !pinch) {
+      blockTap = 0;
+      waiting = { e, timer: setTimeout(sendFirst, 115) };
+    } else if (fingers.size === 2) {
+      forgetFirst();
+      current().release();
+      grip = null;
+      pinch = { ...pair(), mag, tx, ty };
+    }
+    return;
+  }
+  if (!fingers.has(id)) return;
+  fingers.set(id, e);
+  if (pinch) {
+    e.stopPropagation();
+    e.preventDefault();
+    blockTap = performance.now() + 450;
+    if (e.type === 'pointermove' && fingers.size === 2) {
+      let m = pair(),
+        z = Math.min(4, Math.max(1, (pinch.mag * m.d) / pinch.d));
+      if (exteriorReady() && pinch.mag <= 1.035 && pinch.d - m.d > 32 && m.d < pinch.d * 0.73)
+        pinch.out = true;
+      if (m.d > pinch.d * 0.86) pinch.out = false;
+      adjust(
+        z,
+        m.x - ((pinch.x - pinch.tx) * z) / pinch.mag,
+        m.y - ((pinch.y - pinch.ty) * z) / pinch.mag,
+      );
+    }
+    if (e.type !== 'pointermove') {
+      fingers.delete(id);
+      if (e.type === 'pointercancel') pinch.out = false;
+      if (!fingers.size) {
+        let out = pinch.out;
+        pinch = null;
+        if (mag < 1.035) adjust();
+        if (out && mag === 1) stepOut();
+      } else if (fingers.size === 2) pinch = { ...pair(), mag, tx, ty };
+    }
+    return;
+  }
+  if (e.type === 'pointermove') {
+    if (waiting && Math.hypot(e.clientX - waiting.e.clientX, e.clientY - waiting.e.clientY) < 4) {
+      e.stopPropagation();
+      return;
+    }
+    sendFirst();
+  } else {
+    fingers.delete(id);
+    if (e.type === 'pointercancel') forgetFirst();
+    else sendFirst();
+  }
+}
+for (let kind of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
+  field.addEventListener(kind, touchGame, { capture: true, passive: false });
+field.addEventListener(
+  'click',
+  (e) => {
+    if (performance.now() < blockTap && e.target.tagName === 'CANVAS') {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  },
+  true,
+);
+function interruptTouch() {
+  clearHands();
+  forgetFirst();
+  fingers.clear();
+  pinch = null;
+  grip = null;
+  current()?.release();
+}
+window.addEventListener('blur', interruptTouch);
+window.addEventListener('resize', () => {
+  interruptTouch();
+  fitGame();
+});
+function fullState() {
+  return document.fullscreenElement || document.webkitFullscreenElement;
+}
+function fullLabel() {
+  $('full').textContent = fullState() ? '↙ Quitter' : '⛶ Plein écran';
+}
+async function fullGame() {
+  const root = document.documentElement;
+  try {
+    if (fullState()) {
+      await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      return;
+    }
+    await (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' });
+    try {
+      await screen.orientation.lock('landscape');
+    } catch {}
+  } catch {
+    $('full').textContent = 'Mode paysage';
+    alert(
+      'Tourne ton téléphone en paysage. Si le navigateur refuse le plein écran, ajoute La Mue à ton écran d’accueil puis ouvre-la depuis son icône.',
+    );
+  }
+}
+for (let type of ['fullscreenchange', 'webkitfullscreenchange'])
+  document.addEventListener(type, fullLabel);

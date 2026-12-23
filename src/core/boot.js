@@ -1,0 +1,237 @@
+function boot() {
+  net = factoryNet();
+  group = [0, 1, 2].map(build);
+  group.forEach(eyeEvents);
+  if (location.hash === '#convoyeur') {
+    group[0].test();
+    step(0.02);
+    for (let j = 0; j < 330; j++) step(0.025);
+    group[1].state.route = [false, false, false];
+    $('demo').hidden = false;
+  } else if (location.hash === '#eau' || location.hash === '#auto') {
+    if (location.hash === '#auto') group[0].autoTest();
+    else group[0].waterTest();
+    $('demo').hidden = false;
+    message('Démo · Cette session ne sera pas enregistrée.', 5);
+  } else if (location.hash === '#tiroir') {
+    $('demo').hidden = false;
+    message('Démo · Cette session ne sera pas enregistrée.', 5);
+  } else if (demo) {
+    group[0].test();
+    group[0].state.fast = true;
+    step(0.02);
+    group[1].test();
+    step(0.02);
+    Object.assign(group[2].state, {
+      air: 87,
+      sleeve: 40 / 51,
+      work: 5,
+      cycles: 3,
+      doors: 1,
+      gear: 1,
+      speed: 1,
+      chain: 4,
+    });
+    net.autonomous = true;
+    for (let j = 0; j < 620; j++) step(0.025);
+    if (
+      location.hash === '#colonne' ||
+      ['#mine', '#foret', '#eveil', '#tendons', '#volume', '#oeil', '#main', '#organes'].includes(
+        location.hash,
+      )
+    ) {
+      Object.assign(net.h, {
+        bolted: true,
+        lift: 1,
+        cell: 12,
+        split: 0.5,
+        teeth: 3,
+        ready: true,
+        valves: [true, true, true],
+      });
+      Object.assign(forge(), { bones: 12, locks: 3, steps: 15, seen: 3 });
+      step(0.025);
+      lens = { x: 2400, z: 1, target: 2 };
+      if (
+        ['#mine', '#foret', '#eveil', '#tendons', '#volume', '#oeil', '#main', '#organes'].includes(
+          location.hash,
+        )
+      ) {
+        let n = nerves();
+        n.alive = true;
+        n.wake = 1;
+        n.nodes.forEach((v) =>
+          Object.assign(v, { pin: true, lock: 1, open: true, gap: 1, rot: 0, turn: 0 }),
+        );
+        lens = { x: 1440, z: 1 / 3, target: -1 };
+        if (location.hash === '#tendons') {
+          net.exterior = true;
+          lastView = [Math.PI, 0.05, 0.694];
+        }
+        if (['#volume', '#tendons'].includes(location.hash)) {
+          Object.assign(limbs(), {
+            done: [true, true],
+            level: [1, 1],
+            feed: [true, true],
+            lift: 1,
+            focus: focal.slice(),
+            mirror: aim.slice(),
+          });
+          limbs().cord = grasp.map((_, j) => targetGrip(limbs(), j));
+          lens = { x: 2400, y: 891, z: 1, target: 4 };
+        }
+        if (location.hash === '#oeil') {
+          let o = limbs();
+          o.feed[1] = true;
+          o.level[1] = 1;
+          step(0.025);
+          lens = { x: 2400, y: -297, z: 1, target: 3 };
+        }
+        if (location.hash === '#main') {
+          let o = limbs();
+          o.feed[0] = true;
+          o.level[0] = 1;
+          step(0.025);
+          lens = { x: 2400, y: 891, z: 1, target: 4 };
+        }
+      }
+    }
+    if (location.hash === '#seuil') {
+      Object.assign(net.h, {
+        bolted: true,
+        lift: 1,
+        cell: 12,
+        split: 0.5,
+        teeth: 2,
+        valves: [true, true, true],
+        waves: [],
+      });
+    }
+    message('Démo · Modifie les commandes librement. Cette session ne sera pas enregistrée.', 6);
+    $('demo').hidden = false;
+  } else {
+    resume();
+    if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
+  }
+  railInit();
+  $('sound').textContent = sound ? 'Son ✓' : 'Son ×';
+  group.forEach((o, i) => {
+    o.cv.hidden = i !== active;
+    o.setSound(sound);
+  });
+  window.onkeydown = (e) => {
+    if (!paused && !devMode && walkKey(e, true)) return;
+    if (devMode) {
+      if (e.key == 'Escape') hideDev();
+      return;
+    }
+    if (e.repeat) return;
+    if (fly) return;
+    if (orbit && !paused && e.key !== 'p') {
+      if (e.key === 'Escape') closeHull(-1);
+      return;
+    }
+    if (!wide && !paused && e.key === 'Escape' && current().dismiss()) return;
+    if (e.key == 'p' || (e.key == 'Escape' && paused)) {
+      pauseNet();
+      return;
+    }
+    if (!paused && !e.ctrlKey && !e.metaKey) {
+      if (exteriorReady() && ['-', 'Subtract', 'Escape'].includes(e.key)) {
+        stepOut();
+        return;
+      }
+      if (wide && net.h.ready && ['Escape', 'ArrowLeft', 'ArrowRight', '-'].includes(e.key)) {
+        look(
+          e.key.startsWith('Arrow')
+            ? Math.max(0, Math.min(rooms() - 1, lens.target + (e.key === 'ArrowRight' ? 1 : -1)))
+            : lens.target === -1
+              ? 0
+              : -1,
+        );
+        return;
+      }
+      if (wide && grown() && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        look(e.key === 'ArrowUp' ? (lens.target === 4 ? 2 : 3) : lens.target === 3 ? 2 : 4);
+        return;
+      }
+      if (e.key == 'Escape') {
+        zoom(!wide);
+        return;
+      }
+      if (e.key == '-' || e.code == 'NumpadSubtract') {
+        zoom(true);
+        return;
+      }
+      if (e.key == '+' || e.key == '=' || e.code == 'NumpadAdd') {
+        zoom(false);
+        return;
+      }
+    }
+    if (wide) {
+      if (/^(Digit|Numpad)[123]$/.test(e.code)) zoom(false, +e.code.slice(-1) - 1);
+      if (e.key == 'd') openDev();
+      return;
+    }
+    if (e.key == 'd') {
+      openDev();
+      return;
+    }
+    if (!paused && (e.target.tagName !== 'BUTTON' || e.code !== 'Space')) current().keyDown(e);
+  };
+  window.onkeyup = (e) => {
+    walkKey(e, false);
+    current().keyUp(e);
+  };
+  window.onblur = () => {
+    current().release();
+    write();
+  };
+  window.onpagehide = write;
+  window.onhashchange = () => location.reload();
+  group.forEach((o) => o.paint(performance.now()));
+  wide = true;
+  document.body.classList.add('wide');
+  group.forEach((o) => (o.cv.hidden = true));
+  world.hidden = false;
+  $('zoom').textContent = '＋ Machine';
+  if (['#mine', '#foret'].includes(location.hash))
+    Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
+  if (['#mine', '#eveil', '#foret'].includes(location.hash)) {
+    limbs().done.fill(true);
+    net.exterior = true;
+    retina().locks.fill(true);
+    retina().entered = true;
+    ending().here = true;
+  }
+  if (location.hash === '#mine') {
+    Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
+    Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
+    enterMine();
+  }
+  if (net.awakening?.here && unlockedHull()) {
+    lens = { x: 1440, z: 1 / 3, target: -1 };
+    orbit = {
+      mode: 'inside',
+      a: 3.045,
+      b: 0.015,
+      z: 0.72,
+      f: 1,
+      points: new Map(),
+      t: 0,
+      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    };
+    if (ending().cut === 255 && !ending().walk) night = 0.001;
+    $('hull').hidden = false;
+    $('pan').hidden = true;
+    $('zoom').hidden = true;
+  }
+  if (location.hash === '#tendons') {
+    lens = { x: 1440, z: 1 / 3, target: -1 };
+    openHull();
+  }
+  if (location.hash === '#convoyeur') zoom(false, 1);
+  if (['#yeux', '#tiroir', '#eau', '#auto'].includes(location.hash)) zoom(false, 0);
+  requestAnimationFrame(frame);
+}
+boot();

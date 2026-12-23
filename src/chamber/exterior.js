@@ -1,0 +1,818 @@
+// The front panels use the live canvas. The other surfaces share a procedural atlas.
+function makeHull() {
+  const surface = document.createElement('canvas');
+  surface.width = 960;
+  surface.height = 594;
+  const gl = surface.getContext('webgl', { alpha: true, antialias: false });
+  if (!gl) return null;
+  surface.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    orbit = null;
+    hullDraw = null;
+    dirty = true;
+    revealWait = 0;
+  });
+  const program = gl.createProgram();
+  function shader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+    gl.attachShader(program, s);
+  }
+  shader(
+    gl.VERTEX_SHADER,
+    `
+ attribute vec3 pos;
+ attribute vec2 uv;
+ attribute float light;
+ uniform mat3 view;
+ uniform vec3 cam;
+ varying vec2 tex;
+ varying float shade;
+ void main(){
+ vec3 v=view*(pos-vec3(480.,297.,cam.x));
+ float w=1.+v.z*cam.y;
+ gl_Position=vec4(v.xy*vec2(1./480.,-1./297.)*cam.z,v.z*.00065,w);
+ tex=uv;shade=light*(1.-max(v.z,0.)*.00034);
+ }`,
+  );
+  shader(
+    gl.FRAGMENT_SHADER,
+    `
+ precision mediump float;
+ uniform sampler2D front, metal;
+ varying vec2 tex;
+ varying float shade;
+ void main(){
+ vec4 c=tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
+ gl_FragColor=vec4(c.rgb*shade,1.);
+ }`,
+  );
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  gl.enable(gl.DEPTH_TEST);
+  const uniform = (n) => gl.getUniformLocation(program, n);
+  const view = uniform('view'),
+    cam = uniform('cam');
+  const textures = ['front', 'metal'].map((name, i) => {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    for (let f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+      gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
+    for (let f of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+      gl.texParameteri(gl.TEXTURE_2D, f, gl.CLAMP_TO_EDGE);
+    gl.uniform1i(uniform(name), i);
+    return tex;
+  });
+  const atlas = document.createElement('canvas');
+  atlas.width = atlas.height = 512;
+  const ctx = atlas.getContext('2d');
+  function paint(t) {
+    const black = '#0d0b11',
+      iron = '#383039',
+      gold = '#ba8052',
+      rim = '#786253',
+      ivory = '#ffebb3';
+    function rect(x, y, w, h, c) {
+      ctx.fillStyle = c;
+      ctx.fillRect(Math.floor(x), Math.floor(y), w, h);
+    }
+    function line(x, y, u, v, w, c) {
+      let n = Math.max(Math.abs(x - u), Math.abs(y - v), 1);
+      for (let i = 0; i <= n; i++)
+        rect(x + ((u - x) * i) / n - w / 2, y + ((v - y) * i) / n - w / 2, w, w, c);
+    }
+    function disc(x, y, r, c) {
+      for (let j = -r; j <= r; j++) {
+        let a = Math.floor(Math.sqrt(r * r - j * j));
+        rect(x - a, y + j, 2 * a + 1, 1, c);
+      }
+    }
+    function wheel(x, y, r, angle) {
+      disc(x, y, r + 3, black);
+      disc(x, y, r, rim);
+      disc(x, y, r - 3, black);
+      for (let i = 0; i < 12; i++) {
+        let a = (i * Math.PI) / 6 + angle,
+          u = Math.cos(a),
+          v = Math.sin(a);
+        line(x, y, x + u * r, y + v * r, 3, iron);
+        line(x + u * (r - 5), y + v * (r - 5), x + u * r, y + v * r, 4, gold);
+      }
+      disc(x, y, 7, gold);
+      disc(x, y, 4, iron);
+    }
+    for (let k = 0; k < 16; k++) {
+      ctx.save();
+      ctx.translate((k % 4) * 128, Math.floor(k / 4) * 128);
+      ctx.beginPath();
+      ctx.rect(0, 0, 128, 128);
+      ctx.clip();
+      rect(0, 0, 128, 128, black);
+      for (let i = 0; i < 4; i++) {
+        let x = i * 32;
+        rect(x + 1, 2, 30, 124, i % 2 ? '#29242c' : '#231f26');
+        rect(x + 2, 2, 1, 123, iron);
+      }
+      for (let y of [2, 119]) {
+        rect(0, y, 128, 7, iron);
+        rect(0, y, 128, 1, rim);
+        for (let x = 6; x < 128; x += 16) {
+          rect(x, y + 2, 3, 4, black);
+          rect(x, y + 2, 2, 2, rim);
+        }
+      }
+      if (k === 0 || k === 1) {
+        for (let y = 16; y < 114; y += 9) {
+          rect(12, y, 104, 7, black);
+          rect(13, y, 101, 2, rim);
+        }
+        if (k) {
+          wheel(48, 52, 36, t * 0.43);
+          wheel(94, 89, 21, -t * 0.74);
+        }
+      } else if (k === 2 || k === 3) {
+        for (let j = 0; j < 5; j++) {
+          let x = 9 + j * 24;
+          rect(x, 0, 18, 128, black);
+          rect(x + 2, 0, 13, 128, rim);
+          rect(x + 5, 0, 8, 128, '#433339');
+          let c = k === 2 ? '#69d6cb' : '#ff9952';
+          rect(x + 5, 0, 7, 128, k === 2 ? '#1e565a' : '#853635');
+          for (let y = 0; y < 128; y += 32)
+            rect(x + 6, (y + j * 11 + Math.floor(t * 36)) % 128, 4, 9, c);
+          for (let y of [8, 105]) {
+            rect(x - 1, y, 20, 10, black);
+            rect(x, y + 1, 18, 5, rim);
+          }
+        }
+      } else if (k === 4) {
+        for (let j = 0; j < 32; j++) {
+          let a = (j * Math.PI) / 16,
+            u = Math.cos(a),
+            v = Math.sin(a);
+          line(64, 64, 64 + 92 * u, 64 + 92 * v, 5, black);
+          line(64, 64, 64 + 92 * u, 64 + 92 * v, 2, '#963d36');
+        }
+        wheel(64, 64, 51, -t * 0.14);
+        for (let [r, c] of [
+          [40, black],
+          [37, '#61232b'],
+          [31, '#af4031'],
+          [26, black],
+        ])
+          disc(64, 64, r, c);
+        let { dx, dy, locks, open } = eyePose(orbit);
+        let blink = Math.min(1, Math.abs(Math.sin(t * 0.65)) * 10);
+        let ax = 64 - Math.round(Math.max(-1, Math.min(1, dx * 1.6)) * (locks[dx > 0 ? 0 : 1] ? 0 : 15));
+        let ay = 64 - Math.round(Math.max(-1, Math.min(1, dy * 1.6)) * (locks[dy > 0 ? 2 : 3] ? 0 : 12));
+        for (let i = 0; i < 4; i++) {
+          let x = [13, 115, 64, 64][i],
+            y = [64, 64, 13, 115][i];
+          disc(x, y, 9, black);
+          disc(x, y, 7, locks[i] ? gold : '#913933');
+          disc(x, y, 4, iron);
+          if (locks[i]) rect(x - 6, y - 2, 12, 4, ivory);
+        }
+        if (!open) {
+          for (let j = -38; j <= 38; j++) {
+            let w = Math.sqrt(1 - (j / 38) ** 2),
+              top = Math.round(w * (locks[2] ? 32 : 21 * blink)),
+              bottom = Math.round(w * (locks[3] ? 32 : 21 * blink));
+            for (let y = 64 - top; y <= 64 + bottom; y++) {
+              let dist = Math.hypot(j + 64 - ax, y - ay);
+              rect(
+                j + 64,
+                y,
+                1,
+                1,
+                dist < 9
+                  ? black
+                  : dist < 12
+                    ? '#ab422b'
+                    : dist < 16
+                      ? '#ff9b40'
+                      : Math.abs(j) > 31
+                        ? '#c37851'
+                        : ivory,
+              );
+            }
+          }
+          rect(ax - 5, ay - 6, 4, 4, ivory);
+        } else disc(64, 64, 39, black);
+      } else if (k >= 10 && k <= 13) {
+        let i = k - 10,
+          pose = eyePose(orbit),
+          locked = pose.locks[i],
+          m = orbit.tool;
+        let q = locked ? 1 : m?.i === i ? m.q : 0,
+          slack = pose.pull[i],
+          red = locked ? gold : '#df5141';
+        rect(4, 4, 120, 120, black);
+        rect(6, 6, 116, 116, iron);
+        rect(10, 10, 108, 108, black);
+        for (let x of [6, 122]) for (let y of [6, 122]) disc(x, y, 3, rim);
+        let shake = orbit.strain?.i === i && t - orbit.strain.t < 0.4;
+        let point = (x, y) =>
+          i === 0 ? [128 - y, x] : i === 1 ? [y, x] : i === 2 ? [x, 128 - y] : [x, y];
+        let prev = point(64, 0);
+        for (let j = 1; j <= 16; j++) {
+          let bend =
+            Math.sin((j * Math.PI) / 16) *
+            (slack * 30 + (1 - slack) * Math.sin(t * 35 + j * 0.9) * (shake ? 9 : 1));
+          let next = point(64 + bend, j * 4);
+          line(...prev, ...next, 8, '#61232b');
+          line(...prev, ...next, 4, red);
+          prev = next;
+        }
+        if (i === 0) {
+          let a = m?.i === 0 ? m.travel : q * 3.7;
+          wheel(64, 64, 43, a);
+          let x = 64 + 39 * Math.cos(a),
+            y = 64 + 39 * Math.sin(a);
+          line(64, 64, x, y, 8, gold);
+          disc(x, y, 10, black);
+          disc(x, y, 8, ivory);
+        } else if (i === 1 || i === 2) {
+          let y = Math.round(i === 1 ? 32 + q * 61 : 94 - q * 60);
+          for (let x of [29, 94]) {
+            rect(x, 16, 6, 96, rim);
+            rect(x + 1, 16, 2, 96, ivory);
+          }
+          if (i === 1) {
+            rect(56, 12, 16, y - 8, rim);
+            rect(58, 12, 4, y - 8, ivory);
+          } else
+            for (let j = 12; j < y; j += 8) {
+              rect(45, j, 6, 6, gold);
+              rect(77, j, 6, 6, gold);
+            }
+          rect(20, y - 16, 88, 32, iron);
+          rect(21, y - 15, 86, 28, gold);
+          rect(24, y - 12, 80, 22, '#734231');
+          for (let j = -1; j <= 1; j++) line(54, y - 4 * j, 75, y - 4 * j, 2, ivory);
+          if (i === 2) for (let x = 28; x < 104; x += 12) line(x, y + 14, x + 7, y + 6, 5, black);
+        } else {
+          for (let side of [-1, 1]) {
+            let x = 64 + side * (4 + q * 30);
+            rect(x - (side < 0 ? 36 : 0), 33, 36, 64, rim);
+            for (let j = 38; j <= 92; j += 12) rect(x - (side < 0 ? 4 : 3), j, 7, 6, ivory);
+            rect(x + side * 18 - 6, 40, 12, 49, gold);
+            rect(x + side * 18 - 2, 43, 4, 43, ivory);
+          }
+        }
+        // The ratchet physically lifts out of the way as the tendon goes slack.
+        for (let side of [-1, 1]) {
+          let y = 64 + side * (locked ? 43 : 32 + slack * 27);
+          rect(48, y - 5, 32, 11, black);
+          rect(50, y - 4, 28, 8, locked ? gold : '#8f3433');
+          rect(52, y - 4, 24, 2, locked ? ivory : '#ff7960');
+        }
+        if (locked) {
+          rect(36, 59, 56, 11, black);
+          rect(38, 60, 52, 7, gold);
+          disc(64, 64, 7, ivory);
+          disc(64, 64, 4, iron);
+        }
+      } else if (k >= 5 && k <= 8) {
+        let colors = [
+          ['#623829', '#bf7951', '#ffd990'],
+          ['#174749', '#42aca2', '#c0fff3'],
+          ['#53212b', '#b54537', '#ff9164'],
+          ['#262028', '#514249', '#91806b'],
+        ][k - 5];
+        rect(0, 0, 128, 128, colors[0]);
+        rect(13, 0, 82, 128, colors[1]);
+        rect(23, 0, 13, 128, colors[2]);
+        if (k !== 8) rect(40, Math.floor(t * 120) % 128, 35, 19, colors[2]);
+        for (let y of [1, 116]) {
+          rect(0, y, 128, 11, black);
+          rect(8, y + 1, 104, 5, rim);
+        }
+      } else {
+        for (let y = 17; y < 116; y += 24)
+          for (let x = 10; x < 119; x += 16) {
+            rect(x, y, 11, 18, black);
+            rect(x + 2, y + 2, 6, 12, Math.sin(t * 2 + x + y) > 0.65 ? '#ec994f' : '#593232');
+          }
+      }
+      ctx.restore();
+    }
+  }
+  const data = [];
+  function quad(a, b, c, d, k, l = 1) {
+    const uv =
+      k < 0
+        ? [-(a[0] + 0.5) / 960, (a[1] + 0.5) / 594, -(c[0] - 0.5) / 960, (c[1] - 0.5) / 594]
+        : [
+            ((k % 4) * 128 + 0.5) / 512,
+            (Math.floor(k / 4) * 128 + 0.5) / 512,
+            ((k % 4) * 128 + 127.5) / 512,
+            (Math.floor(k / 4) * 128 + 127.5) / 512,
+          ];
+    let [u, v, U, V] = uv;
+    const along =
+      k >= 5 &&
+      k <= 8 &&
+      Math.abs(c[0] - a[0]) + Math.abs(c[2] - a[2]) > 2 * Math.max(1, Math.abs(c[1] - a[1])) &&
+      Math.abs(b[0] - a[0]) + Math.abs(b[2] - a[2]) > 24;
+    for (let [pt, x, y] of [
+      [a, u, v],
+      [b, U, v],
+      [c, U, V],
+      [a, u, v],
+      [c, U, V],
+      [d, u, V],
+    ])
+      data.push(...pt, along ? u + y - v : x, along ? v + x - u : y, l);
+  }
+  function box(x, y, z, w, h, d, f = 0, s = 8, b = f, top = 0) {
+    let X = x + w,
+      Y = y + h,
+      Z = z + d;
+    let A = [x, y, z],
+      B = [X, y, z],
+      C = [X, Y, z],
+      D = [x, Y, z],
+      E = [x, y, Z],
+      F = [X, y, Z],
+      G = [X, Y, Z],
+      H = [x, Y, Z];
+    quad(A, B, C, D, f);
+    quad(F, E, H, G, b, 0.95);
+    quad(E, A, D, H, s, 0.85);
+    quad(B, F, G, C, s, 0.78);
+    quad(E, F, B, A, top, 1.08);
+    quad(D, C, G, H, top, 0.61);
+  }
+  // Offset buttresses, flywheels, organ pipes and suspended counterweights.
+  for (let [x, y, d, k] of [
+    [0, 198, 256, 1],
+    [320, 198, 435, 3],
+    [640, 198, 314, 1],
+    [640, 0, 204, 2],
+    [640, 396, 239, 3],
+  ])
+    box(x, y, 0, 320, 198, d, -1, k, k, 0);
+  box(86, 96, 132, 174, 102, 183, 9, 0, 1);
+  box(111, 51, 178, 120, 45, 91, 0, 9);
+  box(64, 396, 80, 200, 94, 142, 2, 0, 9);
+  box(102, 490, 110, 120, 47, 83, 0, 9);
+  box(420, 60, 258, 172, 138, 141, 1, 2, 9);
+  box(390, 396, 267, 204, 121, 147, 3, 0, 1);
+  box(588, 96, 318, 260, 352, 136, 2, 1, 9);
+  box(482, 133, 458, 284, 284, 70, 0, 3, 4);
+  box(523, 170, 447, 200, 200, 20, 8);
+  box(158, 236, 255, 194, 122, 142, 0, 3, 1);
+  box(787, 90, 201, 125, 108, 116, 8, 1, 0);
+  box(730, 396, 237, 157, 150, 99, 0, 1, 2);
+  for (let i = 0; i < 7; i++) {
+    let h = 52 + ((i * 37) % 109),
+      x = 302 + i * 20;
+    box(x, 198 - h, 242, 14, h, 16, 5, 5);
+    box(x - 2, 198 - h, 240, 18, 8, 20, 8);
+  }
+  for (let i = 0; i < 5; i++) {
+    let h = 55 + ((i * 23) % 74),
+      x = 290 + i * 17;
+    box(x, 396, 130, 6, h, 8, 8, 8);
+    box(x - 4, 396 + h, 126, 14, 32, 16, 5, 8);
+  }
+  for (let i = 0; i < 3; i++) {
+    let z = 46 + i * 24,
+      h = 92 + i * 18,
+      x = 150 + i * 23;
+    box(x, h, z, 14, 198 - h, 14, 6, 6);
+    box(x, h, z, 640 - x, 14, 14, 6, 6, 6, 6);
+    let y = 428 + i * 21;
+    box(274 + i * 24, 396, z, 14, y - 382, 14, 5, 5);
+    box(274 + i * 24, y, z, 366 - i * 24, 14, 14, 5, 5, 5, 5);
+  }
+  for (let i = 0; i < 4; i++) {
+    let x = 65 + i * 24,
+      y = 246 + i * 31;
+    box(x, 256, 256, 15, y - 238, 15, 7, 7);
+    box(x, y, 256, 15, 15, 54, 7, 7, 7, 7);
+    box(x, y, 310, 482 - x, 15, 15, 7, 7, 7, 7);
+    box(913 - i * 20, 337, 314, 13, 96 + i * 24, 13, 6, 6);
+  }
+  for (let i = 0; i < 3; i++) {
+    box(675 + i * 32, 12, 204, 24, 84, 24, 5, 5);
+    box(675 + i * 32, 12, 228, 24, 24, 131, 5, 5, 5, 5);
+    box(675 + i * 32, 12, 359, 24, 84, 24, 5, 5);
+  }
+  // The exposed cable bends under its own weight when the eye turns.
+  function tendons() {
+    let pose = eyePose(orbit);
+    for (let i = 0; i < 4; i++) {
+      let dx = [1, -1, 0, 0][i],
+        dy = [0, 0, -1, 1][i],
+        end = doors[i][0];
+      let rest = pose.locks[i],
+        slack = pose.pull[i],
+        shake = orbit.strain?.i === i && roomTime - orbit.strain.t < 0.4;
+      let prev;
+      for (let j = 0; j <= 16; j++) {
+        let u = j / 16,
+          sag = Math.sin(u * Math.PI),
+          wobble = rest ? 0 : (shake ? 9 : 2) * (1 - slack) * Math.sin(j * 0.7 + roomTime * 31);
+        let x = (624 + dx * 107) * (1 - u) + end[0] * u + (dy ? slack * 32 : 0) * sag;
+        let y = (275 + dy * 107) * (1 - u) + end[1] * u + (dx ? slack * 45 : 0) * sag;
+        let z = 540 - 6 * u + sag * (slack * 25 + wobble);
+        let w = rest ? 6 : 9;
+        let row = [
+          [x - dy * w, y + dx * w, z],
+          [x, y, z + 6],
+          [x + dy * w, y - dx * w, z],
+        ];
+        if (prev)
+          for (let k = 0; k < 2; k++)
+            quad(prev[k], prev[k + 1], row[k + 1], row[k], rest ? 5 : 7, k ? 0.78 : 1.28);
+        prev = row;
+      }
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    let [x, y, z] = doors[i][0];
+    if (i < 2) box(i ? x + 1 : x - 131, y - 96, z - 96, 130, 192, 192, 8, 8, 0);
+    else box(x - 96, i === 2 ? y + 1 : y - 120, z - 96, 192, 119, 192, 8, 8, 0);
+    quad(
+      ...[
+        [0, 0],
+        [128, 0],
+        [128, 128],
+        [0, 128],
+      ].map(([u, v]) => doorPoint(i, u, v)),
+      10 + i,
+    );
+  }
+  const fixed = data.length;
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, (fixed + 4 * 16 * 2 * 36) * 4, gl.DYNAMIC_DRAW);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(data));
+  for (let [n, size, offset] of [
+    ['pos', 3, 0],
+    ['uv', 2, 12],
+    ['light', 1, 20],
+  ]) {
+    let i = gl.getAttribLocation(program, n);
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, size, gl.FLOAT, false, 24, offset);
+  }
+  let last = -1;
+  return (a, b, z, f, t) => {
+    const c = Math.cos(a),
+      s = Math.sin(a),
+      h = Math.cos(b),
+      v = Math.sin(b);
+    gl.uniformMatrix3fv(view, false, [c, s * v, -s * h, 0, h, v, s, -c * v, c * h]);
+    gl.uniform3f(cam, 224 * f, f / 1490, z);
+    if (last < 0 || Math.abs(t - last) > 0.064) {
+      paint(t);
+      last = t;
+      for (let [i, img] of [world, atlas].entries()) {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      }
+    }
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    data.length = fixed;
+    tendons();
+    gl.bufferSubData(gl.ARRAY_BUFFER, fixed * 4, new Float32Array(data.slice(fixed)));
+    gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
+    // Slow parallax in the shaft behind the hull.
+    pen.fillStyle = '#08090e';
+    pen.fillRect(0, 0, 960, 594);
+    for (let j = 0; j < 12; j++) {
+      let x = Math.round((((j * 111 - a * 212) % 1332) + 1332) % 1332) - 193;
+      pen.fillStyle = '#121118';
+      pen.fillRect(x, 0, 43, 594);
+      pen.fillStyle = '#1f1920';
+      pen.fillRect(x, 0, 3, 594);
+      for (let y = -180; y < 740; y += 154) {
+        let u = y + Math.round(b * 88);
+        pen.fillStyle = '#211c21';
+        pen.fillRect(x - 4, u, 51, 7);
+        pen.fillStyle = '#100e14';
+        pen.fillRect(x - 4, u + 7, 51, 6);
+        if ((j + y) % 3 === 0) {
+          pen.fillStyle = '#6f362a';
+          pen.fillRect(x + 12, u + 16, 4, 3);
+        }
+      }
+      for (let k = 0; k < 2; k++) {
+        pen.beginPath();
+        pen.moveTo(x + 20, -15);
+        pen.quadraticCurveTo(x - 25, 235 + (j % 3) * 86 + k * 61, x + 242, -12);
+        pen.lineWidth = k ? 3 : 6;
+        pen.strokeStyle = k ? '#241b21' : '#050509';
+        pen.stroke();
+      }
+    }
+    for (let j = 0; j < 118; j++) {
+      let x = Math.floor((((j * 337 - a * 319 + 12 * Math.sin(t * 0.5 + j)) % 960) + 960) % 960);
+      let y = Math.floor((((j * 83 - t * (5 + (j % 21)) + b * 137) % 594) + 594) % 594);
+      pen.fillStyle = j % 5 ? '#41302a' : '#95533b';
+      pen.fillRect(x, y, 2, 2);
+    }
+    pen.drawImage(surface, 0, 0);
+  };
+}
+function hullRumble() {
+  if (!sound || !window.AudioContext || orbit.reduced) return;
+  const a = (fxAudio ??= new AudioContext()),
+    t = a.currentTime;
+  const gain = a.createGain(),
+    filter = a.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 185;
+  filter.Q.value = 3;
+  filter.connect(gain);
+  gain.connect(a.destination);
+  gain.gain.value = 0;
+  gain.gain.linearRampToValueAtTime(0.052, t + 0.62);
+  gain.gain.linearRampToValueAtTime(0.024, t + 2.9);
+  gain.gain.linearRampToValueAtTime(0, t + 4.5);
+  for (let frequency of [43, 64, 87]) {
+    const osc = a.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.value = frequency;
+    osc.frequency.exponentialRampToValueAtTime(frequency * 0.51, t + 4.3);
+    osc.connect(filter);
+    osc.start(t);
+    osc.stop(t + 4.55);
+  }
+  orbit.rumble = gain;
+}
+let lastView,
+  hullDraw,
+  orbit = null,
+  revealWait = 0,
+  unavailable = false;
+const unlockedHull = () => grown() && limbs().done.every(Boolean);
+const hullUnit = (x) => Math.max(0, Math.min(1, x));
+const smoothHull = (x) => {
+  x = hullUnit(x);
+  return x * x * (3 - 2 * x);
+};
+// After dragging a lever or the glass, a browser may suppress the next tap.
+function navigationTap(button, enabled, action) {
+  let start,
+    handled = 0;
+  button.addEventListener('pointerdown', (e) => {
+    start = e.pointerType === 'touch' && enabled() ? [e.clientX, e.clientY] : null;
+  });
+  button.addEventListener('pointercancel', () => (start = null));
+  button.addEventListener('pointerup', (e) => {
+    if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 9) {
+      handled = performance.now() + 400;
+      action();
+    }
+    start = null;
+  });
+  button.addEventListener(
+    'click',
+    (e) => {
+      if (e.detail && performance.now() < handled) e.stopImmediatePropagation();
+    },
+    true,
+  );
+}
+navigationTap($('hull'), inEye, openHull);
+navigationTap(
+  $('zoom'),
+  () => !!net.mine?.reached,
+  () => zoom(!wide),
+);
+navigationTap($('pan'), () => !!net.mine?.reached, stepOut);
+function openHull() {
+  if (paused || devMode || fly || grip || !wide || !unlockedHull()) return;
+  if (orbit) {
+    closeHull(-1);
+    return;
+  }
+  if (!hullDraw) {
+    try {
+      hullDraw = makeHull();
+    } catch (e) {
+      console.warn(e);
+    }
+    if (!hullDraw) {
+      unavailable = true;
+      message('Vue extérieure indisponible · WebGL désactivé');
+      return;
+    }
+  }
+  look(-1, true);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduced) lens.anim.d = lens.z > 0.34 ? (net.exterior ? 0.54 : 1.65) : 0.01;
+  orbit = { a: 0, b: 0, z: 1, t: 0, mode: 'pull', points: new Map(), reduced };
+  if (net.exterior) clank(127, 0.32);
+  else clank(83, 2.1);
+}
+function closeHull(id) {
+  const o = orbit;
+  if (!o || paused || o.mode === 'return') return;
+  if (o.mode === 'inside' && night) return;
+  if (o.mode === 'inside' || o.mode === 'pass') {
+    if (inEye()) {
+      ending().here = false;
+      clearHands();
+      bench = false;
+      write();
+    }
+    if (!hullDraw) {
+      try {
+        hullDraw = makeHull();
+      } catch {}
+      if (!hullDraw) {
+        orbit = null;
+        look(-1);
+        return;
+      }
+    }
+    o.mode = 'free';
+    o.align = 0;
+    o.points.clear();
+    o.a = Math.PI - 0.38;
+    o.b = 0.19;
+    o.z = 0.72;
+    o.rumble?.disconnect();
+    clank(96, 0.4);
+    return;
+  }
+  if (o.mode === 'free') lastView = [Math.atan2(Math.sin(o.a), Math.cos(o.a)), o.b, o.z];
+  o.rumble?.disconnect();
+  o.mode = 'return';
+  o.id = id;
+  o.t = 0;
+  o.points.clear();
+  o.from = [Math.atan2(Math.sin(o.a), Math.cos(o.a)), o.b, o.z, o.f ?? 0];
+  clank(127, 0.48);
+}
+function hullTick(dt) {
+  if (!unlockedHull()) {
+    lastView = null;
+    orbit = null;
+    revealWait = 0;
+    return;
+  }
+  if (
+    !orbit &&
+    !unavailable &&
+    !net.exterior &&
+    !paused &&
+    wide &&
+    !grip &&
+    !fly &&
+    !lens.anim &&
+    !devMode &&
+    !fingers.size
+  ) {
+    revealWait += dt;
+    if (revealWait > 0.95) openHull();
+  }
+}
+function drawHull(dt) {
+  let o = orbit;
+  if (!o || !wide) return;
+  if (!sound || paused) o.rumble?.disconnect();
+  o.t += paused ? 0 : dt;
+  if (o.mode === 'pull') {
+    if (lens.anim) return;
+    o.t = 0;
+    if (net.exterior) o.mode = 'resume';
+    else {
+      o.mode = 'turn';
+      hullRumble();
+      clank(51, 3.8);
+      clank(103, 2.4);
+    }
+  }
+  if (o.mode === 'resume') {
+    let u = o.reduced ? 1 : smoothHull(o.t / 0.72);
+    let [a, b, z] = lastView ?? [-0.68, 0.31, 0.605];
+    o.f = u;
+    o.a = a * u;
+    o.b = b * u;
+    o.z = 1 + (z - 1) * u;
+    if (u === 1) o.mode = 'free';
+  }
+  if (o.mode === 'turn') {
+    let u = o.reduced ? 1 : hullUnit(o.t / 4.7);
+    o.f = smoothHull(u * 3);
+    o.a = -1.46 * smoothHull(u * 1.45) + 0.78 * smoothHull((u - 0.68) * 3.125);
+    o.b = 0.31 * smoothHull(u * 1.55);
+    o.z = 1 - 0.48 * smoothHull(u * 2.35) + 0.085 * smoothHull((u - 0.7) * 3.34);
+    if (u >= 1) {
+      o.mode = 'free';
+      net.exterior = true;
+      write();
+      clank(62, 1.3);
+    }
+  }
+  if (o.mode === 'return') {
+    let u = o.reduced ? 1 : hullUnit(o.t / 1.05),
+      v = 1 - smoothHull(u);
+    o.a = o.from[0] * v;
+    o.b = o.from[1] * v;
+    o.z = 1 + (o.from[2] - 1) * v;
+    o.f = o.from[3] * v;
+    if (!v) {
+      orbit = null;
+      world.style.cursor = 'default';
+      net.exterior = true;
+      write();
+      look(o.id);
+      return;
+    }
+  }
+  pen.save();
+  pen.globalAlpha = smoothHull(o.f * 4);
+  pupilPath(o, paused ? 0 : dt);
+  if (o.mode === 'inside') innerRoom(pen, roomTime, o);
+  else {
+    hullDraw(o.a, o.b, o.z, o.f, roomTime);
+    drawPupil(o);
+  }
+  pen.restore();
+}
+function hullTap(x, y) {
+  let o = orbit,
+    c = Math.cos(o.a),
+    s = Math.sin(o.a),
+    h = Math.cos(o.b),
+    v = Math.sin(o.b);
+  // Intersect the touch ray with the five panels on the original facade.
+  let X = (x - 480) / o.z,
+    Y = (y - 297) / o.z;
+  let d = (-224 - s * X + c * v * Y) / (c * h + (s * X - c * v * Y) / 1490);
+  if (c * h + (s * X - c * v * Y) / 1490 <= 0) return;
+  let k = 1 + d / 1490;
+  let a = 480 + (c * X + s * v * Y) * k - s * h * d,
+    b = 297 + h * Y * k + v * d;
+  let id = zoneAt(a * 3, b * 3 - 594);
+  if (id >= 0) closeHull(id);
+}
+function hullInput(e) {
+  let o = orbit;
+  if (!o || e.target !== world) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (paused || devMode || !['free', 'inside'].includes(o.mode)) return;
+  let r = world.getBoundingClientRect(),
+    x = ((e.clientX - r.left) * 960) / r.width,
+    y = ((e.clientY - r.top) * 594) / r.height;
+  let pts = o.points,
+    id = e.pointerId;
+  if (o.mode === 'inside') {
+    if (e.type === 'pointerdown') world.setPointerCapture(id);
+    eyeControl(e, x / 3, y / 3);
+    return;
+  }
+  if (e.type === 'wheel') {
+    o.z = Math.max(0.36, Math.min(1.65, o.z * Math.exp(-e.deltaY * 0.001)));
+    return;
+  }
+  if (e.type === 'pointerdown') {
+    world.setPointerCapture(id);
+    pts.set(id, [x, y]);
+    o.start = [x, y];
+    o.drag = pts.size > 1;
+    o.tool = null;
+    if (!o.drag && eyePose(o).back > -0.12) catchTendon(o, x, y);
+    world.style.cursor = 'grabbing';
+    return;
+  }
+  if (!pts.has(id)) return;
+  if (e.type === 'pointermove') {
+    let [a, b] = pts.get(id);
+    if (pts.size === 1) {
+      if (Math.hypot(x - o.start[0], y - o.start[1]) > 6) o.drag = true;
+      if (o.tool) pullTendon(o, x, y);
+      else if (o.drag) {
+        o.a += (x - a) * 0.006;
+        o.b = Math.max(-1.48, Math.min(1.48, o.b - (y - b) * 0.006));
+      }
+    } else if (pts.size === 2) {
+      let [u, v] = [...pts].find(([j]) => j !== id)[1];
+      o.z = Math.max(
+        0.36,
+        Math.min(1.65, (o.z * Math.hypot(x - u, y - v)) / Math.max(1, Math.hypot(a - u, b - v))),
+      );
+    }
+    pts.set(id, [x, y]);
+  } else {
+    pts.delete(id);
+    world.style.cursor = 'grab';
+    if (!o.drag && !o.tool && e.type === 'pointerup') hullTap(x, y);
+    o.tool = null;
+  }
+}
+for (let event of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'click'])
+  field.addEventListener(event, hullInput, { capture: true, passive: false });

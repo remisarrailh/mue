@@ -1,0 +1,50 @@
+# La Mue
+
+[Jouer dans le navigateur](https://remisarrailh.github.io/mue/) · [Télécharger les sources](https://github.com/remisarrailh/mue/archive/refs/heads/main.zip)
+
+Une machine inconnue, des commandes cachées et des énigmes qui changent les règles du jeu. Observe les mouvements, écoute les rythmes et manipule les mécanismes pour découvrir ce qui les relie.
+
+## Jouer hors ligne
+
+Télécharge le fichier `index.html` à la racine du dépôt et ouvre-le dans un navigateur récent. Il contient le jeu complet, les graphismes et les sons générés par le code. Sur téléphone, joue en paysage.
+
+## Modifier le jeu
+
+1. Clone le dépôt ou décompresse l’archive des sources.
+2. Ouvre [src/index.html](src/index.html) dans ton navigateur. Modifie les fichiers de `src/` et recharge la page pour tester.
+3. Depuis la racine du dépôt, lance les commandes suivantes avec Node.js 18 ou plus récent.
+
+```sh
+node build.mjs
+node build.mjs --check
+```
+
+La première commande reconstruit le fichier autonome publié sur GitHub Pages. La seconde vérifie qu’il correspond aux sources. Aucun paquet à installer. Pour proposer une modification, inclus le fichier reconstruit avec les sources modifiées.
+
+## Repères dans le code
+
+Les scripts JavaScript classiques partagent le même environnement global. [src/index.html](src/index.html) définit leur ordre de chargement, repris par [build.mjs](build.mjs). Ajoute les nouveaux scripts avant `core/boot.js`, qui démarre le jeu.
+
+| Dossier | Contenu |
+| --- | --- |
+| [core](src/core/) | Boucle du jeu, réseau des machines, navigation et commandes tactiles |
+| [machines](src/machines/) | Mécanismes, transmission, organes et dessin de la salle |
+| [chamber](src/chamber/) | Vue 3D, tendons et interface démontable |
+| [forest](src/forest/) | Créatures, cycle jour et nuit, rendu de la forêt |
+| [mine](src/mine/) | Terrain destructible, ressources, fabrication et éclairage |
+| [audio](src/audio/) | Musique des machines et ambiance de la forêt |
+
+La mise en page et les adaptations mobiles sont dans [game.css](src/game.css).
+
+<details>
+<summary>Tester une zone directement (spoilers)</summary>
+
+Ajoute un fragment à l’URL, par exemple `src/index.html#mine`. Les démos permettent de tester une zone sans écraser la progression normale.
+
+[Main](https://remisarrailh.github.io/mue/#main) · [Tendons](https://remisarrailh.github.io/mue/#tendons) · [Éveil](https://remisarrailh.github.io/mue/#eveil) · [Forêt](https://remisarrailh.github.io/mue/#foret) · [Mine](https://remisarrailh.github.io/mue/#mine)
+
+</details>
+
+## Licence
+
+[MIT](LICENSE) © 2026 Rémi Sarrailh

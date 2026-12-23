@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#100f11" />
+    <title>La Mue · Le collecteur</title>
+    <link rel="stylesheet" href="game.css" />
+  </head>
+  <body>
+    <canvas id="camera" width="960" height="594" hidden></canvas>
+    <main>
+      <header>
+        <h1>LA MUE</h1>
+        <button id="zoom" onclick="zoom(!wide)" title="Vue générale ou machine active (molette, − / +)">
+          − Salle
+        </button>
+        <button id="hull" hidden onclick="openHull()" style="order: -3">⟳ Extérieur</button>
+        <button id="pan" hidden onclick="stepOut()">− Ensemble</button>
+        <button id="full" onclick="fullGame()">⛶ Plein écran</button>
+        <button id="fit" onclick="adjust()" aria-label="Réinitialiser le zoom">↺</button>
+        <button id="units" onclick="document.body.classList.toggle('showUnits')">Machines</button>
+        <b id="demo" hidden>Démo</b>
+        <small id="station"></small>
+        <b class="push" id="echo"></b>
+        <button id="music" title="Volume de la musique" onclick="cycleMusic()">♫ 50 %</button>
+        <button onclick="mute()" id="sound">Son ✓</button>
+        <button onclick="pauseNet()" id="pause">Pause</button>
+        <button id="devKey" onclick="openDev()">Dév</button>
+        <button title="Recommencer la chaîne" aria-label="Recommencer la chaîne" onclick="askReset()">
+          ↻
+        </button>
+      </header>
+      <div id="layout">
+        <div id="game">
+          <canvas
+            id="world"
+            width="960"
+            height="594"
+            hidden
+            aria-label="Salle des machines. Touches 1 à 3 pour entrer dans une machine alimentée."
+          ></canvas>
+          <canvas width="320" height="198" id="machine0"></canvas>
+          <canvas width="320" height="198" id="machine1" hidden></canvas>
+          <canvas width="320" height="198" id="machine2" hidden></canvas>
+          <div id="over" hidden></div>
+        </div>
+        <div id="rail"></div>
+      </div>
+      <footer>
+        <span id="notice"></span>
+        <div id="goal">
+          <small id="label"></small>
+          <div id="track"><div id="fill"></div></div>
+          <b id="score"></b>
+        </div>
+      </footer>
+    </main>
+    <section id="dev">
+      <div class="row">
+        <strong>RÉGLAGES</strong>
+        <button class="push" onclick="closeDev()">Retour</button>
+      </div>
+      <p>
+        Simulation en pause. Les modifications restent en brouillon jusqu’à application. Modifier les
+        mécanismes réinitialise la partie.
+      </p>
+      <div class="row">
+        <input id="nameP" placeholder="Nom du profil" value="Essai 1" />
+        <button onclick="save()">Sauver</button>
+        <select id="profiles"></select>
+        <button onclick="restore()">Charger</button>
+      </div>
+      <p>
+        <button onclick="window.download()">Exporter JSON</button>
+        <button onclick="$('file').click()">Importer</button>
+        <input hidden type="file" id="file" accept=".json" />
+        <button onclick="draft=copy(base);renderEditor()">Origine</button>
+      </p>
+      <i id="note"></i>
+      <div style="position: sticky; top: 0; background: #202938; padding: 8px 0">
+        <button onclick="apply(false)">Appliquer en direct</button>
+        <button onclick="apply(true)">Appliquer et repartir</button>
+      </div>
+      <details>
+        <summary>Tester une liaison</summary>
+        <p>Prépare les machines en amont et remplace la partie en cours.</p>
+        <button onclick="shortcut(1)">Commencer à II</button>
+        <button onclick="shortcut(2)">Commencer à III</button>
+        <p><button onclick="rearmHall()">Réarmer la salle seule</button></p>
+      </details>
+      <details>
+        <summary>Économie et collecteur</summary>
+        <p>
+          Réglages communs aux trois machines, conservés avec ta partie. Les profils JSON concernent
+          uniquement la machine sélectionnée.
+        </p>
+        <div id="tuning"></div>
+        <button onclick="networkFields(defaults)">Valeurs initiales</button>
+        <button onclick="tune()">Appliquer à la chaîne</button>
+        <p id="netnote"></p>
+      </details>
+      <div id="form"></div>
+    </section>
+    <script src="machines/engines.js"></script>
+    <script src="core/network.js"></script>
+    <script src="audio/music.js"></script>
+    <script src="machines/transmission.js"></script>
+    <script src="machines/organs.js"></script>
+    <script src="machines/room.js"></script>
+    <script src="machines/render.js"></script>
+    <script src="core/navigation.js"></script>
+    <script src="chamber/interface.js"></script>
+    <script src="audio/forest.js"></script>
+    <script src="mine/game.js"></script>
+    <script src="mine/render.js"></script>
+    <script src="forest/game.js"></script>
+    <script src="forest/render.js"></script>
+    <script src="core/loop.js"></script>
+    <script src="chamber/tendons.js"></script>
+    <script src="chamber/exterior.js"></script>
+    <script src="core/touch.js"></script>
+    <script src="core/boot.js"></script>
+  </body>
+</html>

@@ -1,0 +1,591 @@
+function drawForest(g, t) {
+  let s = ending(),
+    h = hero || { x: s.x, y: s.y ?? 171, face: 1, vx: 0, ground: true },
+    cam = Math.max(
+      0,
+      Math.min(
+        1100,
+        Math.round(h.x - 127 - 68 * smoothHull((h.x - 795) / 103) * (1 - smoothHull((h.x - 951) / 110))),
+      ),
+    );
+  let seed = 18;
+  function rand() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function r(x, y, w, b, c) {
+    g.fillStyle = c;
+    g.fillRect(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(b));
+  }
+  function oval(x, y, w, b, c) {
+    for (let j = -b; j <= b; j++) {
+      let u = Math.floor(w * Math.sqrt(1 - (j * j) / (b * b)));
+      r(x - u, y + j, u * 2 + 1, 1, c);
+    }
+  }
+  function leaves(x, y, w, b, c, l) {
+    oval(x, y, w, b, c);
+    for (let j = 0; j < 13; j++) {
+      let X = x + (rand() - 0.5) * w * 2,
+        Y = y + rand() * b - b;
+      r(X, Y, 3 + rand() * 7, 2 + rand() * 4, c);
+      r(X, Y, 3, 1, l);
+    }
+  }
+  const sun = '#fff9bd',
+    lime = '#d0ed76',
+    mint = '#84cc73',
+    dark = '#123c3b';
+  for (let i = 0; i < 9; i++)
+    r(
+      0,
+      i * 22,
+      320,
+      22,
+      [
+        '#72c7bf',
+        '#87d9c9',
+        '#a4e1c4',
+        '#c0ecc1',
+        '#d5f1bc',
+        '#eff7bf',
+        '#f7f6ce',
+        '#bbdfae',
+        '#9ad6a1',
+      ][i],
+    );
+  if (!grove().dark) {
+    oval(203, 63, 29, 29, '#e1f4bd');
+    oval(203, 63, 24, 24, sun);
+  }
+  for (let j = 0; j < 3; j++) {
+    let col = ['#9ed8b2', '#67b9a2', '#368d81'][j];
+    for (let x = 0; x < 320; x += 2) {
+      let u = x + cam * (0.08 + j * 0.09);
+      let y = 112 + j * 20 + Math.sin(u * 0.028 + j * 4) * 12 + Math.sin(u * 0.073) * 4;
+      r(x, y, 2, 200 - y, col);
+      if (rand() < 0.38) {
+        let z = rand() * 18;
+        r(x, y - z, 1, z + 2, col);
+        r(x - 2, y - z * 0.65, 5, z * 0.6 + 3, col);
+      }
+    }
+  }
+  for (let layer = 0; layer < 3; layer++) {
+    let col = ['#87caa8', '#4b9e86', '#20645d'][layer],
+      lit = ['#afe2a7', '#7dc98e', '#4e996d'][layer];
+    let w = [4, 9, 17][layer],
+      gap = [33, 62, 143][layer];
+    for (let i = -1; i < 13; i++) {
+      seed = 2305 + i * 7919 + layer * 221;
+      let x = i * gap + rand() * gap * 0.5 - cam * (0.12 + layer * 0.27),
+        y = layer * 6 + rand() * 37;
+      if (x > 380 || x < -60) continue;
+      for (let j = 0; j < 170; j += 2) {
+        let a = x + Math.sin(j * 0.028 + i) * w * 0.36;
+        r(a, j, w + Math.floor(j / 45), 2, col);
+        r(a + w - 2, j, 2, 2, lit);
+        if (rand() < 0.2) r(a + 2 + rand() * w * 0.45, j, 1, 7, lit);
+      }
+      for (let k = 0; k < 4; k++) {
+        let side = k % 2 ? 1 : -1;
+        for (let j = 0; j < 27; j++)
+          r(x + w / 2 + side * j, y + 44 - j - k * 9, Math.max(1, w / 3), 5, col);
+        leaves(x + side * 25, y + 15 - k * 10, 20, 10, col, lit);
+      }
+      for (let k = 0; k < 4; k++) {
+        let a = x + rand() * 44 - 14,
+          b = y + rand() * 54;
+        r(a, y, 1, b - y, col);
+        r(a - 1, b, 3, 5, lit);
+      }
+    }
+  }
+  seed = 1987;
+  for (let i = 0; i < 28; i++) leaves(i * 13 - 6, 146 + rand() * 16, 15, 7, '#307e67', '#8fc774');
+  for (let j = 0; j < 4; j++) {
+    g.globalAlpha = 0.11;
+    for (let i = 0; i < 155; i++)
+      r(175 + 29 * j - i * 0.7 + Math.sin(t * 0.23) * 5, i, j % 2 ? 5 : 21, 1, sun);
+  }
+  g.globalAlpha = 1;
+  // The flooded ravine and the mountain beyond the grove.
+  let v = grove(),
+    D = v.dark,
+    active = (id) => (id === 'cap' ? v.cap : v.loan === id);
+  let water = 690 - cam;
+  r(water, 168, 164, 30, '#165266');
+  for (let j = 0; j < 20; j++)
+    r(
+      water + ((j * 33 + t * 10) % 148),
+      169 + ((j * 7) % 27),
+      8 + (j % 8),
+      1,
+      j % 3 ? '#388e95' : '#83d1be',
+    );
+  if (cam > 690) {
+    let a = 1300 - cam,
+      y = 107 + (v.awake ? Math.sin(t * 1.7) * 3 : 0);
+    oval(a, y + 30, 144, 107, '#114646');
+    oval(a, y + 16, 123, 88, '#286453');
+    for (let j = 0; j < 24; j++)
+      leaves(
+        a - 122 + j * 10,
+        y + 15 - Math.floor(Math.sqrt(1 - ((j - 12) / 12) ** 2) * 88),
+        13,
+        8,
+        '#3f8559',
+        '#82b453',
+      );
+    for (let j = 0; j < 8; j++) {
+      let x = a - 100 + j * 29;
+      r(x, y - 12, 9, 92, '#1c5346');
+      r(x + 1, y - 12, 2, 68, '#448065');
+    }
+    let eyeY = y - 37,
+      eh = v.awake ? Math.floor(10 + Math.sin(t * 3) * 2) : 1;
+    oval(a + 34, eyeY, 26, 15, '#133b36');
+    oval(a + 34, eyeY, 21, eh, '#ffcb71');
+  }
+  // A rusted rotor, half sunk into the forest floor.
+  for (let [X, R] of [
+    [94, 22],
+    [1365, 32],
+  ]) {
+    let x = X - cam,
+      y = 173 - R * 0.48;
+    if (x < -60 || x > 380) continue;
+    for (let [radius, c] of [
+      [R + 4, dark],
+      [R + 2, '#ad7550'],
+      [R, '#714d40'],
+      [R - 4, '#203d3a'],
+    ])
+      oval(x, y, radius, radius, c);
+    for (let j = 0; j < 8; j++) {
+      let a = (j * Math.PI) / 4 + (v.awake ? t * 0.55 : 0);
+      for (let k = 0; k < R; k++) r(x + k * Math.cos(a) - 1, y + k * Math.sin(a) - 1, 3, 3, '#a8754b');
+    }
+    oval(x, y, 10, 10, dark);
+    oval(x, y, 8, v.awake ? 5 : 1, sun);
+    r(x - 1, y - 4, 2, 9, dark);
+    for (let i = 0; i < 5; i++) leaves(x - R * 0.7 + i * 5, y - R + 3, 6, 3, '#588c43', lime);
+  }
+  for (let [a, b, y] of banks) {
+    a -= cam;
+    b -= cam;
+    if (a > 320 || b < 0) continue;
+    let height = y === 171 ? 30 : 8;
+    if (y !== 171) {
+      for (let j = 0; j < 2; j++) {
+        let X = j ? b - 16 : a + 14;
+        for (let k = 0; k < 171 - y; k++) {
+          let u = X + Math.sin(k * 0.17) * 2 + (j ? -1 : 1) * Math.min(11, k * 0.45);
+          r(u - 2, y + k, 7, 1, dark);
+          r(u, y + k, 3, 1, '#755539');
+          if (k % 11 === 6) r(u - 3, y + k, 4, 2, mint);
+        }
+      }
+    }
+    r(a, y, b - a, height, dark);
+    r(a, y + 2, b - a, 3, '#48864a');
+    r(a, y - 1, b - a, 3, mint);
+    r(a, y - 1, b - a, 1, lime);
+    for (let x = Math.max(a, -2 + (((a % 2) + 2) % 2)); x < Math.min(320, b); x += 2) {
+      seed = Math.imul(x + cam + 919, 46321);
+      let k = rand() * 6;
+      r(x, y - k, 1, k + 1, mint);
+      r(x + Math.round(Math.sin(x + t * 2)), y - k, 1, 2, lime);
+      if (rand() < 0.12) r(x - 1, y - k - 2, 3, 2, rand() < 0.5 ? sun : '#ff9164');
+      if (rand() < 0.23) r(x, y + 5, 1, rand() * 13, '#478055');
+      if (y === 171) r(x, y + 12 + rand() * 13, 4, 2, '#1c5346');
+    }
+  }
+  function spark(a, b) {
+    oval(a, b, 5, 5, '#ad6632');
+    oval(a, b, 4, 4, '#ffaf38');
+    r(a - 1, b - 4, 3, 9, sun);
+    r(a - 4, b, 9, 1, sun);
+  }
+  function stroke(x, y, u, v, w, c) {
+    let n = Math.max(Math.abs(x - u), Math.abs(y - v), 1);
+    for (let i = 0; i <= n; i++) r(x + ((u - x) * i) / n, y + ((v - y) * i) / n, w, w, c);
+  }
+  function moon(a, b) {
+    oval(a, b, 6, 6, '#ffeeae');
+    oval(a + 3, b - 2, 5, 5, '#203541');
+  }
+  function face(a, b, sleep) {
+    if (sleep) {
+      r(a - 2, b, 5, 1, dark);
+      return;
+    }
+    oval(a, b, 2, 3, sun);
+    r(a, b - 1, 2, 3, '#151627');
+  }
+  function sleepMark(a, b) {
+    for (let j = 0; j < 2; j++) {
+      let x = a + j * 5,
+        y = b - j * 8 + Math.sin(t * 3 + j) * 2;
+      r(x, y, 5, 1, sun);
+      r(x, y + 4, 5, 1, sun);
+      stroke(x + 4, y, x, y + 4, 1, sun);
+    }
+  }
+  for (let a of [225 - cam, 994 - cam]) {
+    r(a - 17, 143, 35, 28, '#694631');
+    r(a - 11, 149, 22, 22, '#1d3435');
+    oval(a, 151, 10, 8, '#1d3435');
+    for (let j = 0; j < 17; j++) r(a - 22 + j, 147 - j, 45 - j * 2, 2, j % 4 ? '#874632' : '#dc8051');
+    r(a - 5, 150, 10, 8, '#f5aa53');
+    r(a - 4, 151, 8, 7, '#452c27');
+    r(a - 4, 154, 8, 1, '#ffba52');
+    sleepMark(a + 12, 133);
+  }
+  let cap = 296 - cam,
+    cy = active('cap') ? 143 : 162;
+  r(cap - 5, cy, 11, 171 - cy, '#fae3aa');
+  r(cap + 3, cy, 3, 171 - cy, '#c68b67');
+  oval(cap, cy + 4, 21, 7, '#823542');
+  oval(cap, cy + 2, 20, 6, D ? '#72c6cd' : '#ed5c39');
+  for (let j = -1; j <= 1; j++) oval(cap + j * 11, cy + Math.abs(j), 3, 2, sun);
+  if (active('cap')) spark(cap, cy + 9);
+  let rock = v.rock - cam,
+    beet = rock - 25;
+  if (!v.gate) {
+    let y = v.spring ? 158 : 168;
+    r(596 - cam, y, 14, 171 - y, '#ebc488');
+    oval(603 - cam, y, 21, 5, '#913642');
+    oval(603 - cam, y - 3, 21, 5, '#ff7548');
+    for (let j = -1; j <= 1; j++) oval(603 - cam + j * 11, y - 4, 3, 2, sun);
+    if (v.spring) spark(603 - cam, 164);
+    if (v.rock === 603) {
+      if (v.spring && !v.launch)
+        for (let k = 0; k < 3; k++) {
+          let x = rock + 4 + k * 5,
+            Y = 105 - 7 * k - ((t * 13) % 7);
+          stroke(x - 3, Y + 1, x + 1, Y - 3, 1, sun);
+          stroke(x + 1, Y - 3, x + 4, Y, 1, sun);
+        }
+    }
+    let launch = Math.min(1, (v.launch || 0) / 0.66);
+    let X = rock + launch * 40,
+      Y =
+        157 - (v.rock === 603 ? (v.spring ? 13 : 6) : 0) - launch * 70 - 30 * Math.sin(launch * Math.PI);
+    oval(X, Y, 14, 14, '#2a4243');
+    oval(X - 2, Y - 3, 11, 10, '#7c826c');
+    r(X - 8, Y - 8, 10, 3, '#b4b084');
+  }
+  if (v.launch && v.gate)
+    for (let j = 0; j < 20; j++) {
+      let age = v.launch - 0.66;
+      r(
+        643 - cam + Math.sin(j * 87) * age * 96,
+        74 + Math.cos(j * 2) * age * 84 + 184 * age * age,
+        4,
+        4,
+        j % 2 ? '#9d8763' : '#733722',
+      );
+    }
+  if (v.spring && v.rock >= 565 && v.rock < 603 && active('beetle')) beet += Math.sin(t * 21) * 3;
+  for (let j = -1; j <= 1; j++)
+    stroke(
+      beet + j * 6,
+      164,
+      beet + j * 7 - 3 + (active('beetle') ? Math.sin(t * 21) * 3 : 0),
+      170,
+      2,
+      '#19252c',
+    );
+  oval(beet, 159, 13, 9, '#292035');
+  oval(beet - 3, 157, 9, 6, '#714680');
+  r(beet - 7, 153, 6, 2, '#d0817f');
+  stroke(beet + 8, 158, beet + 13, 146, 2, '#282032');
+  face(beet + 7, 157, D);
+  if (active('beetle')) spark(beet, 148);
+  if (!v.gate) {
+    for (let i = 0; i < 6; i++) {
+      let x = 637 - cam + i * 3;
+      r(x, 84 + i * 3, 4, 87 - i * 3, '#503733');
+      for (let j = 0; j < 4; j++)
+        stroke(x, 109 + j * 15, x + (i % 2 ? 7 : -7), 100 + j * 15, 2, '#a04c3a');
+    }
+    oval(643 - cam, 78, 13, 13, '#6a362d');
+    oval(643 - cam, 78, 9, 9, '#dc623a');
+    stroke(644 - cam, 68, 639 - cam, 78, 2, dark);
+    stroke(639 - cam, 78, 645 - cam, 83, 2, dark);
+  }
+  // Moored under the fruit, the shell is a floating basket.
+  let branch = buoy - cam;
+  if (!(s.seeds & 4)) {
+    stroke(branch - 56, -2, branch - 21, 24, 7, '#553c32');
+    stroke(branch - 21, 24, branch + 26, 18, 5, '#553c32');
+    for (let j = -2; j < 3; j++) leaves(branch + j * 12, 18, 12, 7, '#34774d', lime);
+    r(branch - 1, 21, 3, 25, '#83522c');
+    if (!v.cargo) {
+      let [X, Y] = fruitStage(v);
+      if (Y < 174) spark(X - cam, Y);
+      else for (let j = -3; j <= 3; j++) r(branch + j * 5, 170 + Math.sin(7 * j) * 5, 3, 2, '#c7faf8');
+      if (!v.flight)
+        for (let j = 0; j < 6; j++) r(branch, 64 + ((t * 22 + j * 16) % 94), 1, 3, '#ffe899');
+    }
+  }
+  r(branch - 5, 167, 11, 4, '#ba543f');
+  r(branch - 2, 159, 5, 9, sun);
+  if (v.moored || v.mooring) stroke(v.snail - cam, 145, branch, 165, 2, '#ffc561');
+  let snail = v.snail - cam,
+    dir = v.sailing || (v.snail < 760 ? 1 : -1);
+  oval(snail, 169, 27, 6, '#eaa44e');
+  for (let i of [15, 22]) {
+    let x = snail + dir * i;
+    stroke(x, 168, x + dir * 3, 154, 3, '#ecad61');
+    face(x + dir * 3, 154, D);
+  }
+  oval(snail, 156, 16, 13, '#553431');
+  oval(snail, 156, 14, 11, '#cc6634');
+  for (let j = 0; j < 40; j++) {
+    let a = j * 0.32;
+    r(snail + Math.cos(a) * j * 0.3, 156 + Math.sin(a) * j * 0.23, 2, 2, '#ffcd72');
+  }
+  r(snail - 22, 144, 45, 3, '#703b2c');
+  r(snail - 20, 143, 41, 2, '#ffa35e');
+  if (active('shell')) spark(snail, 156);
+  if (D) sleepMark(snail + 17, 137);
+  if (v.cargo) spark(snail, 134);
+  for (let X of [921, 1031]) {
+    let x = X - cam;
+    r(x - 2, 145, 4, 26, '#664734');
+    oval(x, 144, 15, 5, '#633730');
+    for (let j = -2; j < 3; j++) stroke(x + j * 5, 145, x + j * 5 + 5, 141, 2, '#d99b59');
+  }
+  let f = (v.flight || 0) / 3.2,
+    u = Math.sin(Math.PI * f);
+  let bx = 921 - cam + (v.delivery ? 110 : -149) * u,
+    by = 133 - (v.delivery ? 0 : 91) * u - 28 * Math.sin(f * 2 * Math.PI) ** 2 - Math.sin(t * 5) * 1.5;
+  oval(bx, by, 10, 8, '#452c3c');
+  oval(bx, by + 2, 7, 5, '#e56b3f');
+  let wing = v.flight ? Math.sin(t * 24) * 9 : 2;
+  stroke(bx - 1, by - 2, bx + 10, by + wing, 4, '#73354f');
+  face(bx - 5, by - 2, D);
+  r(bx - 13, by, 6, 3, '#f4af44');
+  if (v.flight && (!v.delivery || f < 0.5)) spark(bx, by + 8);
+  if (D) sleepMark(bx + 9, by - 12);
+  if (v.bait || (v.flight && v.delivery && f >= 0.5)) {
+    spark(1031 - cam, 136);
+  }
+  let frog = 1064 - cam;
+  oval(frog, 165, 15, 7, '#224538');
+  oval(frog, 160, 11, 8, '#77bb4e');
+  for (let a of [-6, 6]) {
+    oval(frog + a, 154, 5, 5, '#99c847');
+    face(frog + a, 154, !D);
+  }
+  r(frog - 5, 162, 12, 1, dark);
+  if (v.frog) spark(frog, 166);
+  if (!D) sleepMark(frog, 146);
+  if (!v.cleared) {
+    let swarm = v.swarm - cam,
+      near = hullUnit((1131 - v.swarm) / 100),
+      Y = 117 + 18 * near;
+    for (let i = 0; i < 23; i++) {
+      let x = swarm + Math.sin(t * 3 + i * 8) * (12 + 17 * Math.sin(near * Math.PI)),
+        y = Y + Math.sin(t * 7 + i) * (45 - 32 * near);
+      if (v.feast && i < 12 * v.feast) continue;
+      oval(x, y, 4, 4, '#292234');
+      r(x - 2, y - 2, 4, 2, D ? '#ffd84a' : '#d18b4d');
+    }
+
+    if (v.feast) stroke(frog - 5, 161, swarm, 133 + Math.sin(t * 27) * 10, 2, '#ff7388');
+    else if (v.frog && Math.sin(t * 4) > 0.4)
+      stroke(frog, 162, frog + Math.sign(swarm - frog) * 23, 143, 2, '#f25875');
+  }
+  let trunk = 1255 - cam;
+  for (let k = 0; k < 6; k++)
+    stroke(trunk - 7 + k * 3, 71, trunk - 18 + k * 7, 170, 7, k % 2 ? '#9b683c' : '#583729');
+  for (let i = 0; i < 3; i++) {
+    let [a, b, y] = [
+      [1180, 1241, 137],
+      [1268, 1332, 102],
+      [1218, 1285, 66],
+    ][i];
+    if (i < v.tree) {
+      stroke(trunk, y + 21, (a + b) / 2 - cam, y, 6, '#70442d');
+      r(a - cam, y, b - a, 7, '#593828');
+      r(a - cam, y, b - a, 3, lime);
+    }
+    let tx = trunk + [0, -45, 45][i],
+      ty = [153, 122, 87][i];
+    if (i <= v.tree) {
+      oval(tx, ty, 7, 7, '#38252b');
+      oval(tx, ty, 5, 5, '#80523e');
+    }
+    if (i < v.tree && !v.awake) spark(tx, ty);
+  }
+  if (v.tree === 3 && !v.awake) spark(trunk, 49 + Math.sin(t * 3) * 2);
+  if (v.cleared || D) {
+    for (let x = 1120; x < 1220; x += 10) {
+      r(x - cam, 170, 8, 5, '#855036');
+      r(x - cam, 171, 5, 1, '#fdac54');
+    }
+  }
+  if (D) {
+    g.fillStyle = 'rgba(12,13,64,.55)';
+    g.fillRect(0, 0, 320, 198);
+    for (let i = 0; i < 48; i++) r((i * 71) % 320, (i * 73) % 105, 1, 1, '#c9eeff');
+    if (cam < 825) {
+      oval(202, 60, 15, 15, '#ffe9b5');
+      oval(209, 54, 13, 13, '#385773');
+    }
+    if (v.bait) {
+      let x = 1031 - cam;
+      g.globalAlpha = 0.18;
+      oval(x, 136, 18 + Math.round(2 * Math.sin(t * 5)), 16, '#ffc252');
+      g.globalAlpha = 1;
+      spark(x, 136);
+    }
+    if (v.frog) spark(frog, 166);
+    for (let i = 0; i < 7; i++) r(cap - 15 + i * 5, cy, 3, 2, '#99ffff');
+    for (let x = 1120; x < 1220; x += 10) r(x - cam, 171, 5, 1, '#ffad58');
+  }
+  if (v.awake && cam > 835) {
+    let a = 1334 - cam,
+      b = 70 + Math.sin(t * 1.7) * 3,
+      eh = Math.round(12 + 2 * Math.sin(t * 3));
+    oval(a, b, 24, eh, '#e99847');
+    oval(a, b, 20, eh - 2, sun);
+    oval(a + Math.round(4 * Math.tanh((h.x - 1334) / 70)), b, 5, eh, '#351f29');
+    r(a - 4, b - 6, 3, 3, '#fffada');
+  }
+  spores.slice(0, 2).forEach(([x, y], i) => {
+    if (s.seeds & (1 << i)) return;
+    x -= cam;
+    y += Math.sin(t * 3 + i) * 3;
+    oval(x, y, 6, 6, '#58834e');
+    oval(x, y, 4, 4, '#f5a441');
+    r(x - 1, y - 4, 3, 9, sun);
+    r(x - 4, y, 9, 1, sun);
+  });
+  if (v.awake) {
+    let a = 1364 - cam;
+    for (let i = 0; i < 6; i++) r(a - 22 + i * 6, 168 - (i % 2) * 4, 11, 30, '#10121b');
+    for (let j = 0; j < 4; j++) r(a - 11, 169 + j * 8, 23, 3, '#c2864a');
+    for (let side of [-1, 1]) r(a + side * 12, 155, 3, 44, '#e6b570');
+    for (let j = 0; j < 3; j++) {
+      let y = 124 + j * 9 + (Math.floor(t * 13) % 9);
+      stroke(a - 5, y, a, y + 5, 2, '#ffb34e');
+      stroke(a, y + 5, a + 5, y, 2, '#ffb34e');
+    }
+  }
+  // Jointed stride, trailing scarf, ivory mask.
+  let x = Math.round(h.x - cam),
+    y = Math.round(h.y),
+    d = h.face;
+  let stride = !h.ground ? 3 : Math.abs(h.vx) > 6 ? Math.round(3 * Math.sin(h.x * 0.35)) : 1;
+  for (let j = 0; j < 13; j++)
+    r(x - d * (4 + j), y - 13 + Math.sin(t * 6 - j * 0.4) * 1.6 + j * 0.19, 2, 3, '#e4472c');
+  for (let side of [-1, 1])
+    for (let j = 0; j < 5; j++) r(x - 1 + (side * stride * j) / 4, y - 5 + j, 3, 1, '#172835');
+  r(x - 4, y - 13, 9, 10, '#152933');
+  r(x - 5, y - 14, 11, 3, '#f86539');
+  r(x - 6, y - 23, 13, 10, '#182937');
+  r(x - 4, y - 25, 9, 3, '#182937');
+  r(x - 4 + d, y - 22, 9, 8, '#fff5c3');
+  r(x - 2 + d * 2, y - 20, 1, 4, dark);
+  r(x + 2 + d * 2, y - 20, 1, 4, dark);
+  for (let i = 0; i < 31; i++) {
+    let X = (i * 127 + Math.sin(i + t * 0.58) * 6) % 320,
+      Y = 165 - ((i * 61 + t * 4) % 156);
+    r(X, Y, i % 4 ? 1 : 2, 1, sun);
+  }
+  let id = focusGrove(h, v);
+  if (id && !(h.sleep > 0)) {
+    let a = x,
+      b = Math.max(24, y - 43);
+    let hint =
+      id === 'mine'
+        ? 'mine'
+        : h.hintTime > 0
+          ? h.hint
+          : ['moor', 'sail', 'call'].includes(id)
+            ? id
+            : id === 'bed'
+              ? D
+                ? 'sun'
+                : 'moon'
+              : id === 'frog' && !D
+                ? 'moon'
+                : D && ['bird', 'shell', 'beetle'].includes(id)
+                  ? 'sun'
+                  : 'light';
+    r(a - 15, b - 9, 31, 18, '#173832');
+    r(a - 13, b - 7, 27, 14, '#335451');
+    if (hint === 'mine') {
+      stroke(a - 10, b - 2, a - 6, b + 3, 2, sun);
+      stroke(a - 6, b + 3, a - 2, b - 2, 2, sun);
+    } else if (hint === 'moor') {
+      r(a - 6, b - 5, 2, 10, sun);
+      r(a - 9, b - 3, 8, 2, sun);
+      r(a - 9, b + 3, 8, 2, sun);
+    } else if (hint === 'sail' || hint === 'call') {
+      let dir = hint === 'sail' ? h.face : h.x < buoy ? -1 : 1;
+      for (let j = -4; j <= 4; j++) r(a - 6 + dir * (3 - Math.abs(j)), b + j, 2, 1, sun);
+    } else if (hint === 'moon') moon(a - 5, b);
+    else if (hint === 'sun') oval(a - 5, b, 5, 5, sun);
+    else if (hint === 'light') spark(a - 5, b);
+    else {
+      let direction = ['cap', 'beetle', 'shell', 'perch'].includes(hint) ? -1 : 1;
+      stroke(a - 5, b, a - 5 + direction * 5, b - 4, 2, sun);
+      stroke(a - 5, b, a - 5 + direction * 5, b + 4, 2, sun);
+    }
+    if (showPads) {
+      for (let j = -4; j <= 4; j++)
+        r(a + 7 - Math.floor((4 - Math.abs(j)) / 2), b + j, 1 + 4 - Math.abs(j), 1, sun);
+    } else {
+      r(a + 4, b - 4, 2, 9, sun);
+      for (let n of [-4, 0, 4]) r(a + 4, b + n, 6, 1, sun);
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    let X = 144 + i * 16;
+    oval(X, 12, 6, 6, dark);
+    if (i < freeLights()) spark(X, 12);
+    else oval(X, 12, 3, 3, i < [1, 2, 4].filter((k) => s.seeds & k).length ? '#c27945' : '#769981');
+  }
+  if (h.sleep > 0) {
+    g.globalAlpha = Math.sin((h.sleep / 1.25) * Math.PI);
+    r(0, 0, 320, 198, '#0b1220');
+    g.globalAlpha = 1;
+  }
+  if (h.roar > 0) {
+    for (let i = 0; i < 3; i++) {
+      let k = smoothHull((4 - h.roar - i * 0.33) / 1.8);
+      if (k < 1)
+        spark(
+          (1255 + [0, -45, 45][i] - cam) * (1 - k) + (144 + i * 16) * k,
+          [153, 122, 87][i] * (1 - k) + 12 * k,
+        );
+    }
+    for (let j = 0; j < 90; j++) r((j * 193) % 320, (j * 83 + worldClock * 34) % 198, 2, 3, lime);
+  }
+  if (!showPads) return;
+  for (let [x, k] of [
+    [24, 'left'],
+    [76, 'right'],
+    [245, 'use'],
+    [294, 'jump'],
+  ]) {
+    g.globalAlpha = [...pads.values()].includes(k) ? 0.94 : 0.65;
+    oval(x, 175, 17, 17, '#112e34');
+    oval(x, 175, 15, 15, k === 'use' && id ? '#ab672b' : '#2a5651');
+    if (k === 'use') {
+      spark(x, 175);
+      g.globalAlpha = 1;
+      continue;
+    }
+    for (let j = -6; j <= 6; j++) {
+      if (k === 'jump') r(x + j, 169 + Math.abs(j), 2, 3, sun);
+      else r(x + (k === 'left' ? -1 : 1) * (4 - Math.abs(j)), 175 + j, 3, 2, sun);
+    }
+    g.globalAlpha = 1;
+  }
+}
