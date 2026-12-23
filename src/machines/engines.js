@@ -3547,12 +3547,13 @@ function build(id) {
     write();
   }
 
-  function paint(ts) {
+  function paint(ts, showMiner = true) {
     now = s.off ? 0 : ts;
     if (lung) lungDraw();
     else if (mixing) mixDraw();
     else draw();
     powerTap(ts / 1000);
+    if (id === 0 && showMiner && !tray) drawCollectorMiner(x, ts / 1000);
     if (awake(id) && !(id === 0 && tray)) iris(x, id, id === 2 ? 14 : 16, ts / 1000);
     if (ac) {
       master.gain.setTargetAtTime(

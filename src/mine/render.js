@@ -117,14 +117,75 @@ function terrainTiles(colors, lamp) {
   return sheet;
 }
 
+function caveBrush(g) {
+  function r(x, y, w, b, c) {
+    g.fillStyle = c;
+    g.fillRect(Math.floor(x), Math.floor(y), w, b);
+  }
+  function line(x, y, a, b, w, c) {
+    let n = Math.max(Math.abs(x - a), Math.abs(y - b), 1);
+    for (let j = 0; j <= n; j++) r(x + ((a - x) * j) / n, y + ((b - y) * j) / n, w, w, c);
+  }
+  return { r, line };
+}
+
+function drawMiner(g, h, x, y, t, lamp) {
+  const { r, line } = caveBrush(g);
+  const d = h.face ?? 1,
+    ink = '#0d0b14',
+    ivory = '#f9e3b0',
+    amber = '#ffb449',
+    rust = '#c1533b';
+  if (h.climb) {
+    r(x - 1, 0, 2, y - 10, '#c99d63');
+    for (let j = 0; j < y - 8; j += 6) r(x - 2, j, 4, 2, '#764326');
+  }
+  let stride = (h.ground ?? true) ? Math.round(Math.sin(h.x * 0.4) * 3) : 2;
+  for (let j of [-1, 1]) line(x - 1, y - 6, x + stride * j, y - 2, 2, ink);
+  r(x - 4, y - 13, 9, 10, '#223441');
+  r(x - 5, y - 15, 11, 4, rust);
+  for (let j = 0; j < 10; j++) r(x - 4 * d - j * d, y - 14 + Math.sin(j * 0.5 + t * 6), 2, 2, '#f3673c');
+  r(x - 6, y - 22, 13, 10, ink);
+  r(x - 4 + d, y - 21, 9, 8, ivory);
+  for (let j of [-2, 2]) r(x + j + d * 2, y - 19, 1, 4, ink);
+  if (lamp) {
+    r(x - 5 * d - 2, y - 9, 5, 6, amber);
+    r(x - 5 * d - 1, y - 8, 3, 3, ivory);
+  }
+}
+
+function drawCollectorMiner(g, t) {
+  const m = net.mine;
+  if (!m?.inside || m.y < 579) return;
+  // Same origin as the gate. Keep the entire sprite on screen at the left wall.
+  const x = Math.max(9, Math.round(((m.x - 94) * 320) / 420));
+  const y = Math.min(196, Math.round(((m.y - 564) * 198) / 260));
+  const lamp = !!(m.gear & 4);
+  g.save();
+  if (m.ground ?? true) {
+    g.fillStyle = '#090810bb';
+    g.fillRect(x - 9, y - 1, 19, 2);
+  }
+  if (lamp) {
+    const light = g.createRadialGradient(x, y - 9, 2, x, y - 9, 23);
+    light.addColorStop(0, '#ffb54d66');
+    light.addColorStop(1, '#ffb54d00');
+    g.fillStyle = light;
+    g.fillRect(x - 23, y - 32, 46, 46);
+  }
+  drawMiner(g, m, x, y, t, lamp);
+  g.restore();
+}
+
 function drawPit(g, t, preview = false) {
   let m = net.mine,
     h = hero ?? {
       x: m.x,
       y: m.y,
-      face: 1,
+      face: m.face ?? 1,
       vx: 0,
-      ground: true,
+      ground: m.ground ?? true,
+      climb: m.climb,
     },
     cx = Math.round(Math.max(0, Math.min(pitW * 8 - 320, h.x - 160))),
     cy = Math.round(Math.max(0, Math.min(pitFloor * 8 - 174, h.y - 95)));
@@ -134,14 +195,7 @@ function drawPit(g, t, preview = false) {
     blue = '#78e5d0',
     ink = '#0d0b14',
     rust = '#c1533b';
-  function r(x, y, w, b, c) {
-    g.fillStyle = c;
-    g.fillRect(Math.floor(x), Math.floor(y), w, b);
-  }
-  function line(x, y, a, b, w, c) {
-    let n = Math.max(Math.abs(x - a), Math.abs(y - b), 1);
-    for (let j = 0; j <= n; j++) r(x + ((a - x) * j) / n, y + ((b - y) * j) / n, w, w, c);
-  }
+  const { r, line } = caveBrush(g);
   function text(x, y, s, c = ivory, size = 9, align = 'center') {
     g.font = 'bold ' + size + 'px Consolas, monospace';
     g.textAlign = align;
@@ -258,7 +312,8 @@ function drawPit(g, t, preview = false) {
       r(a + 2, y - 6, 3, 273, '#735346');
       for (let j = 0; j < 7; j++) r(a - 2, y + 41 * j, 25, 5, ink);
     }
-    group[0].paint(t * 1000);
+    // The miner is already in the foreground of this view.
+    group[0].paint(t * 1000, false);
     panel(x - 5, y - 5, 430, 270, '#a98362');
     g.drawImage(group[0].cv, 0, 0, 320, 198, x, y, 420, 260);
     // The collector is on the other side of a sealed observation window.
@@ -300,8 +355,7 @@ function drawPit(g, t, preview = false) {
       if (!cellIII(i, j - 1)) r(x, y, 8, 0.5, k < 7 ? oreColors[k - 1] : light);
     }
   let x = Math.round(h.x - cx),
-    y = Math.round(h.y - cy),
-    d = h.face;
+    y = Math.round(h.y - cy);
   if (h.y > 160 && h.y < 560) {
     let radius = lamp ? 150 : 62;
     let shadow = g.createRadialGradient(x, y - 10, radius * 0.32, x, y - 10, radius * 1.25);
@@ -311,22 +365,7 @@ function drawPit(g, t, preview = false) {
     r(0, 0, 320, 198, shadow);
     g.globalAlpha = 1;
   }
-  if (h.climb) {
-    r(x - 1, 0, 2, y - 10, '#c99d63');
-    for (let j = 0; j < y - 8; j += 6) r(x - 2, j, 4, 2, '#764326');
-  }
-  let stride = h.ground ? Math.round(Math.sin(h.x * 0.4) * 3) : 2;
-  for (let j of [-1, 1]) line(x - 1, y - 6, x + stride * j, y - 2, 2, ink);
-  r(x - 4, y - 13, 9, 10, '#223441');
-  r(x - 5, y - 15, 11, 4, rust);
-  for (let j = 0; j < 10; j++) r(x - 4 * d - j * d, y - 14 + Math.sin(j * 0.5 + t * 6), 2, 2, '#f3673c');
-  r(x - 6, y - 22, 13, 10, ink);
-  r(x - 4 + d, y - 21, 9, 8, ivory);
-  for (let j of [-2, 2]) r(x + j + d * 2, y - 19, 1, 4, ink);
-  if (lamp) {
-    r(x - 5 * d - 2, y - 9, 5, 6, amber);
-    r(x - 5 * d - 1, y - 8, 3, 3, ivory);
-  }
+  drawMiner(g, h, x, y, t, lamp);
   if (h.hit && t - h.hit[2] < 0.2) {
     let [i, j, at, locked] = h.hit,
       X = i * 8 - cx,

@@ -284,8 +284,8 @@ function mineStep(dt) {
     y: m.y,
     vx: 0,
     vy: 0,
-    face: 1,
-    ground: false,
+    face: m.face ?? 1,
+    ground: m.ground ?? false,
     delay: 0,
     buffer: 0,
     ledge: 0,
@@ -361,6 +361,9 @@ function mineStep(dt) {
   }
   m.x = h.x;
   m.y = h.y;
+  m.face = h.face;
+  m.ground = h.ground;
+  m.climb = h.climb;
   if (h.x > 568 && h.y >= 816 && collector.door === 1 && !m.crossed) {
     m.finished = true;
     m.crossed = true;
