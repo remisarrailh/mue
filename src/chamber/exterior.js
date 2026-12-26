@@ -181,41 +181,21 @@ function makeHullModel() {
       disc(x, y, 7, gold);
       disc(x, y, 4, iron);
     }
+    const texture = document.getElementById('machine-textures');
+    if (!texture.naturalWidth) return;
+    ctx.drawImage(texture, 0, 0);
     for (let k = 0; k < 16; k++) {
       ctx.save();
       ctx.translate((k % 4) * 128, Math.floor(k / 4) * 128);
       ctx.beginPath();
       ctx.rect(0, 0, 128, 128);
       ctx.clip();
-      rect(0, 0, 128, 128, black);
-      for (let i = 0; i < 4; i++) {
-        let x = i * 32;
-        rect(x + 1, 2, 30, 124, i % 2 ? '#29242c' : '#231f26');
-        rect(x + 2, 2, 1, 123, iron);
-      }
-      for (let y of [2, 119]) {
-        rect(0, y, 128, 7, iron);
-        rect(0, y, 128, 1, rim);
-        for (let x = 6; x < 128; x += 16) {
-          rect(x, y + 2, 3, 4, black);
-          rect(x, y + 2, 2, 2, rim);
-        }
-      }
-      if (k === 0 || k === 1) {
-        for (let y = 16; y < 114; y += 9) {
-          rect(12, y, 104, 7, black);
-          rect(13, y, 101, 2, rim);
-        }
-        if (k) {
+      if (k === 1) {
           wheel(48, 52, 36, t * 0.43);
           wheel(94, 89, 21, -t * 0.74);
-        }
       } else if (k === 2 || k === 3) {
         for (let j = 0; j < 5; j++) {
-          let x = 9 + j * 24;
-          rect(x, 0, 18, 128, black);
-          rect(x + 2, 0, 13, 128, rim);
-          rect(x + 5, 0, 8, 128, '#433339');
+          const x = 9 + j * 24;
           let c = k === 2 ? '#69d6cb' : '#ff9952';
           rect(x + 5, 0, 7, 128, k === 2 ? '#1e565a' : '#853635');
           for (let y = 0; y < 128; y += 32)
@@ -287,10 +267,6 @@ function makeHullModel() {
         let q = locked ? 1 : m?.i === i ? m.q : 0,
           slack = pose.pull[i],
           red = locked ? gold : '#df5141';
-        rect(4, 4, 120, 120, black);
-        rect(6, 6, 116, 116, iron);
-        rect(10, 10, 108, 108, black);
-        for (let x of [6, 122]) for (let y of [6, 122]) disc(x, y, 3, rim);
         let shake = poseView.strain?.i === i && t - poseView.strain.t < 0.4;
         let point = (x, y) =>
           i === 0 ? [128 - y, x] : i === 1 ? [y, x] : i === 2 ? [x, 128 - y] : [x, y];
@@ -353,22 +329,17 @@ function makeHullModel() {
           disc(64, 64, 7, ivory);
           disc(64, 64, 4, iron);
         }
-      } else if (k >= 5 && k <= 8) {
-        let colors = [
-          ['#623829', '#bf7951', '#ffd990'],
-          ['#174749', '#42aca2', '#c0fff3'],
-          ['#53212b', '#b54537', '#ff9164'],
-          ['#262028', '#514249', '#91806b'],
-        ][k - 5];
-        rect(0, 0, 128, 128, colors[0]);
-        rect(13, 0, 82, 128, colors[1]);
-        rect(23, 0, 13, 128, colors[2]);
-        if (k !== 8) rect(40, Math.floor(t * 120) % 128, 35, 19, colors[2]);
-        for (let y of [1, 116]) {
-          rect(0, y, 128, 11, black);
-          rect(8, y + 1, 104, 5, rim);
-        }
-      } else {
+      } else if (k >= 5 && k <= 7) {
+        const color = ['#ffd990', '#c0fff3', '#ff9164'][k - 5];
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 12, 128, 104);
+        ctx.rect(0, 0, 128, 1);
+        ctx.rect(0, 127, 128, 1);
+        ctx.clip();
+        rect(40, Math.floor(t * 120) % 128, 35, 19, color);
+        ctx.restore();
+      } else if (k === 9 || k >= 14) {
         for (let y = 17; y < 116; y += 24)
           for (let x = 10; x < 119; x += 16) {
             rect(x, y, 11, 18, black);

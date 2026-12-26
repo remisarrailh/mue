@@ -290,4 +290,4 @@ function boot() {
   booting = false;
   requestAnimationFrame(frame);
 }
-boot();
+Promise.allSettled(Array.from(document.querySelectorAll("img[src]"), (image) => image.decode())).then(boot);

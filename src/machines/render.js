@@ -68,36 +68,8 @@ function drawHall(dt, p = pen, view = lens) {
     p.scale(view.z, view.z);
     p.translate(-view.x, -297);
   }
-  rect(0, 0, 960, 594, '#131416');
-  for (let j = 0; j < 25; j++)
-    for (let i = -1; i <= 15; i++) {
-      let a = i * 68 + (j % 2) * 34,
-        b = j * 25;
-      rect(a, b, 66, 23, ['#1f1d21', '#221f23', '#19191d', '#1b191e'][(i * 13 + j * 3 + 17) % 4]);
-      rect(a + 1, b + 1, 63, 1, '#2c272a');
-    }
-  for (let a of [5, 362, 584, 942, 290, 653]) {
-    panel(a, -4, 12, 610, '#252328');
-    for (let b = 10; b < 594; b += 58) bolt(a + 6, b);
-  }
-  for (let n = 0; n < 14; n++) {
-    let a = 69 * n + 12,
-      h = 14 + ((n * 23) % 54),
-      b = n < 7 ? 238 : 0;
-    for (let i = 0; i <= 120; i++) {
-      let y = b + h * Math.sin((i * Math.PI) / 120);
-      rect(a + i, y, 2, 4, ink);
-      if (n % 3 == 0) rect(a + i, y, 1, 1, '#594138');
-    }
-  }
-  for (let a of [36, 180, 704, 884]) {
-    panel(a, 201, 14, 401, '#29282d');
-    for (let b = 263; b < 600; b += 66) panel(a - 3, b, 20, 9);
-  }
-  for (let j = 0; j < 3; j++) {
-    panel(0, 564 + j * 10, 960, 10, '#302c2e');
-    for (let i = 0; i < 16; i++) rect(16 + i * 51, 569 + j * 10, 26, 2, ink);
-  }
+  const background = document.getElementById('hall-background');
+  if (background.naturalWidth) p.drawImage(background, 0, 0);
   function pipe(points, pal, clock, on, echo = 0) {
     let beats = echo
       ? net.h.waves

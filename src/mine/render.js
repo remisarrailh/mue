@@ -8,115 +8,6 @@ function pitResolution(scale) {
   world.style.imageRendering = scale ? 'auto' : '';
   pen.imageSmoothingEnabled = false;
 }
-const pitTiles = new Map();
-function terrainTiles(colors, lamp) {
-  if (pitTiles.has(lamp)) return pitTiles.get(lamp);
-  const sheet = document.createElement('canvas'),
-    n = 24;
-  sheet.width = n * 16;
-  sheet.height = n * 14;
-  let c = sheet.getContext('2d');
-  for (let k = 1; k <= 13; k++)
-    for (let variant = 0; variant < 16; variant++) {
-      c.save();
-      c.translate(variant * n, k * n);
-      c.beginPath();
-      c.rect(0, 0, n, n);
-      c.clip();
-      let seed = pitHash(k, variant);
-      function rand(m) {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return Math.floor((seed * m) / 4294967296);
-      }
-      function fill(x, y, w, h, tint) {
-        c.fillStyle = tint;
-        c.fillRect(x, y, w, h);
-      }
-      function facet(x, y, w, h, dark, mid, bright) {
-        for (let j = -h; j <= h; j++) {
-          let a = Math.floor(w * (1 - Math.abs(j / h) * 0.65));
-          fill(x - a, y + j, 2 * a + 1, 1, dark);
-          if (j < h - 1 && j > -h) fill(x - a + 1, y + j, Math.max(1, 2 * a - 2), 1, mid);
-          if (j < 0) fill(x - a + 1, y + j, Math.max(1, a - 1), 1, bright);
-        }
-      }
-      let [base, light] = colors[k === 13 ? 10 : k],
-        soil = k === 9 || k === 5 || k === 6;
-      if (k <= 6) {
-        base = soil ? '#292330' : '#43262a';
-        light = soil ? '#40384b' : '#623b32';
-      }
-      fill(0, 0, n, n, base);
-      fill(0, 0, 23, 23, light);
-      for (let j = 0; j < 9; j++) {
-        let x = rand(n),
-          y = rand(n);
-        fill(x, y, rand(5) + 2, rand(2) + 1, base);
-        fill(x, y + 3, rand(4) + 1, 1, '#ffffff0d');
-      }
-      if (k === 1 || k === 2) {
-        let fiber = k === 2;
-        for (let j = 0; j < 3; j++) {
-          let start = 2 + j * 8;
-          for (let y = 0; y < 24; y++) {
-            let x = start + Math.round(Math.sin(y * 0.27) * Math.sin(variant + j) * (fiber ? 2 : 1));
-            fill(x, y, 6, 1, fiber ? '#5e8139' : '#8d4932');
-            fill(x + 1, y, 2, 1, fiber ? '#a1c85b' : '#c07942');
-          }
-          fill(start, rand(19), 2, 4, fiber ? '#c5de84' : '#e59752');
-        }
-      } else if (k >= 3 && k <= 6) {
-        let shade = ['#544f60', '#a4451e', '#196b85', '#883c31'][k - 3];
-        let a = 7 + rand(10),
-          b = 8 + rand(8);
-        facet(
-          a,
-          b,
-          k === 5 ? 5 : 7,
-          k === 5 ? 8 : 6,
-          shade,
-          oreColors[k - 1],
-          k === 5 ? '#b8ffff' : '#ffd89e',
-        );
-        if (variant % 3)
-          facet(
-            a > 11 ? 5 : 18,
-            5 + rand(13),
-            3,
-            k === 5 ? 5 : 3,
-            shade,
-            oreColors[k - 1],
-            oreColors[k - 1],
-          );
-        fill(a - 2, b - 3, 2, 2, '#fff6db');
-      } else if (k === 11 || k === 12) {
-        fill(1, 1, 22, 22, base);
-        fill(2, 2, 20, 1, light);
-        for (let x of [3, 18])
-          for (let y of [3, 18]) {
-            fill(x, y, 3, 3, '#15141c');
-            fill(x, y, 2, 1, '#afa08b');
-          }
-        fill(7, 10, 10, 4, '#16131c');
-        fill(7, 14, 10, 1, light);
-      } else if (k === 10 || k === 13) {
-        if (k === 13 && !lamp) {
-          fill(0, 0, 24, 24, '#100e1b');
-          fill(rand(12), rand(18), 11, 3, '#24203c');
-          fill(rand(22), rand(22), 2, 2, '#73bcba');
-        } else {
-          fill(0, 4, 24, 16, '#b38969');
-          fill(0, 5, 24, 9, '#dabd92');
-          fill(0, 5, 24, 2, '#ffe5be');
-          fill(rand(10), 12, 10, 1, '#ae805e');
-        }
-      }
-      c.restore();
-    }
-  pitTiles.set(lamp, sheet);
-  return sheet;
-}
-
 function caveBrush(g) {
   function r(x, y, w, b, c) {
     g.fillStyle = c;
@@ -129,29 +20,46 @@ function caveBrush(g) {
   return { r, line };
 }
 
+const terrainEdgeColors = ['',
+    ['#66392b', '#af6241'],
+    ['#384330', '#7c9f49'],
+    ['#46404a', '#938d91'],
+    ['#673133', '#df722b'],
+    ['#15404d', '#38b7b1'],
+    ['#57363c', '#de6741'],
+    ['#43292a', '#704234'],
+    ['#512433', '#843342'],
+    ['#2d2939', '#494259'],
+    ['#766354', '#ddbd8a'],
+    ['#332f3b', '#76635c'],
+    ['#1b1821', '#40343b'],
+  ];
+
+const minerAtlas = document.getElementById('miner-atlas');
+
 function drawMiner(g, h, x, y, t, lamp) {
   const { r, line } = caveBrush(g);
-  const d = h.face ?? 1,
-    ink = '#0d0b14',
-    ivory = '#f9e3b0',
-    amber = '#ffb449',
-    rust = '#c1533b';
+  const direction = h.face ?? 1;
   if (h.climb) {
     r(x - 1, 0, 2, y - 10, '#c99d63');
     for (let j = 0; j < y - 8; j += 6) r(x - 2, j, 4, 2, '#764326');
   }
-  let stride = (h.ground ?? true) ? Math.round(Math.sin(h.x * 0.4) * 3) : 2;
-  for (let j of [-1, 1]) line(x - 1, y - 6, x + stride * j, y - 2, 2, ink);
-  r(x - 4, y - 13, 9, 10, '#223441');
-  r(x - 5, y - 15, 11, 4, rust);
-  for (let j = 0; j < 10; j++) r(x - 4 * d - j * d, y - 14 + Math.sin(j * 0.5 + t * 6), 2, 2, '#f3673c');
-  r(x - 6, y - 22, 13, 10, ink);
-  r(x - 4 + d, y - 21, 9, 8, ivory);
-  for (let j of [-2, 2]) r(x + j + d * 2, y - 19, 1, 4, ink);
-  if (lamp) {
-    r(x - 5 * d - 2, y - 9, 5, 6, amber);
-    r(x - 5 * d - 1, y - 8, 3, 3, ivory);
+  if (!minerAtlas.naturalWidth) return;
+  const stride = (h.ground ?? true) ? Math.round(Math.sin(h.x * 0.4) * 3) : 2;
+  const facing = direction < 0 ? 0 : 1;
+  const smoothing = g.imageSmoothingEnabled;
+  g.imageSmoothingEnabled = false;
+  function layer(row) {
+    g.drawImage(minerAtlas, 0, row * 24, 32, 24, Math.floor(x) - 16, Math.floor(y) - 22, 32, 24);
   }
+  for (const j of [-1, 1]) line(x - 1, y - 6, x + stride * j, y - 2, 2, '#0d0b14');
+  layer(0);
+  for (let j = 0; j < 10; j++) {
+    r(x - (4 + j) * direction, y - 14 + Math.sin(j * 0.5 + t * 6), 2, 2, '#f3673c');
+  }
+  layer(1 + facing);
+  if (lamp) layer(3 + facing);
+  g.imageSmoothingEnabled = smoothing;
 }
 
 function drawCollectorMiner(g, t) {
@@ -270,21 +178,7 @@ function drawPit(g, t, preview = false) {
       r(a + 2, 0, 2, b + 6, '#56925b');
     }
   }
-  const colors = [
-    '',
-    ['#66392b', '#af6241'],
-    ['#384330', '#7c9f49'],
-    ['#46404a', '#938d91'],
-    ['#673133', '#df722b'],
-    ['#15404d', '#38b7b1'],
-    ['#57363c', '#de6741'],
-    ['#43292a', '#704234'],
-    ['#512433', '#843342'],
-    ['#2d2939', '#494259'],
-    ['#766354', '#ddbd8a'],
-    ['#332f3b', '#76635c'],
-    ['#1b1821', '#40343b'],
-  ];
+
   if (cy < 552) {
     // Condensation, hanging roots and luminous spores behind the excavated wall.
     for (let i = 0; i < 54; i++) {
@@ -329,7 +223,7 @@ function drawPit(g, t, preview = false) {
     drawGate(g, group[0].state, cx, cy, t, h.knock);
   }
   let lamp = !!(m.gear & 4),
-    tiles = terrainTiles(colors, lamp);
+    tiles = document.getElementById(lamp ? 'mine-lit' : 'mine-dark');
   for (let j = Math.floor(cy / 8) - Math.ceil(17 * reveal); j < Math.ceil((cy + 198) / 8) + 6; j++)
     for (let i = reveal ? 0 : Math.floor(cx / 8); i < (reveal ? pitW : Math.ceil((cx + 320) / 8)); i++) {
       let k = cellIII(i, j),
@@ -344,8 +238,8 @@ function drawPit(g, t, preview = false) {
         }
         continue;
       }
-      let light = colors[k === 13 ? 10 : k][1];
-      g.drawImage(tiles, (q % 16) * 24, k * 24, 24, 24, x, y, 8, 8);
+      let light = terrainEdgeColors[k === 13 ? 10 : k][1];
+      if (tiles.naturalWidth) g.drawImage(tiles, (q % 16) * 24, k * 24, 24, 24, x, y, 8, 8);
       if (k === 8 && Math.sin(t * 5 + i * 0.4 + j) > 0.6) r(x + 1, y + 1, 5, 1, '#e4654c');
       if (j === 7) {
         r(x, y, 8, 2, '#84ab48');

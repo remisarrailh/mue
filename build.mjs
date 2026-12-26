@@ -12,6 +12,10 @@ ${license}
 -->`)
   .replace(/<link rel="stylesheet" href="([^"]+)"\s*\/?>/g, (_, file) =>
     `<style>\n${read('src/' + file)}</style>`)
+  .replace(/(<img\b[^>]*\bsrc=")(assets\/[^"]+\.png)(")/g, (_, start, file, end) => {
+    const png = readFileSync(new URL('src/' + file, import.meta.url));
+    return start + 'data:image/png;base64,' + png.toString('base64') + end;
+  })
   .replace(/<script src="([^"]+)"><\/script>/g, (_, file) => {
     const source = read('src/' + file);
     new Script(source, { filename: file });

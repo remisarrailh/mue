@@ -91,7 +91,7 @@ function interruptTouch() {
   fingers.clear();
   pinch = null;
   grip = null;
-  current()?.release();
+  if (group) current()?.release();
 }
 window.addEventListener('blur', interruptTouch);
 window.addEventListener('resize', () => {
