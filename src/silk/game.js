@@ -1,4 +1,3 @@
-const silkTint = ['#ffae54', '#74efd7', '#b69ffa', '#7ac8ff', '#ff6854'];
 const silkPasses = [
   {
     name: 'La faille',

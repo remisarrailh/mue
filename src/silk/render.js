@@ -73,24 +73,7 @@ function silkFrame(out, dt) {
     oval(x + 1, y, w * 0.3, w * 0.57 * h, ink);
     rect(x - w * 0.27, y - w * 0.39 * h, w * 0.19, w * 0.2, cream);
   }
-  const art = { rect, oval, line, poly, glow, iris, rand, tones: silkTint, ease: () => 1 };
-  function heart(x, y, r) {
-    const c = silkTint[4];
-    g.save();
-    g.translate(x, y);
-    g.scale(r / 12, r / 12);
-    oval(-5, -4, 6, 6, c);
-    oval(5, -4, 6, 6, c);
-    poly(
-      [
-        [-11, -2],
-        [0, 11],
-        [11, -2],
-      ],
-      c,
-    );
-    g.restore();
-  }
+  const art = { g, glow, rand, ease: () => 1 };
   function pilgrim(x, y, scale, moving = false) {
     g.save();
     g.translate(x, y);
@@ -181,26 +164,19 @@ function silkFrame(out, dt) {
     g.save();
     g.translate(cx, cy);
     g.scale(f, f);
-    function claw(x, y, angle, shut, c) {
+    function claw(x, y, angle, shut, color) {
+      const row = [gold, red, mint, cream, '#b85a39'].indexOf(color);
       g.save();
       g.translate(x, y);
       g.rotate(angle);
-      for (const q of [-1, 1]) {
-        const tip = q * (shut ? 3 : 18);
-        for (const [w, color] of [
-          [11, ink],
-          [6, c],
-        ]) {
-          line(-13, 0, 1, q * 14, w, color);
-          line(1, q * 14, 17, tip, w, color);
-        }
-      }
+      caterpillarPart(g, row * 2 + Number(shut), 0, 0);
       g.restore();
     }
     function chain(a, b, c) {
-      line(...a, ...b, 13, ink);
-      line(...a, ...b, 8, '#74383d');
-      line(...a, ...b, 2, c);
+      caterpillarStrip(g, 2, ...a, ...b, 13);
+      caterpillarStrip(g, 9, ...a, ...b, 8);
+      if (c === '#fc8950') caterpillarStrip(g, 10, ...a, ...b, 2);
+      else line(...a, ...b, 2, c);
       const n = Math.floor(Math.hypot(a[0] - b[0], a[1] - b[1]) / 15);
       for (let j = 1; j < n; j++)
         oval(a[0] + ((b[0] - a[0]) * j) / n, a[1] + ((b[1] - a[1]) * j) / n, 3, 3, c);
@@ -277,12 +253,12 @@ function silkFrame(out, dt) {
         const dx = q * 16 + sin(t * 5 + j) * 5;
         if (stage === 3) {
           const knee = 265 + 5 * sin(j + t * 8);
-          line(x, y, x + dx, knee, 7, ink);
-          line(x + dx, knee, x + dx - 8, 282, 5, '#c96942');
+          caterpillarStrip(g, 2, x, y, x + dx, knee, 7);
+          caterpillarStrip(g, 3, x + dx, knee, x + dx - 8, 282, 5);
           continue;
         }
-        line(x, y + 13, x + dx, y + 34, 8, ink);
-        line(x + dx, y + 34, x + dx - 7, y + 44, 5, '#c96942');
+        caterpillarStrip(g, 2, x, y + 13, x + dx, y + 34, 8);
+        caterpillarStrip(g, 3, x + dx, y + 34, x + dx - 7, y + 44, 5);
       }
     }
     for (let j = 0; j <= 8; j++) {
@@ -298,35 +274,35 @@ function silkFrame(out, dt) {
         g.scale(1 + n * 0.085 - 0.12 * contact, j === 8 ? 0.84 : 1 + n * 0.72 + contact * 0.18);
       }
       if (stage === 1 && j === 8) g.transform(1, 0, warn * 0.6, 1, 0, 0);
-      drawCarapace(art, 0, 0, r, j === 8 ? 0 : 9, t);
+      drawCarapace(art, 0, 0, r, 8 - j, t);
       g.restore();
       if (j === 8) continue;
       if (stage === 3) {
         const air = silkPressure(s, j);
-        oval(x, y, 16 + air * 5, 16 + air * 16, '#092531');
-        oval(x, y, 13 + air * 5, 13 + air * 16, air ? '#348887' : '#264456');
+        caterpillarPart(g, 32, x, y, (16 + air * 5) / 16, 1 + air);
+        caterpillarPart(g, air ? 34 : 33, x, y, (13 + air * 5) / 16, 13 / 16 + air);
         for (let i = 0; i < Math.round(air); i++) {
           const h = y + 14 * (i * 2 - air + 1) + 2 * sin(t * 4 + j);
-          oval(x, h, 10, 10, mint);
-          oval(x, h + 1, 8, 8, '#367582');
-          rect(x - 5, h - 5, 5, 3, cream);
+          caterpillarPart(g, 35, x, h, 10 / 16);
+          caterpillarPart(g, 36, x, h + 1, 0.5);
+          caterpillarPart(g, 37, x, h);
         }
       } else if (stage === 5) {
         const wave = silkWave(s),
           hot = abs(wave - 1.54) < 0.265;
         if (j === 4) {
           glow(x, y, hot ? 76 : 38, '#ff553688');
-          heart(x, y, hot ? 25 : 19);
+          caterpillarPart(g, 23, x, y, (hot ? 25 : 19) / 12);
           const rad = max(3, 27 + (1.54 - wave) * 80);
           g.beginPath();
           g.arc(x, y, rad, 0, PI * 2);
           g.strokeStyle = hot ? cream : gold;
           g.lineWidth = hot ? 4 : 2;
           g.stroke();
-        } else iris(x, y, 13, gold, abs(j - 4) <= s.beats ? 1 : 0.1);
+        } else caterpillarEye(g, x, y, 13, 10, abs(j - 4) <= s.beats ? 1 : 0.1);
       } else {
         const closed = stage === 1 ? s.brace : stage === 4 ? silkClamp((y - 217) / 49) : 0;
-        iris(x, y, 12, closed > 0.3 ? red : gold, 1 - closed * 0.96);
+        caterpillarEye(g, x, y, 12, closed > 0.3 ? 11 : 10, 1 - closed * 0.96);
       }
     }
     if (stage === 0) {
@@ -368,19 +344,13 @@ function silkFrame(out, dt) {
       const opening = unit(age * 15) * unit((0.77 - age) * 2.1);
       const endX = tail - 38,
         endY = base - 3;
-      function bubble(x, y, r) {
-        oval(x, y, r + 1, r + 1, '#064858');
-        oval(x, y, r, r, mint);
-        oval(x, y + 0.8, r * 0.8, r * 0.8, '#319698');
-        rect(x - r * 0.44, y - r * 0.64, r * 0.45, r * 0.34, cream);
-      }
       for (let j = 0; j < 8; j++) {
         const [x, y] = dots[j],
           [a, b] = j === 0 ? [endX, endY] : dots[j - 1];
         const from = s.air[j] ? x - 17 : x - 10,
           to = j === 0 ? a : a + (s.air[j - 1] ? 17 : 10);
-        line(from, y, to, b, 9, ink);
-        line(from, y, to, b, 5, '#21626a');
+        caterpillarStrip(g, 2, from, y, to, b, 9);
+        caterpillarStrip(g, 11, from, y, to, b, 5);
         const q = (s.time * 1.25 + j * 0.19) % 1;
         oval(from + (to - from) * q, y + (b - y) * q, 2, 2, mint);
       }
@@ -394,15 +364,15 @@ function silkFrame(out, dt) {
         const px = x + (a - x) * u,
           py = y + (b - y) * u;
         glow(px, py, 22, '#95ffddb0');
-        bubble(px, py, 8);
+        caterpillarPart(g, 27, px, py);
       }
-      if (drag?.slot >= 0 && s.air[drag.slot]) bubble(mx, my, 10);
+      if (drag?.slot >= 0 && s.air[drag.slot]) caterpillarPart(g, 27, mx, my, 1.25);
       // Three hinged gills. Steam begins when the bubble reaches the outlet.
-      oval(endX + 4, endY, 19, 21, ink);
+      caterpillarPart(g, 26, endX + 4, endY);
       for (let j = -1; j <= 1; j++) {
         const y = endY + j * 11;
-        line(endX + 11, y, endX - 9, y + 6, 7, '#287878');
-        line(endX + 11, y - 1, endX - 9, y + 4 - 11 * opening, 4, mint);
+        caterpillarStrip(g, 7, endX + 11, y, endX - 9, y + 6, 7);
+        caterpillarStrip(g, 8, endX + 11, y - 1, endX - 9, y + 4 - 11 * opening, 4);
       }
       if (age >= 0 && age < 0.8) {
         glow(endX - 6, endY, opening * 42 + 1, '#bffff290');
@@ -421,15 +391,8 @@ function silkFrame(out, dt) {
     if (stage === 4) {
       s.weights.forEach((v, j) => {
         const lift = drag?.cargo === j;
-        const [x, y] = lift ? [mx, my + 41] : dots[v],
-          r = j ? 16 : 25;
-        for (let i = 0; i < 10; i++) {
-          const a = i * 0.628;
-          line(x, y - 41, x + cos(a) * r, y - 41 + sin(a) * r, 7, ink);
-        }
-        oval(x, y - 41, r * 0.8, r * 0.8, '#c27745');
-        oval(x, y - 41, r * 0.54, r * 0.54, ink);
-        for (let i = 0; i < 2 - j; i++) rect(x - 3 + i * 6 - 3 * (1 - j), y - 44, 5, 7, gold);
+        const [x, y] = lift ? [mx, my + 41] : dots[v];
+        caterpillarPart(g, 24 + j, x, y - 41);
       });
       rect(-225, 229, 1110, 184, '#0b586a91');
       for (let i = 0; i < 95; i++) rect(i * 10 - 130, 229 + sin(i + t * 2) * 2, 10, 3, mint);
@@ -574,9 +537,9 @@ function silkFrame(out, dt) {
     for (let j = 1; j < trail.length; j++) line(...trail[j - 1], ...trail[j], 20, '#70263a');
     trail.forEach(([x, y], i) => {
       const j = i;
-      if (!curl) for (let q of [-1, 1]) line(x, y + 6, x + q * 7 + sin(j + t * 11) * 4, y + 21, 3, ink);
-      drawCarapace(art, x, y, j === 8 ? 19 + stage : 14 + stage * 0.85, j === 8 ? 0 : 9, t);
-      if (j < 8) iris(x, y, 7, gold, stage === 1 ? 1 - curl * 0.94 : 1);
+      if (!curl) for (let q of [-1, 1]) caterpillarStrip(g, 2, x, y + 6, x + q * 7 + sin(j + t * 11) * 4, y + 21, 3);
+      drawCarapace(art, x, y, j === 8 ? 19 + stage : 14 + stage * 0.85, 8 - j, t);
+      if (j < 8) caterpillarEye(g, x, y, 7, 10, stage === 1 ? 1 - curl * 0.94 : 1);
     });
     const [x, y] = trail[Math.round(s.rider)];
     pilgrim(x, y - 16, 0.45);

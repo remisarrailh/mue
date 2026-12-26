@@ -426,7 +426,7 @@ function drawCrossing(out, r, dt) {
             2,
             () => {
               glow(ex, ey, 32, tones[i - 1] + '99');
-              iris(ex, ey, 9, tones[i - 1]);
+              caterpillarEye(g, ex, ey, 9, 11 + i, 1);
             },
           ]);
         }
@@ -450,20 +450,16 @@ function drawCrossing(out, r, dt) {
           z + side * rad * 1.3,
         );
         at(x, y, z + side * rad, (u, v, s) => {
-          for (let [w, c] of [
-            [15, ink],
-            [9, '#75333a'],
-            [3, '#ec7542'],
-          ]) {
-            line(hip[0], hip[1], knee[0], knee[1], w * s, c);
-            line(knee[0], knee[1], foot[0], foot[1], w * s * 0.67, c);
+          for (const [width, strip] of [[15, 4], [9, 5], [3, 6]]) {
+            caterpillarStrip(g, strip, ...hip.slice(0, 2), ...knee.slice(0, 2), width * s);
+            caterpillarStrip(g, strip, ...knee.slice(0, 2), ...foot.slice(0, 2), width * s * 0.67);
           }
-          oval(knee[0], knee[1], 6 * s, 6 * s, gold);
+          caterpillarPart(g, 28, knee[0], knee[1], s);
         });
       }
       at(x, y, z, (u, v, s) => {
         const w = s * rad * (outside ? 0.65 + 0.35 * ease(209, 278, x) : 1);
-        drawCarapace({ oval, rect, line, poly, iris, glow, tones, rand, ease }, u, v, w, i, t);
+        drawCarapace({ g, glow, rand, ease }, u, v, w, i, t, true);
       });
     }
     // The miner follows the moving anchor on the second segment, including the landing.
@@ -638,100 +634,3 @@ function drawBrokenHull(g, project, t, rand) {
 }
 
 // Shared by the escape and the playable journey.
-function drawCarapace({ oval, rect, line, poly, iris, glow, tones, rand, ease }, u, v, w, i, t) {
-  const { sin, cos, sqrt, PI } = Math;
-  const ink = '#100e1d',
-    ivory = '#fff1bc',
-    gold = '#ffb747',
-    red = '#f34a32';
-  if (u < -w * 2 || u > 640 + 2 * w) return;
-  // Layered chitin with a hot rim and ventral plates.
-  for (const [dy, k, c] of [
-    [0, 1.05, ink],
-    [0, 1, '#ad4236'],
-    [-0.05, 0.95, '#f88646'],
-    [-0.01, 0.92, '#633042'],
-    [0.08, 0.87, '#281629'],
-    [0.16, 0.71, '#130f21'],
-  ])
-    oval(u, v + dy * w, w * k, w * k, c);
-  if (i) {
-    for (let k = 0; k < 4; k++) {
-      const size = 1 - k * 0.13;
-      oval(
-        u - 0.08 * w,
-        v - w * 0.2,
-        w * size * 0.85,
-        w * size * 0.8,
-        ['#121222', '#355057', '#527171', '#243743'][k],
-      );
-    }
-    for (let k = -2; k <= 2; k++) {
-      const a = k * 0.32;
-      const px = u + w * 0.67 * sin(a),
-        py = v - w * 0.28 - w * 0.58 * cos(a);
-      line(px, py, px - w * 0.09, py + w * 0.27, w * 0.04, '#162431');
-      oval(px, py, w * 0.04, w * 0.037, k % 2 ? ivory : '#77aca2');
-    }
-    poly(
-      [
-        [u - 0.54 * w, v - 0.7 * w],
-        [u - 0.69 * w, v - 1.25 * w],
-        [u + 0.04 * w, v - 0.83 * w],
-      ],
-      '#213542',
-    );
-    line(u - 0.69 * w, v - 1.25 * w, u + 0.04 * w, v - 0.83 * w, w * 0.035, gold);
-    if (i <= 8) iris(u, v + 0.1 * w, w * 0.32, tones[i - 1], ease(4.5 + i * 0.28, 4.9 + i * 0.28));
-    for (let j = 0; j < 3; j++) {
-      const h = v + w * (0.48 + j * 0.12);
-      line(
-        u - w * 0.32,
-        h,
-        u + w * (0.44 - 0.07 * j),
-        h - w * 0.08,
-        w * 0.05,
-        j === 0 ? red : '#8f3841',
-      );
-    }
-  } else {
-    for (const side of [-1, 1]) {
-      let px = u + side * w * 0.58,
-        py = v - w * 0.44;
-      for (let j = 1; j <= 12; j++) {
-        const a = j / 12,
-          X = u + side * w * (0.58 + a * 0.65) + sin(t * 3 + a * 5) * w * a * 0.12,
-          Y = v - w * (0.44 + 1.6 * a - 0.44 * a * a);
-        line(px, py, X, Y, w * (0.12 - 0.1 * a), j > 9 ? gold : '#301626');
-        px = X;
-        py = Y;
-      }
-      glow(px, py, w * 0.22, '#ffbb5088');
-      oval(px, py, w * 0.04, w * 0.04, ivory);
-    }
-    for (let j = 0; j < 24; j++) {
-      const a = (j * PI) / 12,
-        q = 1.13 + 0.14 * sin(j * 7 + t * 2);
-      poly(
-        [
-          [u + w * 0.91 * cos(a - 0.1), v + w * 0.91 * sin(a - 0.1)],
-          [u + w * q * cos(a), v + w * q * sin(a)],
-          [u + w * 0.91 * cos(a + 0.1), v + w * 0.91 * sin(a + 0.1)],
-        ],
-        j % 3 ? '#a74035' : gold,
-      );
-    }
-    const open = ease(7.7, 8.5);
-    for (let j = 0; j < 120; j++) {
-      const a = j * 2.39996 + 0.05 * t,
-        q = sqrt((j + 0.5) / 120) * 0.94;
-      if (q < 0.32) continue;
-      const xx = u + w * q * cos(a),
-        yy = v + w * q * sin(a);
-      const lid = 0.08 + 0.92 * ease(4.5 + q * 2, 5.3 + q * 2) * (0.86 + 0.14 * sin(t * 4 + j));
-      iris(xx, yy, w * (0.047 + 0.037 * rand(j)), j % 5 ? gold : ivory, lid);
-    }
-    glow(u, v, w * 0.6, '#ff482666');
-    iris(u, v, w * 0.34, ivory, 0.05 + open * 0.95);
-  }
-}
