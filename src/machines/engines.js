@@ -1000,10 +1000,10 @@ function build(id) {
       live = w?.owner === s && mode === 'run';
     const flow = (n) => (live ? w.samples[(w.at + 160 - Math.floor(n)) % 160] : 0);
     const t = live ? w.clock : 0,
-      deep = '#144169',
-      sea = '#197fa8',
-      sky = '#57cbe9',
-      foam = '#ceffff';
+      deep = fluidColors[9],
+      sea = fluidColors[10],
+      sky = fluidColors[11],
+      foam = fluidColors[12];
     const pipe = [
       [80, 164],
       [105, 164],
@@ -1114,7 +1114,7 @@ function build(id) {
       let a = 54 + sin(i * 37) * 11 + sin(age * 0.13 + i) * 4 - age * 0.22,
         b = 28 - age * 0.62;
       x.globalAlpha = f * (1 - age / 49) * 0.63;
-      O(a, b, 2 + Math.floor(age * 0.12), i % 2 ? '#b5cad4' : '#e5e9d8');
+      O(a, b, 2 + Math.floor(age * 0.12), i % 2 ? fluidColors[13] : fluidColors[14]);
       x.globalAlpha = 1;
     }
     B(32, 88, 58, 10, steel);
@@ -1400,6 +1400,15 @@ function build(id) {
     rust = '#76402a',
     gold = '#e5a450',
     blood = '#882f26';
+  const gearAtlas = $('art-engrenages');
+  function gearStamp(source, size, a, b) {
+    x.drawImage(gearAtlas, source, 73, size, size, Math.round(a), Math.round(b), size, size);
+  }
+  function gearLine(source, a, b, u, v) {
+    const steps = max(1, Math.ceil(Math.hypot(u - a, v - b)));
+    for (let i = 0; i <= steps; i++)
+      gearStamp(source, 2, a + ((u - a) * i) / steps, b + ((v - b) * i) / steps);
+  }
   function artwork(name, a, b) {
     const image = document.getElementById('art-' + name);
     if (!image?.naturalWidth) return;
@@ -1566,27 +1575,9 @@ function build(id) {
     }
     let u = 261 + shake(),
       v = 56 + shake();
-    for (let [r, k] of [
-      [34, black],
-      [32, rim],
-      [31, steel],
-      [28, black],
-      [26, '#c4b38d'],
-    ])
-      O(u, v, r, k);
-    for (let i = 0; i <= 24; i++) {
-      let f = pi * (0.82 + (1.36 * i) / 24);
-      L(
-        u + 23 * cos(f),
-        v + 23 * sin(f),
-        u + (i % 3 ? 20 : 17) * cos(f),
-        v + (i % 3 ? 20 : 17) * sin(f),
-        i > 17 ? blood : black,
-        i > 17 ? 2 : 1,
-      );
-    }
+    artwork('cadran-vapeur', u - 34, v - 34);
     let f = pi * (0.82 + 1.36 * p) + shake() * 0.05;
-    L(u, v, u + 22 * cos(f), v + 22 * sin(f), blood, 2);
+    gearLine(16, u, v, u + 22 * cos(f), v + 22 * sin(f));
     O(u, v, 3, black);
     T(u, v + 14, 'VAPEUR', black);
     for (let i = 0; i < 3; i++) {
@@ -1932,9 +1923,46 @@ function build(id) {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
-  const palette = ['#ed644f', '#64ccc2', '#edb955'],
-    glints = ['#ffaf8a', '#c2fff0', '#fff3b1'],
-    depth = ['#8c3333', '#266968', '#956133'];
+  const fluids = $('art-fluides');
+  const swatchCanvas = document.createElement('canvas');
+  swatchCanvas.width = 32;
+  swatchCanvas.height = 32;
+  const swatches = swatchCanvas.getContext('2d');
+  let fluidColors = [
+    '#ed644f',
+    '#64ccc2',
+    '#edb955',
+    '#ffaf8a',
+    '#c2fff0',
+    '#fff3b1',
+    '#8c3333',
+    '#266968',
+    '#956133',
+    '#144169',
+    '#197fa8',
+    '#57cbe9',
+    '#ceffff',
+    '#b5cad4',
+    '#e5e9d8',
+  ];
+  try {
+    swatches.drawImage(fluids, 0, 0);
+    fluidColors = Array.from({ length: 15 }, (_, i) => {
+      const [r, g, b] = swatches.getImageData((i % 4) * 8 + 4, Math.floor(i / 4) * 8 + 4, 1, 1).data;
+      return 'rgb(' + r + ',' + g + ',' + b + ')';
+    });
+  } catch {
+    // Browsers can restrict reading external image pixels from a local file.
+  }
+  const palette = fluidColors.slice(0, 3);
+  const glints = fluidColors.slice(3, 6);
+  const depth = fluidColors.slice(6, 9);
+  function liquidSurface(i, y, height) {
+    const smoothing = x.imageSmoothingEnabled;
+    x.imageSmoothingEnabled = false;
+    x.drawImage(fluids, i * 8, 32, 8, 16, 127, Math.round(y), 81, height);
+    x.imageSmoothingEnabled = smoothing;
+  }
   const rows = [36, 89, 142],
     sx = 82;
   function volume() {
@@ -2443,13 +2471,7 @@ function build(id) {
     B(106, 155, 117, 41, shadow);
     for (let j = 0; j < 3; j++) {
       let a = [126, 186, 207][j];
-      O(a, 164, 10, black);
-      O(a, 164, 9, rim);
-      O(a, 164, 8, black);
-      for (let n = 0; n <= 8; n++) {
-        let f = pi * (0.91 + (1.18 * n) / 8);
-        R(a + 7 * cos(f), 164 + 7 * sin(f), 1, 1, rim);
-      }
+      artwork('cadran-debit', a - 10, 154);
       let f = pi * (0.91 + (1.18 * rates[j]) / 8);
       L(a, 164, a + 6 * cos(f), 164 + 6 * sin(f), glints[j]);
       O(a, 164, 2, palette[j]);
@@ -2594,7 +2616,7 @@ function build(id) {
         height = Math.round(bottom) - Math.round(y);
       if (height > 0) {
         R(123, y, 89, height, depth[i]);
-        R(127, y, 81, height, palette[i]);
+        liquidSurface(i, y, height);
         R(125, y, 85, 1, glints[i]);
         for (let n = 0; n < 13; n++) {
           let a = 128 + ((n * 31) % 79),
@@ -3003,16 +3025,17 @@ function build(id) {
     L(a - 2, b - 2, u - 2, v - 2, rim, 1);
   }
   function cog(a, b, r, f, col = gold, teeth = 16) {
+    const row = col === gold ? 1 : 0;
+    const brush = row * 8;
     for (let i = 0; i < teeth; i++) {
       let g = f + (i * 2 * pi) / teeth;
-      R(a + (r + 1) * cos(g) - 1, b + (r + 1) * sin(g) - 1, 3, 3, col);
+      gearStamp(brush, 3, a + (r + 1) * cos(g) - 1, b + (r + 1) * sin(g) - 1);
     }
-    O(a, b, r, black);
-    O(a, b, r - 1, col);
-    O(a, b, max(1, r - 3), shadow);
+    const index = [8, 11, 15, 16].indexOf(r);
+    x.drawImage(gearAtlas, index * 36, row * 36, 36, 36, a - 18, b - 18, 36, 36);
     for (let i = 0; i < 6; i++) {
       let g = f + (i * pi) / 3;
-      L(a - 1, b - 1, a - 1 + (r - 2) * cos(g), b - 1 + (r - 2) * sin(g), col, 2);
+      gearLine(brush + 4, a - 1, b - 1, a - 1 + (r - 2) * cos(g), b - 1 + (r - 2) * sin(g));
     }
     O(a, b, 3, black);
     bolt(a, b);

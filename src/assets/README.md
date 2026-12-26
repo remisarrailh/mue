@@ -40,4 +40,13 @@ Sauvegarde tes retouches sous les mêmes noms et aux mêmes dimensions. Les piè
 | `piston-souffle.png` | 86 × 26 | Tête mobile du piston |
 | `tiroir.png` | 480 × 192 | Objets du tiroir, 5 colonnes de 3 rangées, cases de 96 × 64 |
 
-Conserve les dimensions et la transparence des pièces mobiles. Dans le tiroir, garde les objets dans leurs cases et près de leur centre. La silhouette visible sert aussi à sélectionner les objets. Les conduites actives, les cadrans, les engrenages et les effets restent dessinés par le jeu.
+Conserve les dimensions et la transparence des pièces mobiles. Dans le tiroir, garde les objets dans leurs cases et près de leur centre. La silhouette visible sert aussi à sélectionner les objets. Les éléments animés se superposent aux fonds.
+
+
+## Cadrans, engrenages et fluides
+
+- `cadran-vapeur.png` (69 × 69) contient le fond et les graduations du cadran vapeur. `cadran-debit.png` (21 × 21) est partagé par les trois cadrans de débit.
+- `engrenages.png` (144 × 80) contient les roues du Souffle en cases de 36 × 36, de la plus petite à la plus grande. La première ligne est grise, la seconde dorée. La rangée de pixels à y=73 contient les motifs répétés des dents et des rayons (x=0, 4, 8 et 12), puis le motif de l’aiguille vapeur (x=16).
+- `fluides.png` (32 × 48) contient une grille de carrés de 8 × 8 pixels. De gauche à droite et de haut en bas, les trois premiers donnent les couleurs des liquides, les trois suivants leurs reflets, puis les trois suivants leurs ombres. Viennent quatre teintes pour l’eau et deux pour la vapeur. Le jeu lit le centre de chaque carré. Les trois rectangles de 8 × 16 pixels en bas à gauche sont les textures des liquides dans la cuve.
+
+Reconstruis `index.html` après tes retouches. Pour voir tes changements de palette depuis `src/index.html`, sers le dossier via HTTP. Certains navigateurs empêchent la lecture des couleurs d’un PNG externe en ouvrant la page directement depuis le disque.
