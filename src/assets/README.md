@@ -26,3 +26,18 @@ Ouvre le PNG dans ton éditeur de pixel art, en gardant les dimensions de 32 × 
 Les planches de la mine ont 16 colonnes de variantes et 14 lignes de matériaux. Chaque tuile fait 24 × 24 pixels. La première ligne est vide. La planche de la coque utilise une grille de 4 × 4 cases de 128 × 128 pixels.
 
 Sauvegarde tes retouches sous les mêmes noms et aux mêmes dimensions. Les pièces animées se superposent aux textures. Les faces interactives, les paysages procéduraux des autres mondes et les effets de lumière sont encore dessinés par le jeu.
+
+## Façades interactives
+
+| Fichier | Dimensions | Contenu |
+| --- | --- | --- |
+| `pression.png` | 320 × 162 | Fond supérieur de la machine I |
+| `cuve.png` | 320 × 198 | Fond et supports de la machine II |
+| `souffle.png` | 320 × 198 | Fond de la machine III |
+| `plaque-vapeur.png` | 64 × 50 | Plaque qui se soulève sur la machine I |
+| `grille-four.png` | 65 × 47 | Grille coulissante du four |
+| `laiton.png` | 20 × 20 | Corps du palet du convoyeur |
+| `piston-souffle.png` | 86 × 26 | Tête mobile du piston |
+| `tiroir.png` | 480 × 192 | Objets du tiroir, 5 colonnes de 3 rangées, cases de 96 × 64 |
+
+Conserve les dimensions et la transparence des pièces mobiles. Dans le tiroir, garde les objets dans leurs cases et près de leur centre. La silhouette visible sert aussi à sélectionner les objets. Les conduites actives, les cadrans, les engrenages et les effets restent dessinés par le jeu.

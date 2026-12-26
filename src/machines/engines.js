@@ -633,160 +633,18 @@ function build(id) {
     let canvas = document.createElement('canvas');
     canvas.width = 96;
     canvas.height = 64;
-    let ctx = canvas.getContext('2d');
-    ctx.translate(48, 32);
-    const r = (a, b, w, h, c) => {
-      ctx.fillStyle = c;
-      ctx.fillRect(Math.round(a), Math.round(b), w, h);
-    };
-    const o = (a, b, n, c) => {
-      for (let j = -n; j <= n; j++) {
-        let w = Math.floor(Math.sqrt(n * n - j * j));
-        r(a - w, b + j, 1 + 2 * w, 1, c);
-      }
-    };
-    const box = (a, b, w, h, c, l) => {
-      r(a, b, w, h, black);
-      r(a + 2, b + 2, w - 4, h - 4, c);
-      r(a + 2, b + 2, w - 4, 2, l);
-    };
-    const red = '#aa4233',
-      white = '#e5cfa5',
-      blue = '#538589',
-      dark = '#302731',
-      sun = '#efb544',
-      silver = '#a7aaa0';
-    switch (i) {
-      case 0:
-        r(-41, -3, 47, 6, black);
-        r(-41, -2, 47, 3, silver);
-        r(-40, -2, 43, 1, white);
-        r(-42, -3, 8, 6, silver);
-        r(-42, -3, 7, 1, white);
-        box(-1, -6, 9, 12, rim, white);
-        box(5, -9, 34, 18, red, '#ffb457');
-        r(9, -7, 26, 12, '#dc5928');
-        for (let j = 0; j < 3; j++) r(12, -5 + j * 4, 20, 2, j ? rust : white);
-        r(3, -7, 3, 14, black);
-        break;
-      case 1:
-      case 13:
-        o(0, 0, 14, black);
-        o(0, 0, 12, i === 1 ? rust : rim);
-        o(0, 0, 10, i === 1 ? gold : silver);
-        o(0, 0, 7, i === 1 ? rust : steel);
-        r(-4, -2, 9, 4, black);
-        r(-2, -4, 4, 8, black);
-        r(-5, -10, 8, 1, white);
-        break;
-      case 2:
-        box(-26, -13, 52, 26, blue, silver);
-        r(-19, -8, 38, 16, white);
-        r(-15, -6, 30, 3, red);
-        for (let j = -14; j <= 12; j += 4) r(j, 0, 2, 6, steel);
-        r(18, -10, 5, 20, steel);
-        break;
-      case 3:
-        for (let j = 0; j < 5; j++) {
-          r(-15 + j * 6, -21, 6, 42, black);
-          r(-14 + j * 6, -19, 4, 38, j % 2 ? rust : rim);
-          r(-14 + j * 6, -18, 1, 36, white);
-        }
-        for (let j of [-15, 10]) box(-20, j, 40, 7, red, sun);
-        break;
-      case 4:
-        for (let j = 0; j < 5; j++) {
-          o(-16 + j * 8, 0, 9, black);
-          o(-16 + j * 8, 0, 7, rust);
-          o(-16 + j * 8, 0, 4, black);
-        }
-        r(-18, -5, 36, 2, gold);
-        break;
-      case 5:
-        r(-22, -7, 11, 7, rust);
-        o(-8, -5, 11, black);
-        o(-8, -5, 9, sun);
-        r(-21, -7, 9, 4, red);
-        r(-13, -9, 3, 3, black);
-        r(-17, 2, 35, 10, black);
-        r(-14, 4, 30, 10, black);
-        r(-15, 2, 30, 8, sun);
-        r(-12, 10, 25, 2, gold);
-        r(-2, 3, 12, 5, gold);
-        r(12, -2, 6, 10, sun);
-        break;
-      case 6:
-        r(-30, -4, 60, 8, black);
-        r(-28, -2, 55, 4, silver);
-        for (let j of [-1, 1]) {
-          o(26 * j, 0, 10, black);
-          o(26 * j, 0, 8, silver);
-          ctx.clearRect(26 * j - 5, -4, 10, 8);
-          ctx.clearRect(j > 0 ? 29 : -38, -4, 9, 8);
-        }
-        r(-16, -1, 32, 2, steel);
-        break;
-      case 7:
-        o(0, 0, 21, black);
-        o(0, 0, 19, rust);
-        o(0, 0, 16, white);
-        for (let j = 0; j < 12; j++) r(13 * cos((j * pi) / 6), 13 * sin((j * pi) / 6), 2, 2, black);
-        r(0, -9, 2, 11, black);
-        r(-8, 0, 9, 2, black);
-        o(1, 1, 2, red);
-        break;
-      case 8:
-        box(-23, -10, 44, 21, blue, lightBlue);
-        box(-18, -8, 22, 17, white, white);
-        r(-10, -5, 5, 11, red);
-        r(-14, -2, 13, 5, red);
-        box(16, -7, 12, 15, rim, silver);
-        break;
-      case 9:
-        o(-12, 0, 11, black);
-        o(-12, 0, 9, silver);
-        o(-12, 0, 6, dark);
-        box(-2, -4, 28, 8, rim, white);
-        r(14, 2, 5, 7, silver);
-        r(21, 3, 4, 4, silver);
-        break;
-      case 10:
-        o(0, 0, 14, black);
-        o(0, 0, 12, white);
-        o(-3, -2, 8, blue);
-        o(-3, -2, 5, black);
-        r(-7, -6, 3, 3, white);
-        break;
-      case 11:
-        box(-23, -18, 46, 36, red, gold);
-        r(-18, -12, 36, 23, white);
-        r(-14, -9, 28, 17, rust);
-        for (let j = -6; j <= 6; j++)
-          r(-Math.floor((j + 6) / 2), j, 1 + 2 * Math.floor((j + 6) / 2), 1, sun);
-        r(-2, -2, 4, 5, black);
-        r(-2, 4, 4, 2, black);
-        break;
-      case 12:
-        box(-33, -21, 66, 42, steel, silver);
-        r(-28, -16, 56, 26, white);
-        r(-28, -15, 56, 5, red);
-        r(-24, -8, 48, 3, rust);
-        for (let j of [-14, 14]) {
-          o(j, 3, 7, black);
-          o(j, 3, 5, rim);
-          o(j, 3, 3, black);
-        }
-        r(-6, 0, 12, 6, black);
-        r(-19, 13, 38, 5, black);
-        r(-10, 14, 20, 2, rim);
-        break;
-      case 14:
-        box(-8, -12, 16, 28, steel, silver);
-        r(-6, -8, 12, 9, red);
-        r(-3, -15, 6, 4, silver);
-        r(-3, -5, 6, 1, white);
-        r(-1, -7, 1, 5, white);
-    }
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(
+      document.getElementById('art-tiroir'),
+      (i % 5) * 96,
+      Math.floor(i / 5) * 64,
+      96,
+      64,
+      0,
+      0,
+      96,
+      64,
+    );
     return (sprites[i] = { canvas, mask: ctx.getImageData(0, 0, 96, 64).data });
   }
   function itemAt(a, b) {
@@ -1057,13 +915,7 @@ function build(id) {
       x.beginPath();
       x.rect(225, 137, 72, 53);
       x.clip();
-      B(228, y, 64, 50, steel);
-      B(235, y + 6, 50, 37, shadow);
-      for (let a of [232, 286]) for (let b of [y + 5, y + 43]) bolt(a, b);
-      for (let a of [239, 244, 275, 280]) R(a, y + 12, 2, 25, black);
-      O(260, y + 26, 13, black);
-      O(260, y + 26, 10, steel);
-      icon(260, y + 26, 1, ivory);
+      artwork('plaque-vapeur', 228, y);
       R(233, y + 45, 54, 2, s.blown ? gold : rim);
       if (lift > 4)
         for (let k = 0; k < 8; k++) {
@@ -1088,15 +940,7 @@ function build(id) {
     x.beginPath();
     x.rect(113, 139, 64, 51);
     x.clip();
-    for (let n = 0; n < 8; n++) {
-      let a = 114 + slide + n * 8;
-      B(a, 140, 7, 47, steel);
-      R(a + 2, 144, 1, 38, rim);
-    }
-    for (let b of [144, 176]) {
-      B(113 + slide, b, 65, 8, rim);
-      for (let n = 0; n < 9; n++) R(119 + n * 7 + slide, b + 2, 3, 3, black);
-    }
+    artwork('grille-four', Math.round(113 + slide), 140);
     x.restore();
     B(170, 139, 40, 50, steel);
     let a = 190 + j,
@@ -1556,6 +1400,14 @@ function build(id) {
     rust = '#76402a',
     gold = '#e5a450',
     blood = '#882f26';
+  function artwork(name, a, b) {
+    const image = document.getElementById('art-' + name);
+    if (!image?.naturalWidth) return;
+    const smoothing = x.imageSmoothingEnabled;
+    x.imageSmoothingEnabled = false;
+    x.drawImage(image, a, b);
+    x.imageSmoothingEnabled = smoothing;
+  }
   function R(a, b, w, h, k) {
     x.fillStyle = k;
     x.fillRect(Math.round(a), Math.round(b), w, h);
@@ -1641,16 +1493,7 @@ function build(id) {
       hot = h > 0.83 ? '#fe5925' : h > 0.6 ? '#bb3620' : h > 0.38 ? '#7d3425' : '#453534',
       light = h > 0.8 ? '#ffd478' : h > 0.52 ? '#ef7134' : '#95644a',
       flash = sin(t * 12) > 0;
-    R(0, 0, 320, 162, '#100f11');
-    for (let a = 0; a < 320; a += 32) {
-      B(a, 0, 32, 142, '#181719', '#302a29');
-      for (let j = 0; j < 4; j++) R(a + 4 + j * 7, 4, 2, 95, shadow);
-    }
-    for (let i = 0; i < 24; i++) {
-      let a = i * 13 + 3;
-      L(a, 0, a + 8, 12 + ((i * 7) % 25), black, 2);
-      L(a + 8, 12 + ((i * 7) % 25), a + 19, 0, black);
-    }
+    artwork('pression', 0, 0);
     for (let side of [0, 1]) {
       x.save();
       if (side) {
@@ -2588,11 +2431,7 @@ function build(id) {
     }
   }
   function brass(a, b, angle = 0) {
-    O(a, b, 9, black);
-    O(a, b, 8, gold);
-    O(a, b, 6, rust);
-    O(a, b, 4, black);
-    R(a - 4, b - 7, 6, 1, ivory);
+    artwork('laiton', Math.round(a) - 10, Math.round(b) - 10);
     for (let j = 0; j < 3; j++) {
       let f = angle + (j * pi * 2) / 3;
       O(a + cos(f) * 6, b + sin(f) * 6, 1, j ? gold : ivory);
@@ -2740,18 +2579,7 @@ function build(id) {
       v = volume() / cap(),
       h = 108 * v,
       rates = flows();
-    R(0, 0, 320, 198, '#0c1012');
-    for (let a = 1; a < 320; a += 32) {
-      B(a, 0, 31, 198, '#192024', '#313438');
-      for (let j = 0; j < 3; j++) R(a + 5 + j * 8, 3, 2, 191, '#101417');
-    }
-    for (let a of [104, 222]) {
-      B(a, 0, 9, 175, rust);
-      B(a - 2, 9, 13, 9);
-      B(a - 2, 144, 13, 10);
-    }
-    B(153, 144, 17, 42);
-    B(153, 170, 146, 14);
+    artwork('cuve', 0, 0);
     pipes(t, rates);
     B(114, 11, 107, 153);
     B(119, 17, 97, 142, '#19252c');
@@ -3199,19 +3027,7 @@ function build(id) {
       swell = Math.round(m * 6 + move * 3 + s.pulse * 2),
       breath = '#85c2bc',
       warm = '#c36946';
-    R(0, 0, 320, 198, black);
-    for (let i = 0; i < 10; i++) {
-      let a = 32 * i;
-      B(a, 1, 32, 197, '#191b1d', '#373537');
-      for (let j = 0; j < 4; j++) R(a + 4 + 7 * j, 8, 2, 179, '#111216');
-      bolt(a + 5, 7);
-      bolt(a + 26, 188);
-    }
-    for (let i = 0; i < 9; i++) {
-      let a = 9 + i * 39;
-      L(a, 0, a + 16, 20 + (i % 3) * 3, black, 3);
-      L(a + 16, 20 + (i % 3) * 3, a + 40, 0, black, 3);
-    }
+    artwork('souffle', 0, 0);
     tube(28, 114, 28, 33);
     tube(28, 33, 136, 33);
     tube(190, 33, 262, 33);
@@ -3251,11 +3067,7 @@ function build(id) {
       R(52, b, 15, 1, warm);
     }
     B(8, 144, 84, 12);
-    B(6, y - 3, 86, 11, rust, gold);
-    B(34, y - 12, 31, 11, steel);
-    B(22, y - 18, 54, 10, '#743723', gold);
-    R(27, y - 16, 40, 1, '#dc9f67');
-    for (let a of [14, 83]) bolt(a, y + 2);
+    artwork('piston-souffle', 6, y - 18);
     if (!s.work && !s.doors) {
       for (let j = 0; j < 2; j++) {
         let b = 89 + (Math.floor(t * 13) % 18) + j * 10;
