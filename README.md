@@ -21,6 +21,16 @@ node build.mjs --check
 
 La première commande reconstruit le fichier autonome publié sur GitHub Pages. La seconde vérifie qu’il correspond aux sources. Aucun paquet à installer. Pour proposer une modification, inclus le fichier reconstruit avec les sources modifiées.
 
+## Modifier les mélodies
+
+Dans le jeu, ouvre **Mélodies** et choisis une voix. Les touches de l’éditeur utilisent le timbre de cette voix. Fais tourner la machine pour entendre le motif avec ses vrais déclenchements. Les retouches restent actives après fermeture du panneau et sont réinitialisées au rechargement. **Copier le motif** donne le tableau à coller dans le fichier source. **Rétablir l’original** remet la voix choisie à sa valeur de départ.
+
+Édite [src/audio/melodies.js](src/audio/melodies.js). Les cinq lignes de `machineMotifs` correspondent aux machines I, II et III, à la chambre et à la salle. Tu peux modifier les notes et la longueur de chaque ligne. Les nombres sont des notes MIDI entières de 0 à 127. Par exemple, `[60, 64, 67, null]` joue do, mi, sol, puis un silence. Une ligne vide coupe la voix.
+
+Chaque mécanisme déclenche les notes de son motif à son rythme. La vanne de la machine I inverse le parcours du motif. La Cuve descend d'une octave quand le mélange est impur ou que sa vanne est actionnée. Le carillon d'activation est réglable séparément dans `machineChime`, en hertz et secondes.
+
+Lance `node build.mjs`, ouvre `index.html` et clique dans le jeu pour activer le son. Vérifie que le son et le volume ♫ sont actifs.
+
 ## Repères dans le code
 
 Les scripts JavaScript classiques partagent le même environnement global. [src/index.html](src/index.html) définit leur ordre de chargement, repris par [build.mjs](build.mjs). Ajoute les nouveaux scripts avant `core/boot.js`, qui démarre le jeu.

@@ -550,9 +550,7 @@ function build(id) {
     o.stop(ac.currentTime + len);
   }
   function chime(i) {
-    soundAt(i, 415, 0.5);
-    soundAt(i, 622, 0.8);
-    soundAt(i, 830, 0.34);
+    for (const [frequency, duration] of machineChime) soundAt(i, frequency, duration);
   }
   function sounds() {
     for (let i = 0; i < 3; i++) {

@@ -645,3 +645,44 @@ body.grove header button {
   color: #fff4bb;
   border-color: #587568;
 }
+
+#melodyEditor {
+  position: fixed;
+  inset: auto 12px 12px auto;
+  z-index: 20;
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 14px;
+  background: #19171c;
+  border: 1px solid #817663;
+  box-shadow: 0 4px 18px #09090bbb;
+}
+#melodyTitle { margin: 0; font-size: 18px; color: #efc888; }
+#melodyEditor p, #melodyStatus { font-size: 12px; color: #cabb9e; }
+#melodyEditor .row { gap: 5px; }
+#melodyEditor button, #melodyEditor select { padding: 5px 8px; min-height: 34px; }
+#melodySteps { margin: 10px 0; max-height: 122px; overflow: auto; }
+#melodySteps button[aria-pressed='true'] { border-color: #efc888; color: #efc888; }
+#melodyEditor button:disabled { opacity: 0.48; }
+.melody-octave { margin: 12px 0 6px; }
+#melodyKeys {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 12px;
+}
+#melodyEditor #melodyKeys button:not(.sharp) { background: #e2d4ab; color: #201e21; }
+#melodyEditor #melodyKeys button:hover { border-color: #e5a450; }
+#melodyCode {
+  display: block;
+  width: 100%;
+  margin: 4px 0 8px;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: #101013;
+  border: 1px solid #49433c;
+  padding: 6px;
+}
+#melodyStatus { min-height: 1.4em; margin-top: 6px; }

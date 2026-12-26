@@ -678,6 +678,47 @@ body.grove header button {
   color: #fff4bb;
   border-color: #587568;
 }
+
+#melodyEditor {
+  position: fixed;
+  inset: auto 12px 12px auto;
+  z-index: 20;
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 14px;
+  background: #19171c;
+  border: 1px solid #817663;
+  box-shadow: 0 4px 18px #09090bbb;
+}
+#melodyTitle { margin: 0; font-size: 18px; color: #efc888; }
+#melodyEditor p, #melodyStatus { font-size: 12px; color: #cabb9e; }
+#melodyEditor .row { gap: 5px; }
+#melodyEditor button, #melodyEditor select { padding: 5px 8px; min-height: 34px; }
+#melodySteps { margin: 10px 0; max-height: 122px; overflow: auto; }
+#melodySteps button[aria-pressed='true'] { border-color: #efc888; color: #efc888; }
+#melodyEditor button:disabled { opacity: 0.48; }
+.melody-octave { margin: 12px 0 6px; }
+#melodyKeys {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 12px;
+}
+#melodyEditor #melodyKeys button:not(.sharp) { background: #e2d4ab; color: #201e21; }
+#melodyEditor #melodyKeys button:hover { border-color: #e5a450; }
+#melodyCode {
+  display: block;
+  width: 100%;
+  margin: 4px 0 8px;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: #101013;
+  border: 1px solid #49433c;
+  padding: 6px;
+}
+#melodyStatus { min-height: 1.4em; margin-top: 6px; }
 </style>
   </head>
   <body>
@@ -696,6 +737,7 @@ body.grove header button {
         <small id="station"></small>
         <b class="push" id="echo"></b>
         <button id="music" title="Volume de la musique" onclick="cycleMusic()">♫ 50 %</button>
+        <button id="melodyToggle" aria-controls="melodyEditor" aria-expanded="false">Mélodies</button>
         <button onclick="mute()" id="sound">Son ✓</button>
         <button onclick="pauseNet()" id="pause">Pause</button>
         <button id="devKey" onclick="openDev()">Dév</button>
@@ -774,6 +816,45 @@ body.grove header button {
       </details>
       <div id="form"></div>
     </section>
+    <aside id="melodyEditor" aria-labelledby="melodyTitle" hidden>
+      <div class="row">
+        <h2 id="melodyTitle">Mélodies</h2>
+        <button id="melodyClose" class="push" aria-label="Fermer l’éditeur">×</button>
+      </div>
+      <div class="row">
+        <label for="melodyVoice">Voix</label>
+        <select id="melodyVoice">
+          <option>Machine I · Pression</option>
+          <option>Machine II · Cuve</option>
+          <option>Machine III · Souffle</option>
+          <option>Chambre et transmission</option>
+          <option>Salle</option>
+        </select>
+        <button id="melodyReset">Rétablir l’original</button>
+      </div>
+      <p>Les machines jouent le motif au fil de leurs impulsions. Touche une note du motif pour la sélectionner et la remplacer.</p>
+      <div id="melodySteps" class="row" aria-label="Notes du motif"></div>
+      <div class="row">
+        <button id="melodyAppend">Ajouter à la fin</button>
+        <button id="melodyLeft" aria-label="Déplacer la note sélectionnée à gauche">←</button>
+        <button id="melodyRight" aria-label="Déplacer la note sélectionnée à droite">→</button>
+        <button id="melodyRemove">Supprimer la note</button>
+      </div>
+      <div class="row melody-octave">
+        <button id="melodyDown" aria-label="Octave inférieure">−</button>
+        <output id="melodyOctave"></output>
+        <button id="melodyUp" aria-label="Octave supérieure">+</button>
+        <button id="melodyRest">Silence</button>
+      </div>
+      <div id="melodyKeys" aria-label="Clavier"></div>
+      <label for="melodyCode">Motif pour melodies.js</label>
+      <textarea id="melodyCode" rows="2" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="melodyCopy">Copier le motif</button>
+        <button id="melodyImport">Importer le tableau</button>
+      </div>
+      <div id="melodyStatus" role="status"></div>
+    </aside>
     <script>
 // src/machines/bulkhead.js
 // The collector and the cavern share one shutter. Its first half-second of
@@ -1450,9 +1531,7 @@ function build(id) {
     o.stop(ac.currentTime + len);
   }
   function chime(i) {
-    soundAt(i, 415, 0.5);
-    soundAt(i, 622, 0.8);
-    soundAt(i, 830, 0.34);
+    for (const [frequency, duration] of machineChime) soundAt(i, frequency, duration);
   }
   function sounds() {
     for (let i = 0; i < 3; i++) {
@@ -4988,6 +5067,30 @@ let angles = [0, Math.PI / 2, -Math.PI / 2],
   fxAudio;
 </script>
     <script>
+// src/audio/melodies.js
+// Une ligne par voix. Les nombres sont des notes MIDI, null marque un silence.
+// Une ligne vide coupe cette voix. Les motifs bouclent au rythme des mécanismes.
+const machineMotifs = [
+  // Machine I - Pression
+  [50, 53, 62, 57, 56, 57, 53, 52, 50, 57, 68, 70, 69, 53, 50, 56],
+  // Machine II - Cuve
+  [74, 69, 77, 76, 69, 74, 79, 69],
+  // Machine III - Souffle
+  [38, 38, 34, 36, 38, 41, 34, 33],
+  // Chambre et transmission
+  [81, 77, 76, 74, 73, 82, 79, 77],
+  // Salle - chaîne de déclenchement
+  [50, 57, 62, 64, 65, 69, 72, 69, 65, 64, 57, 74],
+];
+
+// Carillon d'activation partagé. Chaque paire donne une fréquence en Hz et une durée en secondes.
+const machineChime = [
+  [415, 0.5],
+  [622, 0.8],
+  [830, 0.34],
+];
+</script>
+    <script>
 // src/audio/music.js
 // Chambre d'échos commune. Les articulations sont déclenchées par les pièces.
 let musicLevel = 2,
@@ -5058,13 +5161,8 @@ document.addEventListener('visibilitychange', () => {
   updateMusic();
   if (document.hidden && woodsAudio) breeze(0);
 });
-const motifs = [
-  [50, 57, 62, 65, 64, 57, 53, 57, 50, 57, 60, 65, 69, 65, 64, 57],
-  [74, 69, 77, 76, 69, 72, 65, 69],
-  [38, 38, 34, 36, 38, 41, 34, 33],
-  [81, 77, 76, 74, 72, 69, 72, 76],
-  [50, 57, 62, 64, 65, 69, 72, 69, 65, 64, 57, 74],
-];
+const liveMachineMotifs = [...machineMotifs];
+
 function score(id, count, pure) {
   if (!chamber?.level || !sound || paused || fxAudio.state !== 'running') return;
   let a = fxAudio,
@@ -5072,14 +5170,21 @@ function score(id, count, pure) {
   if (t - chamber.last[id] < (id === 4 ? 0.07 : 0.14)) return;
   chamber.last[id] = t;
   let h = net.h,
-    line = motifs[id],
-    index = Math.abs(count | 0) % line.length;
-  let midi = line[index];
-  if (id === 0 && h.valves[0]) midi = line[(line.length - index) % line.length];
+    line = liveMachineMotifs[id];
+  if (!line.length) return;
+  const index = Math.abs(count | 0) % line.length;
+  const step = id === 0 && h.valves[0] ? (line.length - index) % line.length : index;
+  let midi = line[step];
+  if (midi === null) return;
   if (id === 1 && (!pure || h.valves[1])) midi -= 12;
+  playMachineNote(id, midi, index, line.length);
+}
+
+function playMachineNote(id, midi, index, steps) {
+  const a = fxAudio, t = a.currentTime;
   let f = 440 * 2 ** ((midi - 69) / 12),
     pan = a.createStereoPanner();
-  pan.pan.value = [-0.34, 0.36, 0.06, -0.12, (index - 5.5) / 9][id];
+  pan.pan.value = [-0.34, 0.36, 0.06, -0.12, Math.max(-1, Math.min(1, (index - (steps - 1) / 2) / 9))][id];
   pan.connect(chamber.bus);
   let volume = [0.067, 0.056, 0.092, 0.047, 0.068][id] * (wide || active === id ? 1 : 0.52);
   let length = [1.55, 2.4, 2.65, 2.9, 0.85][id],
@@ -5100,6 +5205,167 @@ function score(id, count, pure) {
   if (id === 2 || id === 3) partial(1.498, 0.42, length, 0.24);
   else partial(id === 1 ? 4.07 : 3, 0.13, 0.29, 0.006);
 }
+</script>
+    <script>
+// src/audio/melody-editor.js
+(() => {
+  const panel = $('melodyEditor'),
+    toggle = $('melodyToggle'),
+    voice = $('melodyVoice'),
+    steps = $('melodySteps'),
+    code = $('melodyCode'),
+    status = $('melodyStatus');
+  const names = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+  const notes = () => liveMachineMotifs[voice.selectedIndex];
+  const noteOctave = (note) => Math.floor(note / 12) - 1;
+  let selected = -1,
+    octave = 3;
+
+  function noteButton(label, title, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.title = title;
+    button.onclick = action;
+    return button;
+  }
+
+  function audition(note, index) {
+    if (note === null) return;
+    wakeMusic();
+    if (!chamber?.level || fxAudio.state !== 'running') return;
+    playMachineNote(voice.selectedIndex, note, index, notes().length);
+  }
+
+  function renderSteps() {
+    steps.replaceChildren(...notes().map((note, index) => {
+      const label = note === null ? '—' : names[note % 12] + noteOctave(note);
+      const button = noteButton(label, 'Pas ' + (index + 1) + (note === null ? ' · silence' : ' · MIDI ' + note), () => {
+        selected = selected === index ? -1 : index;
+        renderSteps();
+        steps.children[index].focus();
+        audition(note, index);
+      });
+      button.setAttribute('aria-pressed', selected === index);
+      return button;
+    }));
+    $('melodyAppend').disabled = selected < 0;
+    $('melodyRemove').disabled = selected < 0;
+    $('melodyLeft').disabled = selected <= 0;
+    $('melodyRight').disabled = selected < 0 || selected === notes().length - 1;
+  }
+
+  function setNotes(next) {
+    liveMachineMotifs[voice.selectedIndex] = next;
+    renderMotif();
+  }
+
+  function formatMotif() {
+    return '[' + notes().map((note) => note ?? 'null').join(', ') + ']';
+  }
+
+  function renderMotif() {
+    code.value = formatMotif();
+    status.textContent = '';
+    renderSteps();
+  }
+
+  function setNote(note) {
+    const next = [...notes()];
+    const index = selected < 0 ? next.length : selected;
+    next[index] = note;
+    setNotes(next);
+    audition(note, index);
+  }
+
+  function move(offset) {
+    const next = [...notes()];
+    const target = selected + offset;
+    [next[selected], next[target]] = [next[target], next[selected]];
+    selected = target;
+    setNotes(next);
+  }
+
+  function renderKeys() {
+    $('melodyOctave').textContent = 'Octave ' + octave;
+    $('melodyDown').disabled = octave === -1;
+    $('melodyUp').disabled = octave === 9;
+    $('melodyKeys').replaceChildren(...names.map((name, index) => {
+      const note = (octave + 1) * 12 + index;
+      const button = noteButton(name, name + octave, () => setNote(note));
+      button.classList.toggle('sharp', name.includes('♯'));
+      button.disabled = note > 127;
+      return button;
+    }));
+  }
+
+  function changeVoice() {
+    selected = -1;
+    const firstNote = notes().find((note) => note !== null);
+    octave = firstNote === undefined ? 3 : noteOctave(firstNote);
+    renderKeys();
+    renderMotif();
+  }
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', open);
+    if (open) voice.focus();
+    else toggle.focus();
+  }
+
+  toggle.onclick = () => setOpen(panel.hidden);
+  $('melodyClose').onclick = () => setOpen(false);
+  panel.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Escape') setOpen(false);
+  });
+  voice.onchange = changeVoice;
+  $('melodyReset').onclick = () => {
+    selected = -1;
+    setNotes(machineMotifs[voice.selectedIndex]);
+  };
+  $('melodyAppend').onclick = () => { selected = -1; renderSteps(); };
+  $('melodyLeft').onclick = () => move(-1);
+  $('melodyRight').onclick = () => move(1);
+  $('melodyRemove').onclick = () => {
+    const next = [...notes()];
+    next.splice(selected, 1);
+    selected = Math.min(selected, next.length - 1);
+    setNotes(next);
+  };
+  $('melodyRest').onclick = () => setNote(null);
+  $('melodyDown').onclick = () => { octave--; renderKeys(); };
+  $('melodyUp').onclick = () => { octave++; renderKeys(); };
+  $('melodyCopy').onclick = async () => {
+    const motif = formatMotif();
+    try {
+      await navigator.clipboard.writeText(motif);
+      status.textContent = 'Motif copié.';
+    } catch {
+      code.value = motif;
+      code.focus();
+      code.select();
+      status.textContent = 'Motif sélectionné. Copie-le avec Ctrl+C.';
+    }
+  };
+  $('melodyImport').onclick = () => {
+    let candidate;
+    try {
+      candidate = JSON.parse(code.value.trim().replace(/\]\s*,$/, ']').replace(/,\s*\]$/, ']'));
+    } catch {}
+    if (!Array.isArray(candidate) || !candidate.every((note) =>
+      note === null || (Number.isInteger(note) && note >= 0 && note <= 127))) {
+      status.textContent = 'Colle un seul tableau, par exemple [60, 64, 67, null].';
+      return;
+    }
+    selected = -1;
+    setNotes(candidate);
+    changeVoice();
+    status.textContent = 'Motif appliqué.';
+  };
+  changeVoice();
+})();
 </script>
     <script>
 // src/machines/transmission.js

@@ -25,6 +25,7 @@
         <small id="station"></small>
         <b class="push" id="echo"></b>
         <button id="music" title="Volume de la musique" onclick="cycleMusic()">♫ 50 %</button>
+        <button id="melodyToggle" aria-controls="melodyEditor" aria-expanded="false">Mélodies</button>
         <button onclick="mute()" id="sound">Son ✓</button>
         <button onclick="pauseNet()" id="pause">Pause</button>
         <button id="devKey" onclick="openDev()">Dév</button>
@@ -103,10 +104,51 @@
       </details>
       <div id="form"></div>
     </section>
+    <aside id="melodyEditor" aria-labelledby="melodyTitle" hidden>
+      <div class="row">
+        <h2 id="melodyTitle">Mélodies</h2>
+        <button id="melodyClose" class="push" aria-label="Fermer l’éditeur">×</button>
+      </div>
+      <div class="row">
+        <label for="melodyVoice">Voix</label>
+        <select id="melodyVoice">
+          <option>Machine I · Pression</option>
+          <option>Machine II · Cuve</option>
+          <option>Machine III · Souffle</option>
+          <option>Chambre et transmission</option>
+          <option>Salle</option>
+        </select>
+        <button id="melodyReset">Rétablir l’original</button>
+      </div>
+      <p>Les machines jouent le motif au fil de leurs impulsions. Touche une note du motif pour la sélectionner et la remplacer.</p>
+      <div id="melodySteps" class="row" aria-label="Notes du motif"></div>
+      <div class="row">
+        <button id="melodyAppend">Ajouter à la fin</button>
+        <button id="melodyLeft" aria-label="Déplacer la note sélectionnée à gauche">←</button>
+        <button id="melodyRight" aria-label="Déplacer la note sélectionnée à droite">→</button>
+        <button id="melodyRemove">Supprimer la note</button>
+      </div>
+      <div class="row melody-octave">
+        <button id="melodyDown" aria-label="Octave inférieure">−</button>
+        <output id="melodyOctave"></output>
+        <button id="melodyUp" aria-label="Octave supérieure">+</button>
+        <button id="melodyRest">Silence</button>
+      </div>
+      <div id="melodyKeys" aria-label="Clavier"></div>
+      <label for="melodyCode">Motif pour melodies.js</label>
+      <textarea id="melodyCode" rows="2" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="melodyCopy">Copier le motif</button>
+        <button id="melodyImport">Importer le tableau</button>
+      </div>
+      <div id="melodyStatus" role="status"></div>
+    </aside>
     <script src="machines/bulkhead.js"></script>
     <script src="machines/engines.js"></script>
     <script src="core/network.js"></script>
+    <script src="audio/melodies.js"></script>
     <script src="audio/music.js"></script>
+    <script src="audio/melody-editor.js"></script>
     <script src="machines/transmission.js"></script>
     <script src="machines/organs.js"></script>
     <script src="machines/room.js"></script>

@@ -67,13 +67,8 @@ document.addEventListener('visibilitychange', () => {
   updateMusic();
   if (document.hidden && woodsAudio) breeze(0);
 });
-const motifs = [
-  [50, 57, 62, 65, 64, 57, 53, 57, 50, 57, 60, 65, 69, 65, 64, 57],
-  [74, 69, 77, 76, 69, 72, 65, 69],
-  [38, 38, 34, 36, 38, 41, 34, 33],
-  [81, 77, 76, 74, 72, 69, 72, 76],
-  [50, 57, 62, 64, 65, 69, 72, 69, 65, 64, 57, 74],
-];
+const liveMachineMotifs = [...machineMotifs];
+
 function score(id, count, pure) {
   if (!chamber?.level || !sound || paused || fxAudio.state !== 'running') return;
   let a = fxAudio,
@@ -81,14 +76,21 @@ function score(id, count, pure) {
   if (t - chamber.last[id] < (id === 4 ? 0.07 : 0.14)) return;
   chamber.last[id] = t;
   let h = net.h,
-    line = motifs[id],
-    index = Math.abs(count | 0) % line.length;
-  let midi = line[index];
-  if (id === 0 && h.valves[0]) midi = line[(line.length - index) % line.length];
+    line = liveMachineMotifs[id];
+  if (!line.length) return;
+  const index = Math.abs(count | 0) % line.length;
+  const step = id === 0 && h.valves[0] ? (line.length - index) % line.length : index;
+  let midi = line[step];
+  if (midi === null) return;
   if (id === 1 && (!pure || h.valves[1])) midi -= 12;
+  playMachineNote(id, midi, index, line.length);
+}
+
+function playMachineNote(id, midi, index, steps) {
+  const a = fxAudio, t = a.currentTime;
   let f = 440 * 2 ** ((midi - 69) / 12),
     pan = a.createStereoPanner();
-  pan.pan.value = [-0.34, 0.36, 0.06, -0.12, (index - 5.5) / 9][id];
+  pan.pan.value = [-0.34, 0.36, 0.06, -0.12, Math.max(-1, Math.min(1, (index - (steps - 1) / 2) / 9))][id];
   pan.connect(chamber.bus);
   let volume = [0.067, 0.056, 0.092, 0.047, 0.068][id] * (wide || active === id ? 1 : 0.52);
   let length = [1.55, 2.4, 2.65, 2.9, 0.85][id],
