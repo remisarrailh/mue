@@ -35,6 +35,8 @@ Les scripts JavaScript classiques partagent le même environnement global. [src/
 | [revers](src/revers/) | Salles derrière les machines, fouille, combat et extraction des yeux |
 | [audio](src/audio/) | Musique des machines et ambiance de la forêt |
 
+Les graphismes extraits se retouchent dans [src/assets/](src/assets/README.md). Garde le PNG, les dimensions et la disposition des cases.
+
 La mise en page et les adaptations mobiles sont dans [game.css](src/game.css).
 
 <details>

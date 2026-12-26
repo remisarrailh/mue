@@ -1487,10 +1487,12 @@ function build(id) {
             if (g[y] & (4 >> j)) R(a - t.length * 2 + 4 * i + j, b - 6 + y, 1, 1, k);
     });
   }
+  const flywheelAtlas = $('art-volant-boulons');
   function bolt(a, b) {
-    O(a, b, 2, black);
-    R(a - 1, b - 1, 3, 2, rim);
-    R(a, b, 2, 1, steel);
+    const smoothing = x.imageSmoothingEnabled;
+    x.imageSmoothingEnabled = false;
+    x.drawImage(flywheelAtlas, 62, 19, 5, 5, Math.round(a) - 2, Math.round(b) - 2, 5, 5);
+    x.imageSmoothingEnabled = smoothing;
   }
   function draw() {
     let t = now / 1000,
@@ -1540,20 +1542,13 @@ function build(id) {
     }
     let a = 57,
       b = 58;
-    for (let [r, k] of [
-      [30, black],
-      [28, rim],
-      [27, steel],
-      [23, black],
-    ])
-      O(a, b, r, k);
+    x.drawImage(flywheelAtlas, 0, 0, 61, 61, a - 30, b - 30, 61, 61);
     for (let i = 0; i < 8; i++) {
       let u = q / 2 + (i * pi) / 4;
       L(a - 1, b - 1, a - 1 + 24 * cos(u), b - 1 + 24 * sin(u), steel, 3);
       bolt(a + 26 * cos(u), b + 26 * sin(u));
     }
-    O(a, b, 9, rust);
-    O(a, b, 5, black);
+    x.drawImage(flywheelAtlas, 61, 0, 19, 19, a - 9, b - 9, 19, 19);
     L(a + cos(q / 2) * 15, b + sin(q / 2) * 15, 103, 63 + 9 * sin(q / 2), black, 6);
     L(a + cos(q / 2) * 15, b + sin(q / 2) * 15, 103, 63 + 9 * sin(q / 2), rim, 3);
     B(6, 29, 25, 97);
