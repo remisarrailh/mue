@@ -151,7 +151,7 @@ function silkHiss() {
   level.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
   src.connect(filter);
   filter.connect(level);
-  level.connect(a.destination);
+  level.connect(soundOutput(a));
   src.start();
 }
 function silkTunnel(s, dt) {
@@ -394,7 +394,7 @@ function silkTone(k) {
     v.gain.linearRampToValueAtTime(0.108 / (h * h), t + 0.02);
     v.gain.exponentialRampToValueAtTime(0.0001, t + 1.35);
     o.connect(v);
-    v.connect(a.destination);
+    v.connect(soundOutput(a));
     o.start();
     o.stop(t + 1.4);
   }

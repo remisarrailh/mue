@@ -7,6 +7,12 @@ function boot() {
   if (resumed) {
     if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
     $('demo').hidden = !demo;
+  } else if (chapter === '#machine3') {
+    group[0].test();
+    step(0.02);
+    group[1].test();
+    step(0.02);
+    $('demo').hidden = false;
   } else if (location.hash === '#convoyeur') {
     group[0].test();
     step(0.02);
@@ -30,6 +36,7 @@ function boot() {
     Object.assign(group[2].state, {
       air: 87,
       sleeve: 40 / 51,
+      plugTaped: true,
       work: 5,
       cycles: 3,
       doors: 1,
@@ -39,6 +46,23 @@ function boot() {
     });
     net.autonomous = true;
     for (let j = 0; j < 620; j++) step(0.025);
+    if (chapter === '#colonne-chute') {
+      Object.assign(net.h, {
+        bolted: true, lift: 1, cell: net.params[10], split: net.h.splitTarget,
+        teeth: net.params[12], ready: true, valves: [true, true, true],
+      });
+      Object.assign(forge(), { locks: 3, power: 90 });
+      lens = { x: 2400, z: 1, target: 2 };
+    }
+    if (chapter === '#dosage' || chapter === '#matrice') {
+      Object.assign(net.h, {
+        bolted: true, lift: 1, cell: net.params[10], split: chapter === '#matrice' ? net.h.splitTarget : 1,
+        teeth: net.params[12], ready: true, valves: [true, true, true],
+      });
+      lens = chapter === '#matrice' ? { x: 1440, z: 1, target: 1 } : { x: 480, z: 1, target: 0 };
+      if (chapter === '#matrice') forge().seen = rooms();
+      step(0.025);
+    }
     if (
       location.hash === '#colonne' ||
       [
@@ -50,6 +74,7 @@ function boot() {
         '#eveil',
         '#tendons',
         '#volume',
+        '#transition-3d',
         '#oeil',
         '#main',
         '#organes',
@@ -77,6 +102,7 @@ function boot() {
           '#eveil',
           '#tendons',
           '#volume',
+          '#transition-3d',
           '#oeil',
           '#main',
           '#organes',
@@ -86,26 +112,27 @@ function boot() {
         n.alive = true;
         n.wake = 1;
         n.nodes.forEach((v) =>
-          Object.assign(v, { pin: true, lock: 1, open: true, gap: 1, rot: 0, turn: 0 }),
+          Object.assign(v, { pin: true, lock: 1, open: true, gap: 1, legOffset: 0, rot: v.target, turn: v.target }),
         );
         lens = { x: 1440, z: 1 / 3, target: -1 };
         if (!resumed && location.hash === '#tendons') {
           net.exterior = true;
           lastView = [Math.PI, 0.05, 0.694];
         }
-        if (['#volume', '#tendons'].includes(chapter)) {
+        if (['#volume', '#tendons', '#transition-3d'].includes(chapter)) {
           Object.assign(limbs(), {
-            done: [true, true],
+            done: [true, true], projected: true,
             level: [1, 1],
             feed: [true, true],
             lift: 1,
-            focus: focal.slice(),
-            mirror: aim.slice(),
+            focus: limbs().focal.slice(),
+            mirror: limbs().aim.slice(),
           });
           limbs().cord = grasp.map((_, j) => targetGrip(limbs(), j));
           lens = { x: 2400, y: 891, z: 1, target: 4 };
         }
         if (location.hash === '#oeil') {
+          nerves().clothTaken = true;
           let o = limbs();
           o.feed[1] = true;
           o.level[1] = 1;
@@ -113,6 +140,7 @@ function boot() {
           lens = { x: 2400, y: -297, z: 1, target: 3 };
         }
         if (location.hash === '#main') {
+          nerves().clothTaken = true;
           let o = limbs();
           o.feed[0] = true;
           o.level[0] = 1;
@@ -138,15 +166,19 @@ function boot() {
   if (net.rear) migratePack(net.rear);
   if (location.hash === '#envol' && net.rear) restartCrossing(net.rear);
   railInit();
-  $('sound').textContent = sound ? 'Son ✓' : 'Son ×';
+  updateVolumeControl();
   group.forEach((o, i) => {
     o.cv.hidden = i !== active;
     o.setSound(sound);
   });
   window.onkeydown = (e) => {
+    if ($('gameMenu').open) {
+      if (e.key === 'd' && !e.repeat) openDev();
+      return;
+    }
     if (!paused && !devMode && walkKey(e, true)) return;
     if (devMode) {
-      if (e.key == 'Escape') hideDev();
+      if (e.key == 'Escape') { e.preventDefault(); hideDev(); }
       return;
     }
     if (e.repeat) return;
@@ -221,15 +253,17 @@ function boot() {
   });
   window.onhashchange = () => location.reload();
   group.forEach((o) => o.paint(performance.now()));
-  wide = true;
-  document.body.classList.add('wide');
-  group.forEach((o) => (o.cv.hidden = true));
-  world.hidden = false;
-  $('zoom').textContent = '＋ Machine';
+  wide = demo && group[0].solved();
+  document.body.classList.toggle('wide', wide);
+  group.forEach((o, i) => (o.cv.hidden = wide || i !== active));
+  world.hidden = !wide;
+  $('zoom').hidden = !wide;
+  $('zoom').textContent = wide ? '＋ Machine' : '− Salle';
   if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#foret'].includes(chapter))
     Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
   if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#eveil', '#foret'].includes(chapter)) {
     limbs().done.fill(true);
+    limbs().projected = true;
     net.exterior = true;
     retina().locks.fill(true);
     retina().entered = true;
@@ -274,14 +308,18 @@ function boot() {
       reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     };
     if (ending().cut === 255 && !ending().walk) night = 0.001;
-    $('pan').hidden = true;
     $('zoom').hidden = true;
   }
   if (!resumed && location.hash === '#tendons') {
     lens = { x: 1440, z: 1 / 3, target: -1 };
     openHull();
   }
-  if (location.hash === '#convoyeur') zoom(false, 1);
+  if (chapter === '#transition-3d') {
+    lens = { x: 1440, z: 1 / 3, target: -1 };
+    openHull();
+  }
+  if (chapter === '#convoyeur') zoom(false, 1);
+  if (chapter === '#machine3') zoom(false, 2);
   if (['#yeux', '#tiroir', '#eau', '#auto'].includes(chapter)) zoom(false, 0);
   if (restoredView && !orbit && exteriorReady()) {
     lastView = restoredView;

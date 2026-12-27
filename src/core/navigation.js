@@ -283,8 +283,10 @@ function stepOut() {
   else if (exteriorReady()) openHull();
   else look(0);
 }
-function zoom(out, i = active) {
-  if (orbit) return;
+let machineTransition;
+function zoom(out, i = active, automatic = false) {
+  if (orbit || (!automatic && (machineTransition || (out && (!demo || location.hash === '#machine3') && !net.autonomous)))) return;
+  if (out && !group[0].solved()) return;
   if (wide && net.h.ready && !paused && !fly && !grip) {
     if (out || i === -1) {
       stepOut();
@@ -368,8 +370,7 @@ world.onpointermove = (e) => {
     if (grip.organ) organMove(grip);
     if (!grip) return;
     if (grip.j != null) spineMove(grip);
-    if (grip.part === 'die' && forge().locks < 3)
-      forge().slide = Math.max(-1, Math.min(1, grip.start + (grip.x - grip.a) / 106));
+    if (grip.part === 'pressure') forge().pressure = matrixPressure(grip.y);
     if (grip.part == 'split')
       net.h.split = Math.max(0, Math.min(1, Math.round((grip.x - 604) / 15) / 8));
   }
@@ -400,6 +401,17 @@ world.onpointerleave = () => {
 };
 world.onclick = (e) => {
   if (paused || fly || lens.anim) return;
+  const cloth = net.forge?.nerve;
+  if (cloth?.clothFallAt != null && !cloth.clothTaken && cloth.time - cloth.clothFallAt >= 1.35) {
+    const [x, y] = pointerHall(e);
+    if (Math.abs(x - 2400) < 52 && Math.abs(y - 545) < 43) {
+      cloth.clothTaken = true;
+      clank(160, .17);
+      dirty = true;
+      write();
+      return;
+    }
+  }
   let eye = hallEye(e);
   if (eye >= 0) {
     followEye(eye);

@@ -6,33 +6,45 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
+    <meta name="mue-build" content="e67729c03f07425643d6" />
     <title>La Mue · Le collecteur</title>
     <link rel="stylesheet" href="game.css" />
   </head>
   <body>
+    <audio id="musique-3d" src="assets/musique-3d.mp3" preload="auto" loop></audio>
+    <div id="carriedBag" hidden>
+      <canvas id="carriedTools" onpointerdown="startCarriedTool(event)" onpointermove="moveCarriedTool(event)" onpointerup="finishCarriedTool(event)" onpointercancel="finishCarriedTool(event)" onlostpointercapture="finishCarriedTool(event)" width="100" height="40" role="img" aria-label="Outils ramassés" hidden></canvas>
+      <button id="carriedBagButton" type="button" aria-label="Sac" aria-expanded="false" aria-controls="carriedTools" onclick="toggleCarriedBag()">
+        <canvas id="carriedBagIcon" width="44" height="40" aria-hidden="true"></canvas>
+      </button>
+    </div>
     <canvas id="camera" width="960" height="594" hidden></canvas>
-    <main>
+    <button id="menuKey" aria-label="Menu" aria-haspopup="dialog" aria-controls="gameMenu" onclick="openMenu()"><span></span></button>
+    <dialog id="gameMenu" aria-label="Menu">
       <header>
         <h1>LA MUE</h1>
+        <button class="leaveMenu" aria-label="Fermer" autofocus>×</button>
         <button id="zoom" onclick="zoom(!wide)" title="Vue générale ou machine active (molette, − / +)">
           − Salle
         </button>
-        <button id="pan" hidden onclick="stepOut()">− Ensemble</button>
         <button id="full" onclick="fullGame()">⛶ Plein écran</button>
         <button id="fit" onclick="adjust()" aria-label="Réinitialiser le zoom">↺</button>
-        <button id="units" onclick="document.body.classList.toggle('showUnits')">Machines</button>
         <b id="demo" hidden>Démo</b>
         <small id="station"></small>
-        <b class="push" id="echo"></b>
-        <button id="music" title="Volume de la musique" onclick="cycleMusic()">♫ 50 %</button>
+        <label id="volumeControl" for="volume">
+          <span>Volume</span><output id="volumeValue" for="volume"></output>
+          <input id="volume" type="range" min="0" max="100" step="1" value="100" oninput="setSoundVolume(this.value)">
+        </label>
         <button id="melodyToggle" aria-controls="melodyEditor" aria-expanded="false">Mélodies</button>
-        <button onclick="mute()" id="sound">Son ✓</button>
         <button onclick="pauseNet()" id="pause">Pause</button>
-        <button id="devKey" onclick="openDev()">Dév</button>
+        <button id="devKey" onclick="openDev()">Dév · Événements</button>
         <button title="Recommencer la chaîne" aria-label="Recommencer la chaîne" onclick="askReset()">
-          ↻
+          ↻ Recommencer
         </button>
       </header>
+      <div id="rail"></div>
+    </dialog>
+    <main>
       <div id="layout">
         <div id="game">
           <canvas
@@ -47,7 +59,6 @@
           <canvas width="320" height="198" id="machine2" hidden></canvas>
           <div id="over" hidden></div>
         </div>
-        <div id="rail"></div>
       </div>
       <footer>
         <span id="notice"></span>
@@ -58,52 +69,18 @@
         </div>
       </footer>
     </main>
-    <section id="dev">
+    <dialog id="dev" aria-labelledby="eventTitle">
       <div class="row">
-        <strong>RÉGLAGES</strong>
-        <button class="push" onclick="closeDev()">Retour</button>
+        <strong id="eventTitle">Événements · Machine I</strong>
+        <button class="leaveMenu" aria-label="Fermer" onclick="hideDev()" autofocus>×</button>
       </div>
-      <p>
-        Simulation en pause. Les modifications restent en brouillon jusqu’à application. Modifier les
-        mécanismes réinitialise la partie.
-      </p>
-      <div class="row">
-        <input id="nameP" placeholder="Nom du profil" value="Essai 1" />
-        <button onclick="save()">Sauver</button>
-        <select id="profiles"></select>
-        <button onclick="restore()">Charger</button>
-      </div>
-      <p>
-        <button onclick="window.download()">Exporter JSON</button>
-        <button onclick="$('file').click()">Importer</button>
-        <input hidden type="file" id="file" accept=".json" />
-        <button onclick="draft=copy(base);renderEditor()">Origine</button>
-      </p>
-      <i id="note"></i>
-      <div style="position: sticky; top: 0; background: #202938; padding: 8px 0">
-        <button onclick="apply(false)">Appliquer en direct</button>
-        <button onclick="apply(true)">Appliquer et repartir</button>
-      </div>
-      <details>
-        <summary>Tester une liaison</summary>
-        <p>Prépare les machines en amont et remplace la partie en cours.</p>
-        <button onclick="shortcut(1)">Commencer à II</button>
-        <button onclick="shortcut(2)">Commencer à III</button>
-        <p><button onclick="rearmHall()">Réarmer la salle seule</button></p>
-      </details>
-      <details>
-        <summary>Économie et collecteur</summary>
-        <p>
-          Réglages communs aux trois machines, conservés avec ta partie. Les profils JSON concernent
-          uniquement la machine sélectionnée.
-        </p>
-        <div id="tuning"></div>
-        <button onclick="networkFields(defaults)">Valeurs initiales</button>
-        <button onclick="tune()">Appliquer à la chaîne</button>
-        <p id="netnote"></p>
-      </details>
-      <div id="form"></div>
-    </section>
+      <small id="eventWait"></small>
+      <button data-event="air">Bulle d’air</button>
+      <button data-event="surge">Surpression</button>
+      <button data-event="mud">Chute de boue</button>
+      <button data-event="jam">Grippage du volant</button>
+      <button data-event="leak">Fuite de vapeur</button>
+    </dialog>
     <aside id="melodyEditor" aria-labelledby="melodyTitle" hidden>
       <div class="row">
         <h2 id="melodyTitle">Mélodies</h2>
@@ -145,6 +122,8 @@
     </aside>
     <script src="machines/bulkhead.js"></script>
     <script src="machines/engines.js"></script>
+    <script src="audio/samples.js"></script>
+    <script src="audio/workshop.js"></script>
     <script src="core/network.js"></script>
     <script src="audio/melodies.js"></script>
     <script src="audio/music.js"></script>

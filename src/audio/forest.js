@@ -17,7 +17,7 @@ function breeze(amount) {
     f.frequency.value = 560;
     src.connect(f).connect(bus);
     bus.gain.value = 0;
-    bus.connect(a.destination);
+    bus.connect(soundOutput(a));
     src.start();
     woodsAudio = { bus, f };
   }

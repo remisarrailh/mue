@@ -7,19 +7,6 @@ try {
   let v = localStorage.getItem('lamue.music');
   if (v !== null && /^[0-4]$/.test(v)) musicLevel = Number(v);
 } catch {}
-function musicLabel() {
-  $('music').textContent = '♫ ' + (musicLevel ? musicLevel * 25 + ' %' : '×');
-}
-musicLabel();
-function cycleMusic() {
-  musicLevel = (musicLevel + 1) % 5;
-  musicLabel();
-  try {
-    localStorage.setItem('lamue.music', musicLevel);
-  } catch {}
-  wakeMusic();
-  updateMusic();
-}
 function wakeMusic() {
   if (!sound || !window.AudioContext) return;
   if (inEye() && (loose(1) || ending().walk)) {
@@ -32,22 +19,15 @@ function wakeMusic() {
   let a = (fxAudio ??= new AudioContext());
   if (a.state === 'suspended') a.resume();
   if (chamber) return;
-  let bus = a.createGain(),
-    out = a.createGain(),
-    room = a.createConvolver();
+  const bus = a.createGain(), out = a.createGain();
   out.gain.value = 0;
-  let ir = a.createBuffer(2, Math.floor(a.sampleRate * 2.6), a.sampleRate);
-  for (let channel = 0; channel < 2; channel++) {
-    let data = ir.getChannelData(channel);
-    for (let i = Math.floor(0.03 * a.sampleRate); i < data.length; i++)
-      data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 4;
-  }
-  room.buffer = ir;
-  let wet = a.createGain();
-  wet.gain.value = 0.42;
-  bus.connect(room).connect(wet).connect(out);
-  bus.connect(out).connect(a.destination);
-  chamber = { bus, out, last: [-1, -1, -1, -1, -1] };
+  bus.connect(out).connect(soundOutput(a));
+  const orchestra = a.createGain();
+  orchestra.gain.value = 0;
+  orchestra.connect(out);
+  const track = document.getElementById('musique-3d');
+  a.createMediaElementSource(track).connect(orchestra);
+  chamber = { bus, orchestra, out, track, last: [-1, -1, -1, -1, -1] };
   updateMusic();
 }
 for (let event of ['pointerdown', 'keydown'])
@@ -62,6 +42,7 @@ function updateMusic() {
     chamber.level = target;
     chamber.out.gain.setTargetAtTime(target, fxAudio.currentTime, 0.034);
   }
+  updateHullScore();
 }
 document.addEventListener('visibilitychange', () => {
   updateMusic();
@@ -69,8 +50,33 @@ document.addEventListener('visibilitychange', () => {
 });
 const liveMachineMotifs = [...machineMotifs];
 
+function hullMusicBlend() {
+  if (!orbit || !['pull', 'turn', 'resume', 'return', 'free'].includes(orbit.mode)) return 0;
+  return Math.max(0, Math.min(1, orbit.f || 0));
+}
+
+function updateHullScore() {
+  const a = fxAudio, t = a.currentTime;
+  const blend = hullMusicBlend();
+  if (blend !== chamber.blend) {
+    chamber.blend = blend;
+    chamber.bus.gain.setTargetAtTime(Math.sqrt(1 - blend), t, .075);
+    chamber.orchestra.gain.setTargetAtTime(Math.sqrt(blend), t, .075);
+  }
+  const touring = orbit && ['pull', 'turn', 'resume', 'return', 'free'].includes(orbit.mode);
+  const track = chamber.track;
+  if (!touring || !chamber.level || a.state !== 'running') {
+    if (!track.paused) track.pause();
+    return;
+  }
+  if (track.paused && !chamber.startingTrack) {
+    chamber.startingTrack = true;
+    track.play().catch(() => {}).finally(() => { chamber.startingTrack = false; });
+  }
+}
+
 function score(id, count, pure) {
-  if (!chamber?.level || !sound || paused || fxAudio.state !== 'running') return;
+  if (hullMusicBlend() > 0 || !chamber?.level || !sound || paused || fxAudio.state !== 'running') return;
   let a = fxAudio,
     t = a.currentTime;
   if (t - chamber.last[id] < (id === 4 ? 0.07 : 0.14)) return;
@@ -81,33 +87,69 @@ function score(id, count, pure) {
   const index = Math.abs(count | 0) % line.length;
   const step = id === 0 && h.valves[0] ? (line.length - index) % line.length : index;
   let midi = line[step];
+  if (id === 4) chamber.hullNote = index;
   if (midi === null) return;
   if (id === 1 && (!pure || h.valves[1])) midi -= 12;
   playMachineNote(id, midi, index, line.length);
 }
 
-function playMachineNote(id, midi, index, steps) {
-  const a = fxAudio, t = a.currentTime;
+// Rapport FM, intensité, attaque, durée et couleur du filtre par voix.
+const machinePatches = [
+  [2, 1.65, .018, .78, 2600],    // clavier feutré
+  [3, 1.25, .008, 1.08, 3600],   // verre frappé
+  [1, .95, .15, 1.38, 1250],     // anche grave
+  [2, .82, .09, 1.66, 2100],     // nappe
+  [2, 1.85, .009, .54, 3000],    // arpège percussif
+];
+
+function machineSynth(a, pan, frequency, level, patch, t, cleanup) {
+  const [ratio, index, attack, duration, cutoff] = patch;
+  const carrier = a.createOscillator(), modulator = a.createOscillator();
+  const modulation = a.createGain(), envelope = a.createGain();
+  const filter = a.createBiquadFilter();
+  carrier.frequency.value = frequency;
+  modulator.frequency.value = frequency * ratio;
+  const depth = Math.min(1250, frequency * ratio * index);
+  modulation.gain.setValueAtTime(depth, t);
+  modulation.gain.exponentialRampToValueAtTime(depth * .14, t + duration * .63);
+  modulator.connect(modulation).connect(carrier.frequency);
+  filter.type = 'lowpass';
+  filter.Q.value = .45;
+  filter.frequency.setValueAtTime(cutoff, t);
+  filter.frequency.exponentialRampToValueAtTime(cutoff * .52, t + duration);
+  envelope.gain.setValueAtTime(.00001, t);
+  envelope.gain.exponentialRampToValueAtTime(level, t + attack);
+  envelope.gain.exponentialRampToValueAtTime(.00001, t + duration);
+  carrier.connect(filter).connect(envelope).connect(pan);
+  for (const oscillator of [carrier, modulator]) {
+    oscillator.start(t);
+    oscillator.stop(t + duration);
+  }
+  carrier.onended = cleanup;
+}
+
+function playMachineNote(id, midi, index, steps, t = fxAudio.currentTime) {
+  const a = fxAudio;
   let f = 440 * 2 ** ((midi - 69) / 12),
     pan = a.createStereoPanner();
   pan.pan.value = [-0.34, 0.36, 0.06, -0.12, Math.max(-1, Math.min(1, (index - (steps - 1) / 2) / 9))][id];
-  pan.connect(chamber.bus);
+  const distance = id < 3 ? workshopDistance() : 0;
+  let wall;
+  if (distance) {
+    wall = a.createBiquadFilter();
+    wall.type = 'lowpass';
+    wall.Q.value = .35;
+    wall.frequency.value = distance === 1 ? 1350 : 680;
+    pan.connect(wall).connect(chamber.bus);
+  } else pan.connect(chamber.bus);
   let volume = [0.067, 0.056, 0.092, 0.047, 0.068][id] * (wide || active === id ? 1 : 0.52);
-  let length = [1.55, 2.4, 2.65, 2.9, 0.85][id],
-    attack = [0.013, 0.009, 0.21, 0.065, 0.016][id];
-  function partial(ratio, gain, duration, rise) {
-    let o = a.createOscillator(),
-      v = a.createGain();
-    o.frequency.value = f * ratio;
-    v.gain.setValueAtTime(0, t);
-    v.gain.linearRampToValueAtTime(volume * gain, t + rise);
-    v.gain.exponentialRampToValueAtTime(0.00003, t + duration);
-    o.connect(v).connect(pan);
-    o.start(t);
-    o.stop(t + duration + 0.01);
-  }
-  partial(1, 1, length, attack);
-  partial(id === 1 ? 2.013 : 2, 0.26, length * 0.63, attack * 0.7);
-  if (id === 2 || id === 3) partial(1.498, 0.42, length, 0.24);
-  else partial(id === 1 ? 4.07 : 3, 0.13, 0.29, 0.006);
+  const touch = 1.22 * volume * [1, .48, .23][distance] * (.93 + .1 * Math.random());
+  const accents = [['felt', 260.2], ['tine', 261.5], ['reed', 260.8], ['felt', 260.2], ['tine', 261.5]];
+  const [sample, root] = accents[id];
+  const accent = workshopVoice(pan, sample, f / root, touch * .62, false, t);
+  accent.volume.setTargetAtTime(0, t + .055, .065);
+  machineSynth(a, pan, f, touch * [1.35, 1.45, 1.4, 1.65, 1.45][id], machinePatches[id], t, () => {
+    pan.disconnect();
+    wall?.disconnect();
+  });
 }

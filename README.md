@@ -8,6 +8,8 @@ Une machine inconnue, des commandes cachées et des énigmes qui changent les r�
 
 Télécharge le fichier `index.html` à la racine du dépôt et ouvre-le dans un navigateur récent. Il contient le jeu complet, les graphismes et les sons générés par le code. Sur téléphone, joue en paysage.
 
+**Pendant l’alpha, une mise à jour du jeu efface la progression de la campagne et des démos au premier lancement.** Recharger la même version conserve la partie. Le volume de la musique reste enregistré.
+
 ## Modifier le jeu
 
 1. Clone le dépôt ou décompresse l’archive des sources.
@@ -19,7 +21,7 @@ node build.mjs
 node build.mjs --check
 ```
 
-La première commande reconstruit le fichier autonome publié sur GitHub Pages. La seconde vérifie qu’il correspond aux sources. Aucun paquet à installer. Pour proposer une modification, inclus le fichier reconstruit avec les sources modifiées.
+La première commande reconstruit le fichier autonome publié sur GitHub Pages et inscrit la même version dans les deux pages HTML. La version dépend du contenu du jeu. Relancer la commande sans changement conserve les sauvegardes. La seconde vérifie qu’il correspond aux sources. Aucun paquet à installer. Pour proposer une modification, inclus le fichier reconstruit avec les sources modifiées.
 
 ## Modifier les mélodies
 

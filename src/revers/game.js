@@ -211,7 +211,7 @@ function rearSiren() {
   v.gain.setValueAtTime(0.034, t + 0.33);
   v.gain.linearRampToValueAtTime(0, t + 0.45);
   o.connect(v);
-  v.connect(fxAudio.destination);
+  v.connect(soundOutput(fxAudio));
   o.start(t);
   o.stop(t + 0.46);
 }

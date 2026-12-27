@@ -1,19 +1,15 @@
 function build(id) {
   const lung = id === 2,
     mixing = id === 1;
-  let keyDown,
-    keyUp,
-    help = 'Les modifications des mécanismes réinitialisent la première machine.';
-
+  let keyDown, keyUp;
   const $ = (id) => document.getElementById(id),
-    copy = structuredClone,
-    esc = (x) => String(x).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+    copy = structuredClone;
   let base = {
-    g: [1, 2.4, 2.45, 1.65, 1.1, 26, 18, 31, 20, 28, 21, 100, 1, 0, 9, 0.2],
+    g: [1, 2.4, 3.2, 1.65, 1.1, 26, 18, 31, 32, 28, 21, 100, 1, 0, 9, 0.2],
     m: [
       ['Collier', 74, 2, 1, 33],
-      ['Régulateur', 78, 2, 2, 38],
-      ['Treuil', 74, 2, 3, 28],
+      ['RÃ©gulateur', 78, 2, 2, 38],
+      ['Treuil', 55, 2, 3, 28],
     ],
     e: [
       ['Elle inspire.', 0, 18, 0],
@@ -21,52 +17,22 @@ function build(id) {
       ['Elle rejette sa peau.', 0, 0, 14],
     ],
   };
-  let labels = {
-      g: [
-        'Impulsions /s',
-        'Régime rapide ×',
-        'Chauffe /s',
-        'Pression /s',
-        'Dépôt /s',
-        'Eau : froid /s',
-        'Eau : vapeur /s',
-        'Purge : décharge /s',
-        'Purge : boue /s',
-        'Four : brûlage /s',
-        'Four : chaleur /s',
-        'Impulsions par palier',
-        'Vitesse du temps',
-        'Incident toutes les N s (0 = non)',
-        'Marge de surcharge en rapide (%)',
-        'Accélération par mue',
-      ],
-      m: [
-        'Nom',
-        'Seuil haut (%)',
-        'Production ×',
-        'Type : 1 collier, 2 plaque, 3 treuil',
-        'Seuil bas (%)',
-      ],
-      e: ['Incident', 'Chaleur +', 'Pression +', 'Boue +'],
-    },
-    titles = { g: 'Circuit', m: 'Mécanismes (un par type)', e: 'Incidents' };
   let c = copy(base),
-    draft,
     s,
     mode,
     held = -1,
     hover = -1,
     ac,
-    master,
-    drone,
+    master, machineTone,
+    motor, water,
     noise,
     audioOn = true,
     last = 0,
     now = 0,
     record = 0;
-  const cv = $('machine' + id),
-    x = cv.getContext('2d'),
-    sin = Math.sin,
+  const cv = $('machine' + id);
+  let x = cv.getContext('2d');
+  const sin = Math.sin,
     cos = Math.cos,
     pi = Math.PI,
     min = Math.min,
@@ -77,17 +43,20 @@ function build(id) {
   try {
     record = +localStorage.getItem('mueBest') || 0;
   } catch {}
+  let machineNoise;
   function audio() {
     if (ac?.state == 'suspended') ac.resume();
     if (ac || !window.AudioContext) return;
-    ac = new AudioContext();
+    ac = (fxAudio ??= new AudioContext());
     master = ac.createGain();
-    master.connect(ac.destination);
+    machineTone = ac.createBiquadFilter();
+    machineTone.type = 'lowpass';
+    machineTone.Q.value = .35;
+    machineTone.frequency.value = 3500;
+    master.connect(machineTone).connect(soundOutput(ac));
     master.gain.value = 0;
-    drone = ac.createOscillator();
-    drone.type = 'triangle';
-    drone.connect(master);
-    drone.start();
+    motor = workshopVoice(master, 'motor', 1, 0, true);
+    if (!lung) water = workshopVoice(master, 'water', 1, 0, true);
     noise = ac.createGain();
     noise.connect(master);
     noise.gain.value = 0;
@@ -97,6 +66,7 @@ function build(id) {
     let b = ac.createBufferSource(),
       f = ac.createBiquadFilter();
     f.frequency.value = 1450;
+    machineNoise = a;
     b.buffer = a;
     b.loop = true;
     b.connect(f);
@@ -109,7 +79,8 @@ function build(id) {
       g = ac.createGain();
     o.frequency.value = n;
     o.frequency.exponentialRampToValueAtTime(29, ac.currentTime + t);
-    g.gain.value = 2;
+    workshopVoice(master, n < 90 ? 'press' : 'lock', .71 + n / 310 + Math.random() * .06, .94);
+    g.gain.value = .83;
     g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + t);
     o.connect(g);
     g.connect(master);
@@ -119,6 +90,8 @@ function build(id) {
 
   function reset() {
     tray = false;
+    bagOpen = false;
+    pickup = null;
     unbolt = -1;
     if (lung) return lungReset();
     if (mixing) return mixReset();
@@ -128,7 +101,8 @@ function build(id) {
       ring: [0, 0, 0],
       tock: [0, 0, 0],
       ping: [0, 0, 0],
-      v: [12, 10, 6],
+      v: [12, 10, 4 + rnd(9)],
+      ...machineTraits(),
       gain: [1, 1, 1, 1],
       counts: {},
       time: 0,
@@ -137,14 +111,14 @@ function build(id) {
       fast: false,
       phase: 0,
       fail: [0, 0, 0],
-      next: c.g[13],
-      event: null,
       pulse: 0,
       tip: '',
       until: 0,
       stage: 0,
       parts: copy(c.m),
       installed: 0,
+      tested: [false, false, false],
+      faults: {},
       pumping: [],
       found: [false, false, false],
       done: [],
@@ -167,10 +141,21 @@ function build(id) {
   function pause() {
     pauseNet();
   }
+  function machineTraits() {
+    return {
+      coast: 0, speed: 0, momentum: 0, strain: 0,
+      inertia: 3.6 + Math.random() * 1.8,
+      weight: 0.9 + Math.random() * 0.3,
+      inlet: 0.9 + Math.random() * 0.2,
+      spring: 0.95 + Math.random() * 0.1,
+      incidentAt: 8 + Math.random() * 4,
+    };
+  }
   function lever() {
     audio();
     if (mode == 'ready') {
       s.trip = 0;
+      s.coast = 0;
       s.off = false;
       mode = 'run';
     } else if (mode == 'run') s.fast = !s.fast;
@@ -187,13 +172,17 @@ function build(id) {
     mode = 'ready';
     s.off = true;
     s.trip = i + 1;
+    startCoast();
+    s.steamUnlocked = false;
+    s.strain = 0;
+    // A breaker stops the motor, not the fault or its repair sequence.
+    for (const fault of Object.values(s.faults)) if (fault.repair) fault.repair.hold = 0;
     s.fail = [0, 0, 0];
     s.fast = false;
     s.open = [0, 0, 0];
-    s.v = [12, 10, 6];
+    // The breakers vent the pipes, but the sump cannot empty instantly.
+    s.v = [12, 10, auto(2) ? 6 : s.v[2]];
     s.pumping = [];
-    s.event = null;
-    s.next = s.time + c.g[13];
     s.pulse = 0;
     s.cooled = false;
     s.clutch = auto(0);
@@ -202,9 +191,186 @@ function build(id) {
     clank(58, 0.85);
     dirty = true;
   }
+  // The manual water pump engages in the middle detent, the exhaust at full speed.
+  // Installed governors have their own drive.
+  function driven(i) {
+    return auto(i) || i === 2 || (i === 0 ? !s.fast : s.fast);
+  }
+  function discharge(i) {
+    if (!driven(i)) return 0;
+    if (auto(i)) return pos(i);
+    if (i === 0) return incidentActive('air') ? 0 : pos(i) * s.inlet;
+    if (i === 1 && incidentActive('surge') && !(s.faults.surge.repair?.pulseUntil > s.time)) return 0;
+    if (i === 2 && s.hook) return s.fast ? 0 : pos(i) / s.weight;
+    return pos(i);
+  }
+  // The wheel is exposed from the start. All other faults need their
+  // manual control, and no fault can take over an installed governor.
+  const incidentParts = { air: 0, jam: 0, surge: 1, leak: 1, mud: 2 };
+  function solved() {
+    return id === 0 && Object.values(net.tools).every(Boolean) && c.m.every((m) => auto(m[3] - 1));
+  }
+  function availableIncident(kind) {
+    const i = incidentParts[kind];
+    return id === 0 && Number.isInteger(i) && !!part(i) && !auto(i) && (kind === 'jam' || !!s.found[i]);
+  }
+  function canTrigger(kind) {
+    return availableIncident(kind) && !Object.keys(s.faults).some(
+      (other) => incidentParts[other] === incidentParts[kind]);
+  }
+  function checkIncident() {
+    for (const kind of Object.keys(s.faults))
+      if (!availableIncident(kind)) delete s.faults[kind];
+  }
+  function incidentActive(kind) {
+    return !!s.faults[kind] && s.time >= s.faults[kind].at;
+  }
+  function repairChannel(i) {
+    return incidentActive(['air', 'surge', 'mud'][i]);
+  }
+  function beginRepair() {
+    return { strokes: 0, closed: false, primed: s.open[0] > 0.45,
+      pulled: s.open[1] > 0.2, hold: 0, lastSound: -1 };
+  }
+  function repaired(kind) {
+    s.tested[incidentParts[kind]] = true;
+    s.lastIncident = kind;
+    delete s.faults[kind];
+    clank(265, 0.26);
+    dirty = true;
+  }
+  // Sample pointer movement as well as keyboard travel. A held handle
+  // cannot count as repeated strokes.
+  function repairTravel(i) {
+    const r = s.faults[['air', 'surge'][i]]?.repair;
+    if (!r || !repairChannel(i) || s.off) return;
+    if (i === 0) {
+      if (s.open[0] > 0.45 && held === 0) {
+        if (r.closed && !s.fast) return repaired('air');
+        r.primed = true;
+      }
+      if (r.primed && !r.closed && s.open[0] < 0.1) {
+        r.closed = true;
+        soundAt(0, 245, 0.35, 1);
+      }
+    } else if (i === 1) {
+      if (s.open[1] < 0.2) r.pulled = false;
+      if (s.open[1] >= 0.65 && !r.pulled && held === 1) {
+        r.pulled = true;
+        if (!s.fast) return;
+        r.strokes++;
+        r.pulseUntil = s.time + 0.32;
+        clank(165 + 65 * r.strokes, 0.23);
+        if (r.strokes === 3) repaired('surge');
+      }
+    }
+  }
+  function queueIncident(kind, at) {
+    s.faults[kind] = { at };
+  }
+  function incidents(dt) {
+    if (solved()) return;
+    if (s.time >= s.incidentAt - 1.6) {
+      const eligible = Object.keys(incidentParts).filter(canTrigger);
+      const untested = eligible.filter((kind) => !s.tested[incidentParts[kind]]);
+      const choices = untested.length ? untested : eligible;
+      if (choices.length) {
+        if (choices.length > 1 && choices.includes(s.lastIncident))
+          choices.splice(choices.indexOf(s.lastIncident), 1);
+        queueIncident(choices[rnd(choices.length)], s.incidentAt);
+        s.incidentAt = s.time + 1.6 + 9 + Math.random() * 7;
+      } else s.incidentAt = s.time + 1.65;
+    }
+    for (const [kind, fault] of Object.entries(s.faults)) updateIncident(kind, fault, dt);
+  }
+  function updateIncident(kind, fault, dt) {
+    const age = s.time - fault.at;
+    if (age < 2 || kind === 'jam') incidentAudio(kind, age, dt);
+    if (age < 0) return;
+    if (!fault.impacted) {
+      fault.impacted = true;
+      if (kind === 'leak') s.tapePatch = false;
+      if (kind === 'jam') fault.wheelStop = s.phase * pi;
+      thud(kind === 'mud' ? 83 : 172, 0.55);
+    }
+    const r = fault.repair ??= beginRepair();
+    if (kind === 'leak') {
+      const sealed = r.applyingTape;
+      r.hold = sealed ? r.hold + dt : 0;
+      if (!sealed && part(1) && !auto(1) && s.v[1] > part(1)[4] + 4)
+        s.v[1] -= dt * 11;
+      if (r.hold >= 2) {
+        s.tapePatch = true;
+        return repaired(kind);
+      }
+    }
+    if (kind === 'mud') {
+      if (r.pokerPlaced) r.hold += dt;
+      if (r.hold >= 1.8) return repaired(kind);
+    }
+    // Quieter recurring mechanical sounds after the initial burst.
+    if (age > 2 && age > r.lastSound) {
+      r.lastSound = age + 1.15;
+      if (kind === 'air' && !r.closed) soundAt(0, 530, 0.32, 0.75);
+      if (kind === 'surge') soundAt(1, 850 - 130 * r.strokes, 0.42, 0.8, 'triangle');
+      if (kind === 'mud') thud(112, 0.42);
+      if (kind === 'leak' && !r.hold) soundAt(1, 1160, 0.62, 0.47);
+    }
+  }
+  function winch(dt) {
+    if (!s.hook || auto(2)) return;
+    const before = s.strain;
+    s.strain = max(0, before + dt * (s.fast ? s.weight : -2));
+    if (Math.floor(before * 6) < Math.floor(s.strain * 6))
+      soundAt(2, 310 + s.strain * 270, 0.18, 0.7, 'triangle');
+    if (s.strain < 1.35) return;
+    s.hook = false;
+    s.strain = 0;
+    s.snap = s.time;
+    clank(690, 0.65);
+    thud(95, 0.4);
+  }
+  function startCoast() {
+    s.coast = s.speed > 0 ? s.inertia * (0.65 + 0.35 * s.momentum) : 0;
+    s.coastDuration = s.coast;
+    s.swing = 5 + 6 * s.momentum;
+    s.momentum = 0;
+    s.recoil = null;
+  }
+  // The spring retracts in the last quarter-second. The same geometry
+  // controls both the drawing and whether the hook can seat in the eye.
+  function alignment() {
+    if (!s.coast) return 0;
+    const age = (s.coastDuration ?? s.inertia) - s.coast;
+    return min(1, max(0, age / 0.7), s.coast / 0.25);
+  }
+  function swing() {
+    if (s.off && !s.coast) return 0;
+    const damping = s.off ? max(0, 1 - ((s.coastDuration ?? s.inertia) - s.coast) / 0.7) : 1;
+    return sin(s.phase * 2 * pi) * damping * (s.off ? (s.swing ?? 5) : 5 + 6 * s.momentum);
+  }
+  function coast(dt) {
+    if (!s.coast) return;
+    const aligned = alignment() === 1;
+    const elapsed = min(dt, s.coast);
+    const old = s.phase;
+    s.phase += s.speed * elapsed * (1 - elapsed / (2 * s.coast));
+    s.speed *= 1 - elapsed / s.coast;
+    s.coast -= elapsed;
+    if (!aligned && alignment() === 1 && active === 0 && part(2) && !s.hook && ratio(2) >= 1)
+      clank(1140, 0.27);
+    if (active === 0 && Math.floor(old * 2) !== Math.floor(s.phase * 2))
+      clank(65 + s.speed * 38, 0.18);
+    if (!s.coast) {
+      if (drag?.k === 12) release();
+      if (active === 0) clank(82, 0.35);
+    }
+  }
   function tick(dt) {
     let g = c.g;
     s.time += dt;
+    incidents(dt);
+    winch(dt);
     let n = dt * rate();
     s.total += n;
     s.bank += n;
@@ -216,7 +382,10 @@ function build(id) {
     }
     let old = s.phase,
       drive = (s.fast ? g[1] : 1) * (0.32 + 0.68 * min(1, s.time / 36) + stage * g[15]);
-    s.phase += dt * min(4, 0.65 * Math.sqrt(drive * s.gain[0]));
+    const jam = incidentActive('jam');
+    s.speed = min(4, 0.65 * Math.sqrt(drive * s.gain[0])) * (jam ? 0.28 : 1);
+    s.momentum = min(1, max(0, s.momentum + dt * (jam ? -1 : s.fast ? 1.5 : -0.55)));
+    s.phase += dt * s.speed;
     if (Math.floor(old) != Math.floor(s.phase)) {
       thud(77, 0.19);
       score(0, Math.floor(s.phase));
@@ -225,10 +394,10 @@ function build(id) {
     let v = s.v,
       transfer = [0, 0, 0];
     let flux = v.map((n, i) => {
-      if (!part(i) || (i === 1 && s.vented && !auto(i))) return 0;
-      let ceiling = max(78, part(i)[1]);
-      return min(max(0, ceiling - n), dt * g[i + 2] * s.gain[i + 1] * min(drive, s.fast ? g[1] : 1));
+      if (!part(i) || i !== 0) return 0;
+      return dt * g[i + 2] * s.gain[i + 1] * min(drive, s.fast ? g[1] : 1);
     });
+    let manualCooling = 0;
     for (let a = 0; a < 3; a++) {
       if (!part(a)) {
         flux[a] = 0;
@@ -237,23 +406,30 @@ function build(id) {
       if (auto(a)) continue;
       if (held != a) s.open[a] = max(0, s.open[a] - dt * 5);
       else if (!drag) s.open[a] = min(1, s.open[a] + dt * 4);
+      repairTravel(a);
       let b = (a + 1) % 3,
         k = g[5 + a * 2],
-        q = min(dt * s.open[a], (v[a] + flux[a]) / k);
+        // A jammed valve or a solid clump can only drain down to the
+        // working threshold until the last stroke or the sustained burn.
+        floor = a > 0 && repairChannel(a) ? part(a)[4] + 1 : 0,
+        q = min(dt * discharge(a), max(0, v[a] + flux[a] - floor) / k);
       flux[a] -= q * k;
-      transfer[b] = q * g[6 + a * 2];
+      if (a === 0) manualCooling = q * k;
+      else transfer[b] = q * g[6 + a * 2];
     }
+    // Convert the heat actually removed by the incoming water into steam.
+    // The automatic pump uses the same conversion as the hand valve.
+    const cooling = auto(0)
+      ? (v[0] > 31 || (s.pumping[0] && v[0] > 13) ? min(14 * dt, v[0] - 12) : 0)
+      : manualCooling;
+    const hotMetal = min(1, max(0, v[0] / 24));
+    const steam = part(0) ? (cooling / g[5]) * g[6] * hotMetal : 0;
+    transfer[1] = steam * (incidentActive('surge') ? 1.8 : 1);
+    s.steamFlow = min(1, steam / (dt * g[6] || 1));
+    if (auto(1) && (v[1] > 31 || (s.pumping[1] && v[1] > 13)))
+      transfer[2] = min(14 * dt, v[1] - 12) * g[8] / g[7];
+    if (incidentActive('mud')) transfer[2] *= 1.8;
     sounds();
-    if (g[13] && c.e.length) {
-      if (!s.event && s.time >= s.next - 4) s.event = c.e[rnd(c.e.length)];
-      if (s.time >= s.next) {
-        flux = flux.map((n, i) => n + s.event[i + 1]);
-        s.next = s.time + g[13];
-        s.event = null;
-        s.pulse = 1;
-        thud(51, 0.8);
-      }
-    }
     s.v = v.map((n, i) => {
       if (!part(i)) return 12;
       if (auto(i))
@@ -262,32 +438,32 @@ function build(id) {
           n +
             (n > 31 || (s.pumping[i] && n > 13)
               ? ((s.pumping[i] = true), -14 * dt)
-              : ((s.pumping[i] = false), flux[i])),
+              : ((s.pumping[i] = false), flux[i] + transfer[i])),
         );
-      let level = clamp(n + flux[i]);
-      if (i === 0 && s.cooled) return min(level, part(0)[4]);
-      if (i === 1 && s.vented) return min(level, part(1)[4]);
-      return min(max(level, part(i)[1], 78), level + transfer[i]);
+      return clamp(n + flux[i] + transfer[i]);
     });
+    mechanics(dt, v);
+    const collarUnlocked = freeLink(0);
+    if (collarUnlocked && !s.collarUnlocked) clank(312, 0.3);
+    s.collarUnlocked = collarUnlocked;
+    const steamUnlocked = freeLink(1);
+    if (steamUnlocked && !s.steamUnlocked) {
+      clank(388, 0.28);
+      soundAt(1, 960, 0.15, 0.65, 'triangle');
+    }
+    s.steamUnlocked = steamUnlocked;
     for (let i = 0; i < 3; i++) {
-      if (
-        !part(i) ||
-        auto(i) ||
-        !s.fast ||
-        !transfer[i] ||
-        (i === 0 && s.cooled) ||
-        (i === 1 && s.vented)
-      ) {
+      if (!part(i) || auto(i) || s.v[i] < 90) {
         s.fail[i] = 0;
         continue;
       }
-      s.fail[i] = max(0, s.fail[i] + v[i] + flux[i] + transfer[i] - s.v[i]);
-      if (s.fail[i] >= 100 - max(78, part(i)[1]) + g[14]) {
+      // A speed change alters the remaining time without clearing the warning.
+      s.fail[i] += dt * (s.fast ? 2 : 1);
+      if (s.fail[i] >= max(1, g[14])) {
         trip(i);
         return;
       }
     }
-    mechanics(dt);
     waterStep(dt);
   }
 
@@ -299,7 +475,7 @@ function build(id) {
     return !!s.done[i];
   }
   function complete() {
-    return mode == 'run' && c.m.every((m) => auto(m[3] - 1));
+    return mode == 'run' && solved();
   }
   function ratio(i) {
     return s.v[i] / (part(i)?.[1] || 100);
@@ -311,20 +487,33 @@ function build(id) {
     let m = part(i);
     if (!m || auto(i)) return;
     s.done[i] = true;
+    s.fail[i] = 0;
     s.found[i] = true;
     s.installed++;
+    checkIncident();
     chime(i);
     s.gain[0] *= m[2];
     s.pulse = 1;
     s.pumping[i] = true;
     thud(350, 0.7);
   }
-  function mechanics(dt) {
-    if (part(1) && !s.blown && ratio(1) >= 1) {
+  function mechanics(dt, previous) {
+    // Only a downward crossing under manual control primes a link.
+    const lowered = (i) => s.found[i] && !auto(i) && s.open[i] > 0 &&
+      previous[i] > part(i)[4] && s.v[i] <= part(i)[4];
+    if (s.cooled && s.v[0] > part(0)[4] + 15) s.cooled = false;
+    if (s.vented && s.v[1] > part(1)[4] + 15) s.vented = false;
+    if (part(1) && s.fast && !s.blown &&
+        s.v[1] >= min(100, part(1)[1] * s.spring)) {
       s.blown = true;
       s.bang = s.time;
       s.v[1] *= 0.83;
       thud(270, 0.85);
+    }
+    // A full sump breaks the furnace seal independently of the collar wax.
+    if (!s.furnaceFree && !s.found[2] && (s.v[2] >= 85 || incidentActive('mud'))) {
+      s.furnaceFree = true;
+      if (s.wax > 0) clank(184, 0.42);
     }
     if (part(0) && s.wax > 0) {
       s.wax = max(0, s.wax - dt * max(0, ratio(0) - 0.66) * 1.3);
@@ -332,26 +521,28 @@ function build(id) {
         thud(180);
       }
     }
-    if (s.blown && !s.vented && s.v[1] <= part(1)[4]) {
+    if (s.blown && !s.vented && !incidentActive('surge') && lowered(1)) {
       s.vented = true;
       thud(175);
     }
-    if (part(0) && s.found[0] && !auto(0) && !s.wax && !s.cooled && s.v[0] <= part(0)[4]) {
+    if (part(0) && s.found[0] && !auto(0) && !s.wax && !s.cooled && lowered(0)) {
       s.cooled = true;
-      clank(312, 0.27);
     }
-    if (part(2) && s.found[2] && s.hook && s.v[2] <= part(2)[4]) install(2);
+    if (part(2) && s.found[2] && s.hook && !s.fast && !auto(2) && !incidentActive('mud') &&
+        s.tested[2] && s.open[2] > 0 && s.v[2] <= part(2)[4]) install(2);
   }
   function freeLink(i) {
     return (
       s.found[i] &&
       !auto(i) &&
-      (i === 0 ? !s.wax && s.cooled : i === 1 ? s.blown && s.vented : !s.hook && ratio(2) >= 1)
+      (i === 2 || s.tested[i]) &&
+      driven(i) && !Object.entries(s.faults).some(([kind, fault]) => incidentParts[kind] === i && fault.impacted) &&
+      (i === 0 ? !s.wax && s.cooled : i === 1 ? s.blown && s.vented : !s.hook && alignment() === 1 && ratio(2) >= 1)
     );
   }
   function linkStart(e, i, a, b) {
     if (
-      !freeLink(i) ||
+      (i === 2 ? !s.found[2] || s.hook || auto(2) : !s.found[i] || auto(i)) ||
       (i === 0 && Math.abs(a - 57) < 5) ||
       (i === 1 && Math.abs(a - 264) > 14) ||
       (i === 2 && b > 109)
@@ -366,17 +557,30 @@ function build(id) {
   }
   function linkMove(d, a, b) {
     let i = d.k - 10;
-    if (!freeLink(i)) return;
     let dist = i === 0 ? (a - d.a) * d.sign : i === 1 ? d.a - a : b - d.b;
-    let p = max(0, min(1, dist / [13, 20, 14][i]));
+    let p = max(0, min(1, dist / [13, 20, 8][i]));
+    if (i < 2 && !freeLink(i)) {
+      if (p >= 0.15 && !d.atStop) clank(152, 0.27);
+      d.atStop = p >= 0.15;
+      d.progress = min(p, 0.15);
+      return;
+    }
     if (Math.floor(p * 4) !== Math.floor(d.progress * 4)) clank(160 + p * 100, 0.09);
     d.progress = p;
     if (p < 0.94) return;
     release();
+    if (i === 2 && !freeLink(2)) {
+      const hit = ratio(2) >= 1;
+      const force = hit ? 0.55 + s.momentum * 0.45 : 0.3;
+      s.recoil = { age: 0, force, side: swing() < 0 ? -1 : 1 };
+      clank(hit ? 480 + force * 330 : 125, hit ? 0.36 : 0.16);
+      return;
+    }
     clank(364, 0.38);
     if (i === 2) {
       s.hook = true;
-      thud(126);
+      s.strain = 0;
+      clank(215, 0.4);
     } else {
       if (!i) s.clutch = true;
       install(i);
@@ -405,10 +609,16 @@ function build(id) {
       R(239, 113, 36, 3, rim);
       B(238 + dx, 104, 13, 22, auto(1) ? mint : freeLink(1) ? gold : rust);
       for (let j = 0; j < 3; j++) R(241 + dx + j * 3, 109, 1, 11, black);
-      let bar = Math.round(17 * min(1, max(0, (s.v[1] - part(1)[4]) / (100 - part(1)[4]))));
-      if (!auto(1) && bar) B(252, 103, 5, bar + 3, blood);
-      if (freeLink(1) && !drag) chevron(247 - (Math.floor(t * 8) % 5), 115, -1, ivory);
-      if (s.ping[1] > s.time && s.blown) mark(258 + dx, 115, gold);
+      if (!auto(1)) {
+        const pressure = max(0, min(1, (s.v[1] - part(1)[4]) / (100 - part(1)[4])));
+        const extension = freeLink(1) ? 0 : 7 + Math.round(7 * pressure);
+        B(249, 101, 9, 8, steel);
+        if (extension) {
+          B(251, 106, 6, extension + 1, steel);
+          R(252, 107, 2, extension - 1, rim);
+          R(251, 105 + extension, 6, 2, rust);
+        }
+      }
       if (!s.blown || age < 0.8) {
         let lift = s.blown ? age * 105 : Math.round(5 * max(0, p - 0.5) * 2),
           j = s.blown ? age * 60 : Math.round(sin(t * 37) * max(0, p - 0.45) * 4);
@@ -432,7 +642,7 @@ function build(id) {
         }
       }
 
-      let angle = pi * (0.82 + (1.36 * (s.blown ? part(1)[4] : part(1)[1])) / 100);
+      let angle = pi * (0.82 + (1.36 * (s.blown ? part(1)[4] : min(100, part(1)[1] * s.spring))) / 100);
       O(261 + 24 * cos(angle), 56 + 24 * sin(angle), 2, s.blown ? mint : blood);
     }
     if (part(0)) {
@@ -442,35 +652,34 @@ function build(id) {
       O(a, b, 11, auto(0) ? mint : rust);
       O(a, b, 8, shadow);
       for (let i = 0; i < 6; i++) {
-        let u = (pi * i) / 3 + s.phase * pi;
+        let u = (pi * i) / 3 + wheelAngle();
         R(a + 9 * cos(u) - 1, b + 9 * sin(u) - 1, 3, 3, ivory);
       }
       let ready = freeLink(0),
         gap = Math.round(13 * (1 - engage(0)));
-      let heat = max(0, min(1, (s.v[0] - part(0)[4]) / (100 - part(0)[4])));
       R(36, 55, 43, 7, black);
       R(37, 57, 41, 2, rim);
       if (!auto(0)) {
-        let height = Math.ceil(heat * 22);
-        B(53, 45, 9, 26, shadow);
-        R(56, 47, 3, 22, '#1c3645');
-        if (height) R(56, 69 - height, 3, height, heat > 0.38 ? '#ff5926' : gold);
-        else R(56, 47, 3, 22, lightBlue);
-        if (!ready && s.wax === 0) {
-          O(57, 58, 8, black);
-          icon(57, 58, 0, heat > 0 ? lightBlue : ivory);
+        const heat = min(1, max(0, (s.v[0] - part(0)[4]) / (100 - part(0)[4])));
+        for (const u of [45, 69]) {
+          B(u - 3, 41, 7, 9, steel);
+          if (!ready) {
+            const extension = 8 + Math.round(6 * heat);
+            B(u - 2, 48, 5, extension, heat > 0.3 ? '#c65832' : steel);
+            R(u, 49, 1, extension - 2, heat > 0.3 ? gold : rim);
+          }
         }
       }
       for (let dir of [-1, 1]) {
         let u = a + dir * (gap + 4);
         B(u - 4, b - 7, 9, 15, auto(0) ? mint : ready ? gold : rust);
         R(u - 1, b - 4, 2, 9, shadow);
-        if (ready && !drag) chevron(a + dir * (10 - (Math.floor(t * 9) % 5)), b, -dir, ivory);
+
       }
       if (auto(0)) {
         O(a, b, 8, black);
         O(a, b, 6, mint);
-        bolt(a + 4 * cos(s.phase * pi), b + 4 * sin(s.phase * pi));
+        bolt(a + 4 * cos(wheelAngle()), b + 4 * sin(wheelAngle()));
       }
       if (s.wax > 0) {
         for (let j = -13; j <= 13; j++) {
@@ -482,24 +691,326 @@ function build(id) {
       }
     }
     if (part(2)) {
-      let y = floatY(),
-        end = s.hook ? y - 3 : 99 + Math.round(engage(2) * (y - 102));
-      B(184, 87, 18, 10, steel);
-      O(193, 92, 4, auto(2) ? mint : rim);
-      for (let j = 96; j < end; j += 4) {
-        R(192, j, 3, 4, black);
-        R(193, j, 1, 3, ivory);
+      const loaded = s.hook && !auto(2);
+      const tension = min(1, s.strain / 1.35);
+      const wobble = Math.round(sin(s.time * 63) * tension * 4);
+      const drop = max(0, 1 - (s.time - (s.snap ?? -1)) / 0.45);
+      const y = floatY();
+      const eye = loaded ? 107 + Math.round(4 * s.weight * s.v[2] / 100) : y;
+      const kick = s.recoil;
+      const rebound = kick ? sin(kick.age * 20) * (1 - kick.age / 0.5) * kick.force : 0;
+      const pull = max(engage(2), kick ? max(0, 1 - kick.age * 10) : 0);
+      const offset = s.hook ? wobble : Math.round(swing() * (1 - pull * 0.8) +
+        rebound * 10 * (kick?.side ?? 1) + drop * sin(drop * 19) * 6);
+      const rest = 97 + alignment() * min(13, y - 101);
+      const end = s.hook ? eye - 3 : Math.round(rest + pull * (min(y - 4, 112) - rest)
+        - max(0, rebound) * 6 - drop * 3);
+      B(184, 82, 18, 10, steel);
+      O(193, 87, 4, auto(2) ? mint : rim);
+      if (!s.hook) {
+        const stretch = max(0, end - 96);
+        for (let j = 0; j < 5; j++) {
+          const y0 = 85 + j * (1 + stretch / 5);
+          L(186, y0, 189, y0 + 1, rim);
+          L(189, y0 + 1, 186, y0 + 1 + stretch / 5, black);
+        }
+        L(186, 90 + stretch, 189 + offset, end - 4, rim);
+      }
+      const turn = loaded ? s.v[2] * 0.24 : s.phase * pi;
+      bolt(193 + 2 * cos(turn), 87 + 2 * sin(turn));
+      const bow = loaded ? (1 - tension) * (s.weight - 0.8) * 10 : 0;
+      L(193, 90, 193 + offset, end, black, 2);
+      for (let j = 90; j < end; j += 2) {
+        const f = (j - 90) / (end - 90);
+        const u = 193 + Math.round(bow * sin(pi * f) + offset * f);
+        R(u - 1, j, 3, 4, black);
+        R(u, j, 1, 2, ivory);
       }
       B(181, y - 1, 22, 7, s.hook ? mint : rust, gold);
-      O(193, y, 4, black);
-      O(193, y, 3, rim);
-      O(193, y, 2, black);
-      B(187, end - 5, 13, 6, s.hook ? mint : freeLink(2) ? gold : steel);
-      L(192, end, 192, end + 4, ivory, 2);
-      L(192, end + 4, 196, end + 4, ivory, 2);
-      if (freeLink(2) && !drag) T(181, 104 + (Math.floor(t * 9) % 6), '↓', gold);
-      if (s.hook && !auto(2)) icon(172, 113, 2, '#ff8142');
+      if (loaded) {
+        L(193 + wobble, eye, 193, y, rim, 2);
+        B(186 + wobble, eye, 14, 5, rust);
+      }
+      O(193 + wobble, eye, 4, black);
+      O(193 + wobble, eye, 3, rim);
+      O(193 + wobble, eye, 2, black);
+      const u = 192 + offset;
+      B(u - 5, end - 5, 13, 6, s.hook ? mint : steel);
+      L(u, end, u, end + 4, ivory, 2);
+      L(u, end + 4, u + 4, end + 4, ivory, 2);
     }
+  }
+  // The drive slips against the seized wheel. Its load and the overload
+  // timers keep their existing rhythm while the rim rocks against the stop.
+  const jamPeriod = 1.48;
+  function jamBeat(age) {
+    const cycle = age % jamPeriod;
+    return cycle < 0.46 ? cycle : cycle - 0.46;
+  }
+  function wheelAngle() {
+    const shaft = s.phase * pi;
+    if (incidentActive('jam')) {
+      const age = s.time - s.faults.jam.at;
+      const beat = jamBeat(age);
+      const force = age % jamPeriod < 0.46 ? 0.32 : 0.21;
+      const tug = beat < 0.095 ? force * (beat / 0.095) ** 2 :
+        force * Math.exp(-13 * (beat - 0.095)) * cos(22 * (beat - 0.095));
+      const twist = drag?.k === 20 ? drag.spin : 0;
+      const back = s.faults.jam.repair?.spring;
+      const elapsed = back ? s.time - back.at : 0;
+      const recoil = back ? back.angle * Math.exp(-13 * elapsed) * cos(26 * elapsed) : 0;
+      return s.faults.jam.wheelStop + age * 0.018 + tug + 0.44 * Math.tanh(twist) + recoil;
+    }
+    const launch = s.wheelLaunch;
+    if (!launch) return shaft;
+    const remaining = max(0, 1 - (s.time - launch.at) / 0.68);
+    return shaft - launch.distance * remaining ** 3;
+  }
+  function freeWheel() {
+    const gap = s.phase * pi - wheelAngle();
+    s.wheelLaunch = { at: s.time, distance: 2 * pi + Math.atan2(sin(gap), cos(gap)) };
+    release();
+    repaired('jam');
+    thud(142, 0.44);
+    soundAt(0, 1330, 0.48, 0.85, 'triangle');
+  }
+  // Short voices follow simulation time; nothing is queued for a later incident.
+  function incidentAudio(kind, age, dt) {
+    if (!ac || !audioOn || !sound || active !== id || paused) return;
+    const at = (beat) => age >= beat && age - dt < beat;
+    const side = { air: -0.5, jam: -0.65, leak: 0.8, surge: 0.5, mud: -0.08 }[kind];
+    function voice(type, from, to, length, level, attack = 0.009) {
+      const t = ac.currentTime, g = ac.createGain(), pan = ac.createStereoPanner();
+      const hiss = type === 'noise';
+      const source = hiss ? ac.createBufferSource() : ac.createOscillator();
+      const body = hiss ? ac.createBiquadFilter() : source;
+      if (hiss) {
+        source.buffer = machineNoise;
+        body.type = 'bandpass';
+        body.Q.value = 0.8;
+        source.connect(body);
+      } else source.type = type;
+      body.frequency.setValueAtTime(from, t);
+      body.frequency.exponentialRampToValueAtTime(to, t + length);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(level, t + attack);
+      g.gain.exponentialRampToValueAtTime(0.001, t + length);
+      pan.pan.value = side;
+      body.connect(g).connect(pan).connect(master);
+      source.onended = () => pan.disconnect();
+      source.start(t);
+      source.stop(t + length);
+    }
+    switch (kind) {
+      case 'air':
+        for (let j = 0; j < 17; j++) {
+          const beat = -1.55 + j * 0.156;
+          if (at(beat)) {
+            const pitch = 175 + (j * 137) % 310;
+            voice('sine', pitch, pitch * 3, 0.19, beat < 0 ? 0.85 : 1.35);
+          }
+        }
+        if (at(0) || at(0.4) || at(0.8)) voice('noise', 2900, 330, 0.48, 3.8);
+        break;
+      case 'surge':
+        if (at(-1.5)) voice('triangle', 155, 840, 1.5, 0.62, 1.36);
+        if (at(-0.74) || at(-0.39) || at(-0.16)) voice('triangle', 540, 130, 0.17, 1);
+        if (at(0)) {
+          voice('sine', 195, 38, 0.86, 2.1);
+          voice('noise', 4300, 250, 1.6, 5);
+          voice('triangle', 1040, 250, 0.75, 0.6);
+        }
+        if (at(0.52)) voice('noise', 2100, 350, 1.25, 2.6);
+        break;
+      case 'leak':
+        if (at(-1.45) || at(-0.8) || at(-0.35)) voice('noise', 4800, 1800, 0.41, 2.2);
+        for (let j = 0; j < 8; j++) if (at(j * 0.22)) {
+          voice('noise', 3900, 2200, 0.55, 2.5, 0.055);
+          voice('sine', 1390 - j * 70, 1200 - j * 75, 0.42, 0.32, 0.045);
+        }
+        break;
+      case 'mud':
+        if (at(-1.4) || at(-0.9) || at(-0.57)) voice('triangle', 175, 52, 0.36, 1.1);
+        if (at(-0.37)) voice('noise', 1250, 180, 0.4, 3.1, 0.31);
+        if (at(0)) {
+          voice('sine', 143, 35, 0.68, 2.4);
+          voice('noise', 810, 120, 0.82, 5.5);
+        }
+        for (let j = 0; j < 8; j++) if (at(0.08 + j * 0.16))
+          voice('sine', 93 + j * 17, 330 + j * 31, 0.24, 1.1 - j * 0.09);
+        break;
+      case 'jam': {
+        if (at(-1.32) || at(-0.74) || at(-0.28)) {
+          voice('triangle', 420, 105, 0.2, 0.8);
+          voice('noise', 2400, 650, 0.15, 1.8);
+        }
+        if (age < 0) break;
+        const beat = jamBeat(age);
+        const strength = age % jamPeriod < 0.46 ? 1 : 0.72;
+        if (beat < dt) voice('sawtooth', 78, 162, 0.14, 0.45 * strength, 0.075);
+        if (beat >= 0.095 && beat - dt < 0.095) {
+          voice('noise', 3900, 410, 0.16, 3.2 * strength);
+          voice('triangle', 780, 590, 0.31, 0.83 * strength);
+          voice('sine', 1770, 1680, 0.2, 0.36 * strength);
+        }
+        if (beat >= 0.23 && beat - dt < 0.23) voice('triangle', 255, 75, 0.14, 0.65);
+      }
+        break;
+    }
+  }
+  function drawIncidents() {
+    if (s.off) return;
+    for (const [kind, fault] of Object.entries(s.faults)) drawIncident(kind, fault);
+  }
+  function drawIncident(kind, fault) {
+    const age = s.time - fault.at, live = age >= 0;
+    const t = max(0, age + 1.6), repair = fault.repair;
+    // Stable particle trajectories, independent of the gameplay random stream.
+    const seed = j => ((j * 179 + 31) % 257) / 257;
+    const loop = n => n - Math.floor(n);
+    function glow(a, b, r, color, strength) {
+      x.save();
+      x.globalCompositeOperation = 'lighter';
+      x.globalAlpha *= strength;
+      for (let j = 1; j <= 4; j++) O(a, b, Math.round(r * j / 4), color);
+      x.restore();
+    }
+    x.save();
+    if (repair?.closed) x.globalAlpha = 0.35;
+    x.beginPath();
+    x.rect(0, 0, 320, 134);
+    x.clip();
+    switch (kind) {
+      case 'air': {
+        glow(101, 92, 40, '#1cbfff', live ? 0.19 : 0.08);
+        for (let j = 0; j < 17; j++) {
+          const d = loop(t * 0.87 + seed(j)), y = 133 - d * 119;
+          const a = 103 + sin(d * 18 + j) * (live ? 10 : 4), r = 2 + j % 4;
+          O(a, y, r, '#45ddff');
+          O(a, y, r - 1, '#134468');
+          R(a - 1, y - r + 1, 2, 1, '#efffff');
+        }
+        if (live) for (let j = 0; j < 54; j++) {
+          const d = age - (j % 3) * 0.4 - seed(j) * 0.13;
+          if (d < 0 || d > 0.8) continue;
+          const a = 103 + d * (seed(j * 7) - 0.52) * 190;
+          const y = 92 - d * (105 + 150 * seed(j * 11)) + d * d * 320;
+          L(a, y, a + (a - 103) * 0.07, y + d * 9 - 3, '#239edd', 2);
+          R(a, y, 2, 2, '#c6ffff');
+        }
+        break;
+      }
+      case 'surge':
+      case 'leak': {
+        const leak = kind === 'leak';
+        const power = live ? (leak ? max(0.06, 1 - (repair?.hold || 0) * 1.6) :
+          max(0.66 - 0.16 * (repair?.strokes || 0), 1 - age * 0.34)) : 0.12 + 0.2 * t;
+        if (!leak) {
+          glow(261, 56, 49, '#ff4921', live ? 0.12 * power : 0.05 * t);
+          for (let j = 0; j < 3; j++) {
+            const h = Math.round(68 * power * (0.8 + 0.2 * sin(t * 26 + j)));
+            R(301 + 6 * j, 114 - h, 3, h, '#ff7434');
+            R(301 + 6 * j, 114 - h, 3, 3, ivory);
+          }
+        }
+        // A broken joint vents sideways. Excess pressure lifts both top valves.
+        for (let side = 0; side < (leak ? 1 : 2); side++) {
+          const u = leak ? 293 : 226 + side * 68, v = leak ? 92 : 86;
+          const reach = (leak ? 101 : 88) * power;
+          for (let j = 32; j >= 0; j--) {
+            const d = loop(t * (leak ? 2.8 : 2) + j / 33 + 0.045 * sin(j * 13));
+            const spread = (seed(j * 11) - 0.5) * d * power;
+            const a = u - (leak ? d * reach : (side ? -0.15 : 0.65) * d * reach) + spread * 28;
+            const y = v - (leak ? d * d * reach * 0.43 : d * reach) + spread * 35;
+            const r = 1 + Math.round(power * d * (leak ? 9 : 16) * (0.65 + seed(j) * 0.6));
+            O(a, y, r, d > 0.68 ? '#c1d5e355' : '#cce0ecaa');
+            O(a, y - 1, max(1, r - 2), d < 0.48 ? '#fffcec' : '#fcffff70');
+          }
+          if (leak) {
+            B(287, 86, 13, 12, repair?.hold ? steel : rust);
+            if (!repair?.hold) L(291, 87, 295, 96, black, 2);
+          }
+          if (live && power > 0.2) {
+            L(u, v, u - (leak ? 33 : side ? -3 : 13), v - (leak ? 4 : 20), ivory, 2);
+            if (leak) for (let j = 0; j < 13; j++) {
+              const d = loop(t * 1.7 + seed(j));
+              R(u - d * (15 + seed(j * 2) * 40), v + d * d * 44, 2, 3, '#b7f4ff');
+            }
+          }
+        }
+        break;
+      }
+      case 'mud': {
+        const surface = 127 - Math.round(s.v[2] * 0.21);
+        if (!live) {
+          const y = 24 + t * 9 + (surface - 38) * max(0, 1 + age / 0.4) ** 2;
+          for (let j = 0; j < 14; j++) {
+            const a = 147 + sin(j * 7 + t * 2) * 13 + 2 * sin(t * 29);
+            const b = y + seed(j) * 12;
+            O(a, b, 5 + j % 4, '#321e1c');
+            O(a, b - 1, 4 + j % 4, '#905333');
+            R(a - 2, b - 5, 5, 2, '#df975c');
+          }
+          for (let j = 0; j < 12; j++)
+            R(128 + seed(j) * 40, y + 9 + loop(t + seed(j)) ** 2 * 70, 3, 4, '#c7884b');
+        } else {
+          for (let j = 0; j < 55; j++) {
+            const d = age - seed(j) * 0.28;
+            if (d < 0) continue;
+            const a = 149 + d * (seed(j * 7) - 0.5) * 176;
+            const y = surface - d * (75 + seed(j * 11) * 201) + 262 * d * d;
+            if (y > surface + 3) continue;
+            const r = 2 + j % 4;
+            O(a, y, r, '#4b2920');
+            O(a, y - 1, r - 1, '#bf733e');
+            R(a - 1, y - r, 2, 1, '#ffd38c');
+          }
+          if (repair?.hold > 0) {
+            const thrust = 8 * sin(repair.hold * 24);
+            poker(172 + thrust, surface - 9 - thrust * 0.3);
+            for (let j = 0; j < 5; j++) {
+              const d = loop(repair.hold * 5 + j / 5);
+              R(161 - d * (12 + j * 3), surface - 3 - 26 * d + 24 * d * d, 2, 2, gold);
+            }
+          }
+          if (repair?.pokerPlaced && !repair.hold) poker(163, surface - 9);
+          const crust = 1 - (repair?.hold || 0) / 1.8;
+          for (let j = 0; j < 12; j++) {
+            const a = 125 + j * 4, b = surface - crust * (5 + seed(j) * 6) + sin(t * 4 + j);
+            const size = Math.ceil(5 * crust);
+            O(a, b, size, '#6d3823');
+            R(a - 1, b - size, 3, 2, repair?.hold ? gold : '#c48448');
+          }
+          for (let j = 0; j < 16; j++) {
+            if (j < (repair?.hold || 0) * 8) continue;
+            const a = 111 + seed(j) * 75, b = 104 + seed(j * 5) * 12;
+            R(a, b, 3, min(18, age * 11), '#9e5732');
+            O(a, b, 3, '#d08a50');
+          }
+        }
+        break;
+      }
+      case 'jam': {
+        // The right-hand bearing is the only contact point.
+        const kick = live ? jamBeat(age) - 0.095 :
+          age < -0.74 ? age + 1.32 : age < -0.28 ? age + 0.74 : age + 0.28;
+        if (kick < 0 || kick > 0.21) break;
+        const strength = live ? 1 : 0.55;
+        glow(85, 65, 12, '#ff6314', 0.23 * strength * (1 - kick / 0.21));
+        for (let j = 0; j < 13; j++) {
+          const d = kick - seed(j) * 0.045;
+          if (d < 0 || d > 0.15) continue;
+          const angle = seed(j * 3) * 3.5 - 2;
+          const speed = (35 + 68 * seed(j * 11)) * strength;
+          const a = 85 + cos(angle) * speed * d, y = 65 + sin(angle) * speed * d + 114 * d * d;
+          L(a, y, a - 2 * cos(angle), y - 2 * sin(angle), d < 0.08 ? gold : rust);
+          R(a, y, 1, 1, '#fff3a2');
+        }
+        if (kick < 0.07) O(85, 65, 2, '#fff3a2');
+        break;
+      }
+    }
+    x.restore();
   }
   function icon(a, b, i, col) {
     if (!i) {
@@ -541,7 +1052,10 @@ function build(id) {
     o.type = type;
     o.frequency.value = n;
     o.frequency.exponentialRampToValueAtTime(n * 0.84, ac.currentTime + len);
-    g.gain.value = vol;
+    const hit = workshopVoice(pan, n < 210 ? 'lock' : 'tine',
+      Math.max(.56, Math.min(3.6, n / 261.5)), vol * .69);
+    hit.volume.setTargetAtTime(0, ac.currentTime + len * .28, len * .16);
+    g.gain.value = vol * .46;
     g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + len);
     o.connect(g);
     g.connect(pan);
@@ -571,7 +1085,7 @@ function build(id) {
           soundAt(0, 125 + rnd(112), 0.09, 0.6);
           s.tock[i] = s.time + 0.19 + Math.random() * 0.25;
         }
-        if (i == 2 && !s.hook && r >= 1) {
+        if (i == 2 && !s.hook && r >= 1 && s.momentum >= 0.35) {
           soundAt(2, 1150, 0.32);
           soundAt(2, 1670, 0.25, 0.25);
           s.tock[i] = s.time + 1.6;
@@ -583,12 +1097,9 @@ function build(id) {
     return auto(i) ? (s.pumping[i] ? 0.82 : 0) : s.open[i];
   }
   let tray = false,
-    toolX = 62,
-    toolY = 157,
     clickAt = -500,
     knock = -500,
     unbolt = -1,
-    dropAt = -500,
     drawerAt = -500;
   const screws = [
       [29, 145],
@@ -655,7 +1166,129 @@ function build(id) {
     }
     return -1;
   }
-  function drawBench(t) {
+  function poker(a, b) {
+    L(a - 19, b + 8, a + 15, b - 8, black, 3);
+    L(a - 18, b + 8, a + 16, b - 8, steel, 2);
+    L(a - 18, b + 8, a - 13, b + 10, rim, 2);
+    L(a + 9, b - 5, a + 17, b - 9, '#b77b4c', 3);
+  }
+  function tapeRoll(a, b) {
+    O(a, b + 2, 10, black, 8);
+    O(a, b, 10, '#bcad88', 7);
+    O(a, b - 2, 9, ivory, 6);
+    O(a, b - 2, 5, '#533929', 3);
+    R(a + 5, b + 2, 8, 3, '#d6c6a0');
+  }
+  let bagOpen = false, pickup;
+  function collectTool(kind, a, b) {
+    net.tools[kind] = true;
+    pickup = { kind, a, b, started: performance.now() };
+    closeTray();
+    soundAt(0, 620, 0.26, 0.7, 'triangle');
+    write();
+  }
+  function drawDriver(a, b, width = 26) {
+    x.save();
+    x.imageSmoothingEnabled = false;
+    x.drawImage(sprite(0).canvas, 6, 23, 81, 18, a - width / 2, b - width / 9, width, width * 2 / 9);
+    x.restore();
+  }
+  function bagHit(a, b) {
+    return a >= 298 && a < 320 && b >= 1 && b <= 30;
+  }
+  function toolSlot(a, b, slot) {
+    return bagOpen && Math.abs(a - slot) <= 14 && b >= 2 && b <= 30;
+  }
+  function drawBagFace(open) {
+    if (open) {
+      B(205, 2, 95, 29, '#433128', '#b08a5b');
+      for (const u of [221, 251, 281]) B(u - 14, 4, 28, 25, '#211c1c');
+      if (net.tools.driver) drawDriver(221, 17);
+      if (net.tools.poker) {
+        x.save();
+        x.beginPath();
+        x.rect(237, 4, 28, 25);
+        x.clip();
+        poker(251, 17);
+        x.restore();
+      }
+      if (net.tools.tape && !s.faults?.leak?.repair?.applyingTape) tapeRoll(281, 17);
+    }
+    O(309, 16, 20, '#ffc47724', 17);
+    O(309, 16, 16, '#ffc47749', 14);
+    O(309, 16, 12, '#ffc47780', 11);
+    B(301, 8, 18, 19, '#73543a', '#ffe1a0');
+    L(304, 9, 304, 4, rim, 2);
+    L(304, 4, 314, 4, rim, 2);
+    L(314, 4, 314, 9, rim, 2);
+    R(302, 14, 15, 2, '#c29767');
+    B(308, 14, 5, 6, gold);
+  }
+  function paintCarriedBag(canvas, open) {
+    const previous = x;
+    x = canvas.getContext('2d');
+    x.clearRect(0, 0, canvas.width, canvas.height);
+    x.save();
+    x.translate(open ? -202 : -286, 4);
+    try {
+      drawBagFace(open);
+      if (open && net.forge?.nerve?.clothTaken) {
+        B(299, 2, 32, 29, '#433128', '#b08a5b');
+        B(301, 4, 28, 25, '#211c1c');
+        R(305, 11, 20, 13, '#713749');
+        R(306, 12, 17, 8, '#ba6479');
+        L(307, 14, 319, 17, '#f0a29b', 2);
+        R(307, 21, 15, 1, '#f0a29b');
+      }
+    } finally {
+      x.restore();
+      x = previous;
+    }
+  }
+  function drawBag() {
+    if (tray || mixing) return;
+    drawBagFace(bagOpen);
+    if (drag?.k === 21 || drag?.type === 'tape') tapeRoll(drag.u ?? drag.x, drag.v ?? drag.y);
+    if (drag?.k === 22) poker(drag.u, drag.v);
+    if (drag?.k === 24) drawDriver(drag.u, drag.v, 45);
+    if (pickup) {
+      const elapsed = (performance.now() - pickup.started) / 540;
+      if (elapsed < 1) {
+        const p = elapsed * elapsed * (3 - 2 * elapsed);
+        const a = pickup.a + (309 - pickup.a) * p;
+        const b = pickup.b + (16 - pickup.b) * p - 13 * sin(pi * p);
+        O(a, b, 13, '#ffe1a055', 10);
+        if (pickup.kind === 'driver') drawDriver(a, b, 46 - 20 * p);
+        else if (pickup.kind === 'tape') tapeRoll(a, b);
+        else poker(a, b);
+      } else {
+        O(309, 16, 23, '#ffc47772', 19);
+        if (elapsed > 1.65) pickup = null;
+      }
+    }
+  }
+  function toggleBag() {
+    bagOpen = !bagOpen;
+    dirty = true;
+    clank(bagOpen ? 171 : 104, 0.18);
+  }
+  function drawTape() {
+    const progress = s.tapePatch ? 1 :
+      incidentActive('leak') ? min(1, (s.faults.leak.repair?.hold || 0) / 2) : 0;
+    for (let j = 0; j < Math.ceil(8 * progress); j++) {
+      const row = 86 + j;
+      R(286 + Math.floor(j / 3), row, 12, 2, j % 2 ? '#ada185' : ivory);
+    }
+    if (s.faults.leak?.repair?.applyingTape) {
+      const angle = progress * 8 * pi;
+      const a = 293 + 12 * cos(angle), b = 91 + 9 * sin(angle);
+      L(293, 91, a, b, ivory, 2);
+      tapeRoll(a, b);
+    }
+  }
+  function drawBench() {
+    // Hand tools keep moving even when the motor clock is stopped.
+    const handTime = performance.now(), t = handTime / 1000;
     let d = junk(),
       lit = hover === 40;
     B(34, 101, 70, 31, black);
@@ -682,7 +1315,7 @@ function build(id) {
       icon(58, 164, 0, lightBlue);
       for (let j = 0; j < 4; j++) {
         let [a, b] = screws[j],
-          z = now - clickAt;
+          z = handTime - clickAt;
         O(a, b, 6, black);
         if (d.mask & (1 << j) && !(unbolt === j && z < 240)) {
           O(a, b, 3, rim);
@@ -690,7 +1323,7 @@ function build(id) {
           continue;
         }
         let u = unbolt === j && z < 240 ? z * 0.028 : 0;
-        O(a, b, 5, hover === 41 + j + 10 || now - knock < 370 ? gold : rim);
+        O(a, b, 5, hover === 41 + j + 10 || handTime - knock < 370 ? gold : rim);
         O(a, b, 4, ivory);
         L(a - 4 * cos(u), b - 4 * sin(u), a + 3 * cos(u), b + 3 * sin(u), black, 2);
       }
@@ -700,20 +1333,13 @@ function build(id) {
         mark(58, 189, flashColor(t));
       }
       x.restore();
-      if (d.tool && d.mask !== 15 && !tray) {
-        let j = hover - 51,
-          [a, b] = j >= 0 && j < 4 ? screws[j] : hover === 43 ? [toolX, toolY] : [36, 126];
-        x.save();
-        x.translate(a, b);
-        x.rotate(-0.64 + 0.1 * sin(t * 24) * (now - clickAt < 240));
-        x.drawImage(sprite(0).canvas, -6, -32);
-        x.restore();
-      }
     }
-    if (!tray) return;
+    if (!tray) {
+      return;
+    }
     R(0, 0, 320, 198, '#05050bc4');
     x.save();
-    x.translate(0, Math.round(-180 * Math.max(0, 1 - (now - drawerAt) / 200) ** 3));
+    x.translate(0, Math.round(-180 * Math.max(0, 1 - (handTime - drawerAt) / 200) ** 3));
     B(14, 11, 292, 169, '#614939');
     B(19, 16, 282, 145, shadow);
     R(23, 21, 274, 135, '#211b1d');
@@ -730,6 +1356,8 @@ function build(id) {
       x.globalAlpha = 1;
       x.drawImage(sprite(i).canvas, u - 48, v - 32 - (lift ? 2 : 0));
     }
+    if (!net.tools.tape) tapeRoll(38, 35);
+    if (!net.tools.poker) poker(270, 35);
     B(14, 157, 292, 28, '#584235');
     B(116, 164, 88, 11, hover === 42 ? gold : rim, ivory);
     for (let i of [24, 296, 123, 196]) bolt(i, 169);
@@ -738,6 +1366,8 @@ function build(id) {
 
   function drawerHit(a, b) {
     let d = junk();
+    if (tray && !net.tools.poker && Math.hypot((a - 270) * 0.68, b - 35) <= 14) return 48;
+    if (tray && !net.tools.tape && Math.hypot(a - 39, b - 35) <= 14) return 47;
     if (tray) return b >= 157 || b < 11 || a < 14 || a > 306 ? 42 : itemAt(a, b) >= 0 ? 45 : 46;
     if (a >= 34 && a <= 104 && b >= 101 && b <= 132) return 40;
     if (s.found[0]) return -1;
@@ -758,12 +1388,16 @@ function build(id) {
     let d = junk();
     if (k === 40) {
       tray = true;
-      drawerAt = now;
+      drawerAt = performance.now();
       clank(116, 0.35);
       return;
     }
     if (k === 42) {
       closeTray();
+      return;
+    }
+    if (k === 47 || k === 48) {
+      collectTool(k === 47 ? 'tape' : 'poker', a, b);
       return;
     }
     if (k === 46) return;
@@ -772,10 +1406,7 @@ function build(id) {
         item = d.items[j];
       if (!item[0]) {
         d.items.splice(j, 1);
-        d.tool = true;
-        closeTray();
-        clank(650, 0.32);
-        write();
+        collectTool('driver', item[1], item[2]);
         return;
       }
       d.items.push(...d.items.splice(j, 1));
@@ -790,17 +1421,20 @@ function build(id) {
       clank(145, 0.13);
       return;
     }
-    if (k >= 51 && d.tool) {
-      unbolt = k - 51;
-      clickAt = now;
-      d.mask |= 1 << unbolt;
-      clank(445, 0.24);
-      if (d.mask === 15) clank(95, 0.42);
-      write();
-    } else {
-      knock = now;
-      clank(88);
-    }
+    knock = performance.now();
+    clank(88);
+  }
+  function unscrew(a, b) {
+    if (s.found[0]) return;
+    const d = junk();
+    const screw = screws.findIndex(([u, v], i) => !(d.mask & (1 << i)) && Math.hypot(u - a, v - b) <= 11);
+    if (screw < 0) return;
+    unbolt = screw;
+    clickAt = performance.now();
+    d.mask |= 1 << screw;
+    clank(445, 0.24);
+    if (d.mask === 15) clank(95, 0.42);
+    dirty = true;
   }
   function benchMove(d, a, b) {
     if (d.k === 44) {
@@ -831,7 +1465,7 @@ function build(id) {
     return s.blown ? 16 : Math.round(11 * min(1, ratio(1)));
   }
   function heatSeal() {
-    return part(0) ? s.wax : 0;
+    return part(0) && !s.furnaceFree && s.v[2] < 85 ? s.wax : 0;
   }
   function coverHit(a, b) {
     if (!s.found[1] && a >= 225 && a <= 306 && b >= 138 && b <= 193) return 60;
@@ -840,7 +1474,7 @@ function build(id) {
   }
   function grabCover(e, k, a, b) {
     if ((k === 60 && !s.blown) || (k === 61 && heatSeal() > 0)) {
-      s.jolt = now;
+      s.jolt = performance.now();
       s.blocked = k;
       clank(73, 0.24);
       return;
@@ -880,7 +1514,8 @@ function build(id) {
     }
   }
   function cover(t, i) {
-    let j = s.blocked === 59 + i && now - s.jolt < 280 ? Math.round(sin(t * 69) * 2) : 0;
+    const age = performance.now() - s.jolt;
+    let j = s.blocked === 59 + i && age < 280 ? Math.round(sin(age * 0.069) * 2) : 0;
     if (i === 1) {
       let lift = liftHeight(),
         pin = drag?.k === 60 ? drag.pin : 0;
@@ -987,7 +1622,7 @@ function build(id) {
     while (w.fraction >= 1) {
       w.fraction--;
       w.clock++;
-      w.flow += (pos(0) - w.flow) * 0.18;
+      w.flow += (min(1, discharge(0)) - w.flow) * 0.18;
       w.at = (w.at + 1) % 160;
       w.samples[w.at] = w.flow;
     }
@@ -1181,6 +1816,8 @@ function build(id) {
       if (i == 1) {
         B(a - 23, 136, 46, 54, shadow);
         let b = 159 + 21 * v;
+        if (incidentActive('surge') && held !== 1)
+          b += Math.round((3 - (s.faults.surge.repair?.strokes || 0)) * sin(t * 26));
         for (let j = 0; j < 9; j++) {
           let yy = b - 13 - j * 5;
           if (yy < 131) continue;
@@ -1197,6 +1834,13 @@ function build(id) {
           R(xx, 148, 1, 30, rim);
           L(xx - 3, 174, xx, 178, k);
           L(xx + 3, 174, xx, 178, k);
+        }
+      }
+      if (i === 1 && !driven(1) && v > 0.05) {
+        // A weak puff leaks around the handle while the exhaust stays shut.
+        for (let j = 0; j < 8 * v; j++) {
+          const age = (t * 2 + j / 8) % 1;
+          R(a + sin(j * 3) * age * 9, 149 - age * 14, 2, 2, age < 0.4 ? ivory : rim);
         }
       }
       if (i === 1 && s.time - s.steamAt < 0.6) {
@@ -1247,7 +1891,7 @@ function build(id) {
         R(a - w, 136, 2 * w, 2, col);
         R(a - w, 190, 2 * w, 2, col);
       }
-      if ((s.fail[i] > 0 || s.trip === i + 1) && bright && !auto(i)) {
+      if (s.trip === i + 1 && bright && !auto(i)) {
         R(a - w, 136, 2 * w, 2, '#ff5631');
         R(a - w, 190, 2 * w, 2, '#ff5631');
       }
@@ -1262,16 +1906,16 @@ function build(id) {
     return [((e.clientX - r.left) * cv.width) / r.width, ((e.clientY - r.top) * 198) / r.height];
   }
   function release() {
+    if (drag?.k === 20 && s?.faults?.jam?.repair && incidentActive('jam'))
+      s.faults.jam.repair.spring = { at: s.time, angle: 0.44 * Math.tanh(drag.spin) };
     drag = null;
     held = -1;
   }
   function move(e) {
     let [a, b] = point(e);
-    toolX = a;
-    toolY = b;
     hover = hit(e);
     cv.style.cursor =
-      (hover >= 10 && hover <= 12) || hover >= 60 || hover === 45 || hover === 44
+      (hover >= 10 && hover <= 12) || (hover >= 20 && hover <= 24) || hover >= 60 || hover === 45 || hover === 44
         ? drag
           ? 'grabbing'
           : 'grab'
@@ -1285,6 +1929,28 @@ function build(id) {
     if (!drag || drag.id != e.pointerId) return;
     let d = drag,
       i = d.k;
+    if (i === 21 || i === 22 || i === 24) {
+      d.u = a;
+      d.v = b;
+      return;
+    }
+    if (i === 20) {
+      // Crossing the axle cannot produce an artificial half-turn.
+      const radius = Math.hypot(a - 57, b - 58);
+      const angle = Math.atan2(b - 58, a - 57);
+      if (radius > 9 && d.f !== null) {
+        const delta = Math.atan2(sin(angle - d.f), cos(angle - d.f));
+        if (Math.abs(delta) < 2.45) {
+          const before = Math.abs(d.spin);
+          d.spin += delta;
+          if (before < 0.43 && Math.abs(d.spin) >= 0.43)
+            soundAt(0, 350, 0.23, 0.43, 'sawtooth');
+          if (Math.abs(d.spin) >= 0.87 && incidentActive('jam')) freeWheel();
+        }
+      }
+      d.f = radius > 9 ? angle : null;
+      return;
+    }
     if (i >= 10 && i <= 12) return linkMove(d, a, b);
     if (i >= 60) return moveCover(d, a, b);
     if (i >= 40) return benchMove(d, a, b);
@@ -1309,6 +1975,7 @@ function build(id) {
     if (Math.floor(n * 6) != Math.floor(s.open[i] * 6))
       soundAt(i, [260, 790, 114][i], 0.105, 0.62, 'triangle');
     s.open[i] = n;
+    repairTravel(i);
   }
   cv.onpointermove = move;
   cv.onpointerleave = () => (hover = -1);
@@ -1317,6 +1984,14 @@ function build(id) {
     let k = hit(e),
       [a, b] = point(e);
     audio();
+    if (k === 23) return toggleBag();
+    if (k === 21 || k === 22 || k === 24) bagOpen = false;
+    if (k === 20 || k === 21 || k === 22 || k === 24) {
+      cv.setPointerCapture(e.pointerId);
+      const f = Math.hypot(a - 57, b - 58) > 9 ? Math.atan2(b - 58, a - 57) : null;
+      drag = { k, id: e.pointerId, f, spin: 0, u: a, v: b };
+      return;
+    }
     if (k >= 60) return grabCover(e, k, a, b);
     if (k >= 40) return benchDown(e, k, a, b);
     if (k < 0) return;
@@ -1338,7 +2013,7 @@ function build(id) {
       soundAt(k, 160, 0.12);
       return;
     }
-    if (mode != 'run') return;
+    if (mode != 'run' && k !== 12) return;
     if (k >= 10) linkStart(e, k - 10, a, b);
     else if (k < 3) {
       s.ping[k] = s.time + 2;
@@ -1360,6 +2035,7 @@ function build(id) {
             e.type === 'pointerup'
           ) {
             release();
+            startCoast();
             s.off = true;
             s.fast = false;
             s.pumping = [];
@@ -1375,6 +2051,23 @@ function build(id) {
             return;
           }
           if (drag.k >= 40) return benchUp(e);
+          if (drag.k === 21 || drag.k === 22 || drag.k === 24) {
+            const [a, b] = point(e);
+            if (e.type === 'pointerup') {
+              if (drag.k === 24) unscrew(a, b);
+              if (drag.k === 21 && Math.hypot(a - 293, b - 92) <= 16 && s.faults.leak?.repair) {
+                s.faults.leak.repair.applyingTape = true;
+                clank(253, 0.18);
+              }
+              if (drag.k === 22 && a >= 104 && a <= 216 && b >= 90 && b <= 134 &&
+                  s.faults.mud?.repair) {
+                s.faults.mud.repair.pokerPlaced = true;
+                clank(195, 0.23);
+              }
+            }
+            release();
+            return;
+          }
           if (drag.k >= 10) {
             release();
             clank(98);
@@ -1474,7 +2167,7 @@ function build(id) {
     1: '26227',
     2: '61247',
     3: '61216',
-    '↓': '22252',
+    'â†“': '22252',
   };
   function T(a, b, t, k = ivory) {
     [...t].forEach((ch, i) => {
@@ -1498,6 +2191,7 @@ function build(id) {
       h = s.v[0] / 100,
       m = s.v[2] / 100,
       q = s.phase * 2 * pi,
+      wheel = wheelAngle(),
       shake = () => (s.off ? 0 : Math.round((Math.random() - 0.5) * max(0, p - 0.34) * 10)),
       hot = h > 0.83 ? '#fe5925' : h > 0.6 ? '#bb3620' : h > 0.38 ? '#7d3425' : '#453534',
       light = h > 0.8 ? '#ffd478' : h > 0.52 ? '#ef7134' : '#95644a',
@@ -1529,9 +2223,16 @@ function build(id) {
           B(a - 1, b, 12, 12, rust, gold);
         }
       }
-      if (!side && h > 0.48 && pos(0) < 0.1)
+      if (!side && h > 0.48 && discharge(0) < 0.1)
         for (let i = 0; i < (h - 0.48) * 65; i++) R(71 + rnd(41), rnd(90), 1, 2, pickColor());
-      if ((side && p > 0.42) || (side && pos(1) > 0.05))
+      if (!side && !driven(0) && pos(0) > 0.05) {
+        // Water flashes off at the inlet instead of filling the pipe.
+        for (let i = 0; i < 12 * pos(0); i++) {
+          const age = (t * 2 + i / 12) % 1;
+          R(105 + sin(i * 5 + age * 4) * age * 8, 131 - age * 22, 2, 3, age < 0.3 ? lightBlue : rim);
+        }
+      }
+      if (side && (p > 0.42 || discharge(1) > 0.05))
         for (let i = 0; i < 30; i++) {
           let u = (t * 28 + i * 7) % 29;
           R(85 + sin(i * 4 + u * 0.2) * u * 0.6, 29 - u, 2, 2, u < 13 ? '#aba696' : '#555459');
@@ -1542,19 +2243,19 @@ function build(id) {
       b = 58;
     x.drawImage(flywheelAtlas, 0, 0, 61, 61, a - 30, b - 30, 61, 61);
     for (let i = 0; i < 8; i++) {
-      let u = q / 2 + (i * pi) / 4;
+      let u = wheel + (i * pi) / 4;
       L(a - 1, b - 1, a - 1 + 24 * cos(u), b - 1 + 24 * sin(u), steel, 3);
       bolt(a + 26 * cos(u), b + 26 * sin(u));
     }
     x.drawImage(flywheelAtlas, 61, 0, 19, 19, a - 9, b - 9, 19, 19);
-    L(a + cos(q / 2) * 15, b + sin(q / 2) * 15, 103, 63 + 9 * sin(q / 2), black, 6);
-    L(a + cos(q / 2) * 15, b + sin(q / 2) * 15, 103, 63 + 9 * sin(q / 2), rim, 3);
+    L(a + cos(wheel) * 15, b + sin(wheel) * 15, 103, 63 + 9 * sin(wheel), black, 6);
+    L(a + cos(wheel) * 15, b + sin(wheel) * 15, 103, 63 + 9 * sin(wheel), rim, 3);
     B(6, 29, 25, 97);
     R(15, 35, 6, 78, black);
     let y = drag?.k == 3 ? drag.y : mode == 'ready' ? 39 : s.fast ? 109 : 75;
     L(17, 77, 13, y, rim, 4);
     B(2, y - 5, 30, 13, hover == 3 || (mode == 'ready' && flash) ? gold : rust, ivory);
-    T(18, 23, mode == 'ready' ? '↓' : s.fast ? 'III' : 'I', gold);
+    T(18, 23, mode == 'ready' ? 'â†“' : s.fast ? 'III' : 'II', gold);
     if (mode === 'ready') {
       T(17, 43, 'OFF', ivory);
     } else {
@@ -1628,7 +2329,7 @@ function build(id) {
       R(110 + i, 128 - n, 1, 1, '#c18a56');
       if (n > 3) R(110 + i, 130 - n + ((i * 13) % (n - 2)), 1, 1, '#342426');
     }
-    if (pos(1) > 0.05) for (let i = 0; i < 19; i++) R(175 + rnd(33), 103 + rnd(22), 3, 3, '#9b6946');
+    if (discharge(1) > 0.05) for (let i = 0; i < 19; i++) R(175 + rnd(33), 103 + rnd(22), 3, 3, '#9b6946');
     if (pos(2) > 0.05) for (let i = 0; i < 98; i++) R(111 + rnd(97), 126 - rnd(13), 2, 3, pickColor());
     T(160, 120, 'FOSSE', m > 0.75 && flash ? '#ff5926' : ivory);
 
@@ -1644,15 +2345,20 @@ function build(id) {
     drawGate(x, s, 94, 564, t);
     x.restore();
     parts(t);
-    drawBench(t);
+    if (s.steamFlow > 0.015 && !s.off) {
+      for (let j = 0; j < Math.ceil(16 * s.steamFlow); j++) {
+        const rise = (t * 35 + j * 7) % 29;
+        R(99 + sin(j * 7 + rise * 0.17) * (2 + rise * 0.2), 80 - rise, 2, 2,
+          rise < 12 ? '#ecffff' : '#9eb6bd');
+      }
+    }
+    drawIncidents();
+    drawTape();
+    drawBench();
     if (s.trip && !tray) {
       B(138, 45, 44, 21, shadow);
       T(160, 59, 'H.S.', flash ? gold : ivory);
       R(12, 117, 11, 4, blood);
-    }
-    if (s.fail[0] > 0 && flash) {
-      R(0, 0, 320, 2, '#aa311a');
-      R(0, 160, 320, 2, '#aa311a');
     }
   }
   function pickColor() {
@@ -1665,12 +2371,21 @@ function build(id) {
     if (a >= 320) return -1;
     let extra = drawerHit(a, b);
     if (extra >= 0) return extra;
+    if (mode === 'run') {
+      if (incidentActive('jam') && Math.hypot(a - 57, b - 58) <= 34) return 20;
+
+    }
+    if (bagHit(a, b)) return 23;
+    if (net.tools.driver && !s.found[0] && toolSlot(a, b, 221)) return 24;
+    if (net.tools.tape && !s.faults.leak?.repair?.applyingTape && toolSlot(a, b, 281)) return 21;
+    if (net.tools.poker && !s.faults.mud?.repair?.pokerPlaced && toolSlot(a, b, 251)) return 22;
     let lid = coverHit(a, b);
     if (lid >= 0) return lid;
+    if ((s.coast || mode === 'run') && part(2) && !auto(2) &&
+        a >= 174 && a <= 212 && b >= 82 && b <= 111) return 12;
     if (mode == 'run') {
       if (part(1) && !auto(1) && a >= 221 && a <= 296 && b >= 99 && b <= 133) return 11;
       if (part(0) && !auto(0) && Math.abs(a - 57) < 25 && Math.abs(b - 58) < 16) return 10;
-      if (part(2) && !auto(2) && a >= 181 && a <= 205 && b >= 90 && b <= 134) return 12;
     }
     if (a < 34 && b < 134) return 3;
     if (mode == 'run' && b >= 134)
@@ -1679,122 +2394,24 @@ function build(id) {
   }
   keyDown = (e) => {
     if (drag || e.repeat || e.ctrlKey || e.altKey) return;
-    if ($('dev').style.display == 'block') {
-      if (e.key == 'Escape') closeDev();
-      return;
-    }
     if (tray) return;
     if (e.code == 'Space') {
       e.preventDefault();
       lever();
     }
     if (e.key == 'p' || e.key == 'Escape') pause();
-    if (e.key == 'd') edit();
+    if (e.key == 'd') openDev();
     if (mode == 'run' && /^(Digit|Numpad)[123]$/.test(e.code)) {
       let j = +e.code.slice(-1) - 1;
       if (s.found[j] && !auto(j)) held = j;
     }
   };
   keyUp = (e) => {
-    if (/^(Digit|Numpad)[123]$/.test(e.code) && held == +e.code.slice(-1) - 1) held = -1;
+    if (/^(Digit|Numpad)[123]$/.test(e.code) && held == +e.code.slice(-1) - 1) {
+      held = -1;
+    }
   };
 
-  function edit() {
-    openDev();
-  }
-  function startDev() {
-    draft = copy(c);
-    $('dev').style.display = 'block';
-    $('note').textContent = '';
-    $('dev').querySelector('p').textContent = help;
-    list();
-    renderEditor();
-  }
-  function closeDev() {
-    hideDev();
-  }
-  function apply(fresh) {
-    if (!valid(draft)) return;
-    if (lung) {
-      c = copy(draft);
-      closeDev();
-      if (fresh) reset();
-      else lungUI();
-      return;
-    }
-    if (mixing) {
-      let diff = c.g[0] != draft.g[0];
-      c = copy(draft);
-      closeDev();
-      if (diff || fresh || s.flush) reset();
-      else mixUI();
-      return;
-    }
-    c = copy(draft);
-    closeDev();
-    if (fresh || JSON.stringify(s.parts) != JSON.stringify(c.m)) reset();
-    else {
-      s.event = null;
-      s.next = s.time + c.g[13];
-      ui();
-    }
-  }
-  function addPart() {
-    draft.m.push(copy(base.m.find((m) => !draft.m.some((r) => r[3] == m[3]))));
-    renderEditor();
-  }
-  function renderEditor() {
-    let html = '';
-    for (let k in labels) {
-      html += '<h3>' + titles[k] + '</h3>';
-      let rows = k == 'g' ? [draft.g] : draft[k];
-      rows.forEach((row, i) => {
-        html +=
-          '<details ' +
-          (k == 'g' ? 'open' : '') +
-          '><summary>' +
-          (k == 'g' ? 'Paramètres' : esc(row[0])) +
-          '</summary>' +
-          row
-            .map(
-              (v, j) =>
-                '<label>' +
-                labels[k][j] +
-                '<input ' +
-                (typeof v == 'number' ? 'type=number step=any' : '') +
-                ' value="' +
-                esc(v) +
-                '" oninput="draft.' +
-                k +
-                (k == 'g' ? '' : '[' + i + ']') +
-                '[' +
-                j +
-                "]=this.type==='number'?this.valueAsNumber:this.value\"></label>",
-            )
-            .join('') +
-          (k == 'g'
-            ? ''
-            : '<button onclick="draft.' +
-              k +
-              '.splice(' +
-              i +
-              ',1);renderEditor()">Supprimer</button>') +
-          '</details>';
-      });
-      if (k == 'm') {
-        if (draft.m.length < 3) html += '<button onclick="addPart()">+ Ajouter</button>';
-      } else if (k != 'g')
-        html +=
-          '<button onclick="draft.' +
-          k +
-          ".push(['Nouveau',...Array(" +
-          (labels[k].length - 1) +
-          ').fill(' +
-          (k == 'm' ? 1 : 0) +
-          ')]);renderEditor()">+ Ajouter</button>';
-    }
-    $('form').innerHTML = html;
-  }
   function valid(d) {
     if (lung) return lungValid(d);
     if (mixing) {
@@ -1824,18 +2441,17 @@ function build(id) {
           );
         })
       ) {
-        $('note').textContent =
-          'Vérifie les débits entiers de 1 à 8, leur valeur commune et la capacité (36 par tiers maximum).';
         return false;
       }
       return true;
     }
     try {
-      for (let k in labels) {
+      const lengths = { g: base.g.length, m: base.m[0].length, e: base.e[0].length };
+      for (let k in lengths) {
         if (!Array.isArray(d[k])) throw 0;
         for (let row of k == 'g' ? [d.g] : d[k])
           if (
-            row.length !== labels[k].length ||
+            row.length !== lengths[k] ||
             !row.every((v, i) =>
               !i && k != 'g' ? typeof v == 'string' && v.trim() : Number.isFinite(v),
             )
@@ -1857,65 +2473,9 @@ function build(id) {
         throw 0;
       return true;
     } catch {
-      $('note').textContent =
-        'Profil invalide. Vérifie les champs (un mécanisme par type, seuil bas inférieur au haut, maximum 100).';
       return false;
     }
   }
-  function list() {
-    try {
-      $('profiles').innerHTML = Object.keys(localStorage)
-        .filter((k) => k.startsWith(lung ? 'air003:' : mixing ? 'mix005:' : 'mue005:'))
-        .map((k) => '<option value="' + esc(k.slice(7)) + '">' + esc(k.slice(7)) + '</option>')
-        .join('');
-    } catch {}
-  }
-  function save() {
-    if (!valid(draft)) return;
-    $('nameP').value = $('nameP').value.trim() || 'Essai 1';
-    try {
-      localStorage.setItem(
-        (lung ? 'air003:' : mixing ? 'mix005:' : 'mue005:') + $('nameP').value,
-        JSON.stringify(draft),
-      );
-      list();
-      $('profiles').value = $('nameP').value;
-      $('note').textContent = 'Profil enregistré localement.';
-    } catch {
-      $('note').textContent = 'Stockage bloqué. Exporte en JSON.';
-    }
-  }
-  function load(raw) {
-    try {
-      let d = JSON.parse(raw);
-      if (valid(d)) {
-        draft = d;
-        renderEditor();
-        $('note').textContent = 'Profil chargé dans le brouillon.';
-      }
-    } catch {
-      $('note').textContent = 'JSON illisible';
-    }
-  }
-  function restore() {
-    $('nameP').value = $('profiles').value;
-    load(
-      localStorage.getItem((lung ? 'air003:' : mixing ? 'mix005:' : 'mue005:') + $('profiles').value),
-    );
-  }
-  let importFile = async (e) => {
-    if (e.target.files.length) load(await e.target.files[0].text());
-    e.target.value = '';
-  };
-  function download() {
-    if (!valid(draft)) return;
-    let a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)]));
-    a.download = lung ? 'souffle.json' : mixing ? 'goupille.json' : 'pression.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  }
-
   const fluids = $('art-fluides');
   const swatchCanvas = document.createElement('canvas');
   swatchCanvas.width = 32;
@@ -1964,9 +2524,50 @@ function build(id) {
   function cap() {
     return 3 * c.g[0];
   }
-  // II · La Goupille
+  // II Â· La Goupille
+  function mixerSolution(settings) {
+    let solution;
+    for (let turn = 0; turn <= 4; turn++) {
+      for (let weight = 0; weight <= 3; weight++) {
+        for (let mask = 1; mask <= 7; mask++) {
+          const values = mixFlows(settings, turn, [1, 2, 4].map((bit) => !!(mask & bit)), weight);
+          if (values[0] !== values[1] || values[1] !== values[2]) continue;
+          if (solution) return null;
+          solution = { turn, weight, mask };
+        }
+      }
+    }
+    return solution;
+  }
+  function randomMixerSettings() {
+    const previous = mixerSolution(c.g);
+    const candidates = new Map();
+    for (let high = 4; high <= 8; high++)
+      for (let low = 1; low < high; low++)
+        for (const branches of [[1, 2, 3], [1, 2, 4], [1, 3, 4], [2, 1, 3], [2, 4, 1], [3, 1, 2], [4, 2, 1]])
+          for (let speed = 4; speed <= 8; speed++) {
+            const settings = [...base.g];
+            settings.splice(1, 7, high, low, ...branches, speed, 1 + Number(speed >= 7));
+            const solution = mixerSolution(settings);
+            if (!solution || !solution.turn || !solution.weight || solution.mask === 7) continue;
+            const key = JSON.stringify(solution);
+            if (previous && key === JSON.stringify(previous)) continue;
+            if (!candidates.has(key)) candidates.set(key, []);
+            candidates.get(key).push(settings);
+          }
+    const variants = [...candidates.values()];
+    const profiles = variants[rnd(variants.length)];
+    const settings = profiles[rnd(profiles.length)];
+    settings[0] = 10 + rnd(5);
+    return settings;
+  }
+  const runoff = [];
+  let previousCrank = 0, pendingWater = 0;
   function mixReset() {
+    runoff.length = 0;
+    previousCrank = pendingWater = 0;
     release();
+    if (!demo) c = { g: randomMixerSettings() };
     mode = 'run';
     s = {
       q: [0, 0, 0],
@@ -1998,13 +2599,15 @@ function build(id) {
     $('over').hidden = true;
     mixUI();
   }
-  function flows() {
-    let a = c.g;
+  function mixFlows(settings, turn, route, weight) {
     return [
-      a[1] - (Math.round(s.turn) * (a[1] - a[2])) / 4,
-      s.route.reduce((n, x, i) => n + (x ? a[3 + i] : 0), 0),
-      a[6] - s.weight * a[7],
+      settings[1] - (Math.round(turn) * (settings[1] - settings[2])) / 4,
+      route.reduce((n, on, i) => n + (on ? settings[3 + i] : 0), 0),
+      settings[6] - weight * settings[7],
     ];
+  }
+  function flows() {
+    return mixFlows(c.g, s.turn, s.route, s.weight);
   }
   function full() {
     return volume() + 1e-7 >= cap();
@@ -2174,16 +2777,12 @@ function build(id) {
     };
     cv.onpointercancel = cv.onlostpointercapture = () => release();
     keyDown = (e) => {
-      if ($('dev').style.display == 'block') {
-        if (e.key == 'Escape') closeDev();
-        return;
-      }
       if (e.repeat) return;
       if (e.key == 'p' || e.key == 'Escape') pause();
-      if (e.key == 'd') edit();
+      if (e.key == 'd') openDev();
     };
   }
-  // La cuve contient une file de volumes successifs. Le trop-plein évacue le plus ancien.
+  // La cuve contient une file de volumes successifs. Le trop-plein Ã©vacue le plus ancien.
   function throughput() {
     return min(limit(1), (flows().reduce((a, b) => a + b) * c.g[9] * net.input) / 8);
   }
@@ -2280,7 +2879,54 @@ function build(id) {
       s.iris = min(1, (s.iris || 0) + dt);
     } else s.iris = max(0, (s.iris || 0) - dt * 2);
   }
+  function drainWater(dt) {
+    const travel = (s.crank - previousCrank) * c.g[10];
+    previousCrank = s.crank;
+    if (s.flush) {
+      const total = s.before.reduce((sum, amount) => sum + amount, 0);
+      pendingWater += 240 * total / cap() * min(dt, s.flush) / c.g[8];
+      while (pendingWater >= 1) {
+        pendingWater--;
+        const pick = rnd(total);
+        const color = pick < s.before[0] ? 0 : pick < s.before[0] + s.before[1] ? 1 : 2;
+        const spread = rnd(14) - 7;
+        runoff.push({ x: 162 + spread, y: 145, vx: spread, vy: 55 + rnd(50), color,
+          radius: 1 + Math.round(rnd(1)), phase: 'fall' });
+      }
+      if (runoff.length > 420) runoff.splice(0, runoff.length - 420);
+    }
+    for (let i = runoff.length - 1; i >= 0; i--) {
+      const drop = runoff[i];
+      if (drop.phase === 'belt') {
+        drop.x -= travel;
+        if (drop.x < 68 || drop.x > 214) {
+          drop.x = max(68, min(214, drop.x));
+          drop.phase = 'drip';
+          drop.vy = 23;
+          drop.vx = drop.x < 100 ? -17 : 17;
+        }
+        continue;
+      }
+      drop.vy += 520 * dt;
+      drop.x += drop.vx * dt;
+      drop.y += drop.vy * dt;
+      if (drop.phase === 'drip') {
+        if (drop.y > 201) runoff.splice(i, 1);
+      } else if (drop.y >= 185) {
+        drop.y = 185;
+        if (drop.phase === 'fall') {
+          drop.phase = 'splash';
+          drop.vy = -25 - rnd(68);
+          drop.vx = (drop.x < 162 ? -1 : 1) * (18 + rnd(100));
+        } else {
+          drop.phase = 'belt';
+          drop.y -= rnd(2);
+        }
+      }
+    }
+  }
   function mixTick(dt) {
+    drainWater(dt);
     s.time += dt;
     s.bell = max(0, s.bell - dt);
     mechanism(dt);
@@ -2322,16 +2968,65 @@ function build(id) {
     R(a, b + 1, l, 4, col);
     R(a, b + 1, l, 1, rim);
   }
+  const pipeStreams = new Map();
+  function pipeWater(a, b, length, width, color, flow, t, vertical = false, direction = 1) {
+    const key = a + b * 320;
+    if (!pipeStreams.has(key)) pipeStreams.set(key, { time: t, drops: [], supply: 0 });
+    const stream = pipeStreams.get(key);
+    const elapsed = t - stream.time;
+    stream.time = t;
+    if (elapsed < 0 || elapsed > .4) stream.drops.length = 0;
+    const dt = min(.08, max(0, elapsed));
+    const speed = 26 + 10 * flow;
+    const running = net.input && !s.flush && !s.win && flow > 0;
+    if (running) stream.supply += dt * speed * .74;
+    while (stream.supply >= 1) {
+      stream.supply--;
+      stream.drops.push({
+        distance: 0, offset: rnd(width - 1), drift: rnd(30) - 15,
+        speed: speed * (.8 + rnd(.4)), radius: width * (.16 + rnd(.23)),
+      });
+    }
+    x.save();
+    x.beginPath();
+    x.rect(a, b, vertical ? width : length, vertical ? length : width);
+    x.clip();
+    R(a, b, vertical ? width : length, vertical ? length : width, '#10191d');
+    for (let i = stream.drops.length - 1; i >= 0; i--) {
+      const drop = stream.drops[i];
+      drop.distance += dt * drop.speed;
+      if (drop.distance > length + width) {
+        stream.drops.splice(i, 1);
+        continue;
+      }
+      if (!vertical) drop.drift += dt * 56;
+      drop.offset += dt * drop.drift;
+      if (drop.offset < 0 || drop.offset > width - 1) {
+        drop.offset = min(width - 1, max(0, drop.offset));
+        drop.drift *= -.84;
+      }
+      const along = direction > 0 ? drop.distance : length - drop.distance;
+      const px = a + (vertical ? drop.offset : along);
+      const py = b + (vertical ? along : drop.offset);
+      const radius = max(1, Math.round(drop.radius));
+      O(px, py, radius + 1, depth[color]);
+      O(px, py, radius, palette[color]);
+      if (radius >= 2 && drop.drift < 0) R(px - 1, py - 1, 1, 1, glints[color]);
+    }
+    R(a, b, vertical ? 1 : length, vertical ? length : 1, '#ffffff28');
+    x.restore();
+  }
   function pipes(t, rates) {
     for (let i = 0; i < 3; i++) {
-      let b = [30, 69, 137][i];
-      shaft(87, b, 29, depth[i]);
-      if (rates[i])
-        for (let n = 0; n < 3; n++) R(90 + ((t * 9 * rates[i] + n * 9) % 25), b + 2, 3, 2, palette[i]);
+      const b = [27, 63, 130][i];
+      R(99, b - 3, 17, 12, black);
+      R(99, b - 2, 17, 10, steel);
+      pipeWater(99, b - 1, 17, 8, i, rates[i], t);
     }
     B(3, 3, 100, 55);
     R(6, 6, 94, 48, shadow);
     shaft(7, 27, 93, depth[0]);
+    pipeWater(7, 28, 93, 4, 0, rates[0], t);
     symbol(0, 12, 12, palette[0]);
     let f = pi + s.turn * 0.82 + (s.bell ? sin(t * 60) * 0.08 : 0);
     O(42, 30, 22, black);
@@ -2380,6 +3075,7 @@ function build(id) {
     R(6, 62, 94, 51, '#101e22');
     symbol(1, 11, 68, palette[1]);
     shaft(17, 63, 80, depth[1]);
+    pipeWater(17, 64, 80, 4, 1, rates[1], t);
     shaft(12, 104, 86, steel);
     for (let j = 0; j < 3; j++) {
       let a = 21 + 30 * j,
@@ -2389,7 +3085,7 @@ function build(id) {
       B(a - 5, 64, 11, 12);
       for (let n = 0; n < c.g[3 + j]; n++) R(a - 2 + 2 * n, 67, 1, 6, palette[1]);
       R(a - 2, 76, c.g[3 + j] + 1, 12, depth[1]);
-      for (let m = 0; m < 3; m++) R(a, 76 + ((m * 4 + t * 26) % 12), 1, 2, glints[1]);
+      pipeWater(a - 2, 76, 12, c.g[3 + j] + 1, 1, rates[1], t, true);
       L(a, 88, a + d * 9, 99, palette[1], 2);
       L(a - 7, 88 - d * 5, a + 7, 88 + d * 5, k, 3);
       O(a, 89, 4, black);
@@ -2410,11 +3106,8 @@ function build(id) {
     R(97, 46, 3, 67, depth[1]);
     R(69, 53, 30, 2, depth[1]);
     if (routed) {
-      for (let j = 0; j < routed * 7; j++) {
-        let off = (j * 19 + t * 62) % 156;
-        if (off < 87) R(11 + off, 112, 3, 1, glints[1]);
-        else R(98, 112 - (off - 87), 1, 3, glints[1]);
-      }
+      pipeWater(11, 111, 86, 3, 1, rates[1], t);
+      pipeWater(97, 46, 68, 3, 1, rates[1], t, true, -1);
     }
     for (let j = 0; j < 3; j++) {
       let a = 69 + j * 10;
@@ -2428,6 +3121,7 @@ function build(id) {
     B(17, yy - 5, 12, 31, depth[2]);
     R(20, yy, 5, 19, palette[2]);
     shaft(31, 130, 68, depth[2]);
+    pipeWater(31, 131, 68, 4, 2, rates[2], t);
     L(20, yy, 96, scaleY(3), black, 5);
     L(20, yy, 96, scaleY(3), rim, 3);
     L(52, 142, 40, 161, steel, 4);
@@ -2475,11 +3169,6 @@ function build(id) {
     R(152, 141, 21, 32, '#10232c');
     for (let i = 0; i < 2; i++) R(153 + i * 17, 141, 1, 31, '#749eac');
     let gate = s.flush ? min(1, s.flush * 6) : s.track > 0 && s.track < 0.35 ? 1 : 0;
-    for (let j = 0; j < 6; j++)
-      if (gate) {
-        let b = 142 + ((t * 78 + j * 6) % 30);
-        R(155 + j * 3, b, 2, 4, glints[j % 3]);
-      }
     let gap = Math.round(gate * 10);
     B(150 - gap, 140, 13, 6);
     B(162 + gap, 140, 13, 6);
@@ -2517,6 +3206,14 @@ function build(id) {
       }
       bolt(a, b);
     }
+    for (const drop of runoff) {
+      const resting = drop.phase === 'belt';
+      const r = drop.radius;
+      O(drop.x, drop.y, resting ? r + 1 : r, depth[drop.color], resting ? 1 : r);
+      O(drop.x, drop.y - 1, r, palette[drop.color], 1);
+      if (r === 2) R(drop.x - 1, drop.y - 2, 1, 1, glints[drop.color]);
+    }
+    for (const edge of [153, 170]) R(edge, 146, 1, 24, '#b8e3ee65');
     O(241, 172, 17, black);
     O(241, 172, 15, loaded ? gold : rim);
     O(241, 172, 13, black);
@@ -2589,6 +3286,53 @@ function build(id) {
     }
   }
 
+  // Le trop-plein tombe dans un regard commun. Les gouttes conservent
+  // leur vitesse entre les images et rebondissent contre les parois.
+  const overflowDrops = [];
+  let overflowTime = 0, overflowSupply = 0;
+  function overflowGlass(t) {
+    const dt = Math.max(0, Math.min(.08, t - overflowTime));
+    if (t < overflowTime || t - overflowTime > .4) overflowDrops.length = 0;
+    overflowTime = t;
+    const flow = !s.flush && full() && !s.win ? Math.min(1, throughput() / 4) : 0;
+    overflowSupply += dt * flow * 195;
+    const ratio = s.slugs[0]?.ratio || [1/3, 1/3, 1/3];
+    while (overflowSupply >= 1) {
+      overflowSupply--;
+      const pick = Math.random();
+      const color = pick < ratio[0] ? 0 : pick < ratio[0] + ratio[1] ? 1 : 2;
+      overflowDrops.push({ x: 225 + sin(t * 9) * 2 + rnd(2), y: 33,
+        vx: rnd(52) - 26, vy: 24 + rnd(29), radius: 1.6 + rnd(1.3), color });
+    }
+    if (!flow && !overflowDrops.length) return;
+    B(218, 29, 13, 118, shadow);
+    x.save();
+    x.beginPath();
+    x.rect(220, 32, 10, 112);
+    x.clip();
+    R(220, 32, 10, 112, '#10191d');
+    for (let i = overflowDrops.length - 1; i >= 0; i--) {
+      const d = overflowDrops[i];
+      d.vy += 360 * dt;
+      d.y += d.vy * dt;
+      d.x += d.vx * dt;
+      if (d.x < 221 || d.x > 228) {
+        d.x = Math.min(228, Math.max(221, d.x));
+        d.vx *= -.72;
+      }
+      if (d.y > 148) {
+        overflowDrops.splice(i, 1);
+        continue;
+      }
+      const r = Math.round(d.radius);
+      O(d.x, d.y, r, depth[d.color], r + 1);
+      O(d.x, d.y + .5, r, palette[d.color], r);
+      if (r === 3) R(d.x - 1, d.y - 1, 1, 1, glints[d.color]);
+    }
+    R(220, 32, 1, 112, '#ffffff28');
+    x.restore();
+  }
+
   function mixDraw() {
     let t = s.time,
       v = volume() / cap(),
@@ -2626,9 +3370,20 @@ function build(id) {
       if (net.input && rates[i] && !s.win && !s.flush) {
         let y = max(38, 141 - h),
           w = max(1, Math.round(rates[i]));
-        R(a - Math.floor(w / 2), 33, w, y - 33, palette[i]);
-        for (let k = 0; k < 8; k++) R(a, 33 + ((s.pumped * 4 + k * 16) % (y - 33)), 1, 3, glints[i]);
-        for (let n = 0; n < 6; n++) R(a + rnd(11) - 5, y - rnd(6), 2, 2, glints[i]);
+        for (let row = 33; row < y; row++) {
+          const fall = row - 33;
+          const phase = t * 14 - Math.sqrt(fall) * 2.4 + i * 2;
+          const center = a + Math.round(sin(phase) * Math.min(2, fall / 15));
+          const width = Math.max(1, Math.round(w * (.72 + .26 * sin(phase + 1))));
+          R(center - Math.floor(width / 2), row, width, 1, palette[i]);
+          if (width > 1 && sin(phase * 2) > .54) R(center, row, 1, 1, glints[i]);
+        }
+        for (let n = 0; n < 7; n++) {
+          const age = (t * (4 + rates[i] * .4) + n * .137) % 1;
+          const dx = (n % 2 ? -1 : 1) * (2 + n % 4) * age * 1.8;
+          const dy = (18 + n * 2) * age * (1 - age);
+          R(a + dx, y - dy, age < .45 ? 2 : 1, 1, age < .5 ? glints[i] : palette[i]);
+        }
       }
     }
     R(127, 36, 2, 100, '#d7f0e838');
@@ -2647,12 +3402,6 @@ function build(id) {
       let a = [127, 140, 196][j];
       O(a, 148, 4, black);
       O(a, 148, 2, Math.abs(s.q[j] - c.g[0]) < 1e-5 ? mint : s.q[j] > c.g[0] ? '#ff3e37' : steel);
-    }
-    if (full() && !s.win) {
-      for (let j = 0; j < 3; j++) {
-        R(221 + j * 3, 34, 2, 110, depth[j]);
-        R(221 + j * 3, 34 + ((t * 28 * rates[j]) % 103), 2, 6, palette[j]);
-      }
     }
     if (s.flush) {
       for (let i = 0; i < 3; i++) {
@@ -2700,27 +3449,12 @@ function build(id) {
     B(270, 150 + 24 * s.drain, 40, 13, blood, '#ff8366');
     for (let a of [274, 305]) bolt(a, 156 + 24 * s.drain);
     brassPath(t, h);
-    if (s.drain < 0.5) T(290, 185, '↓', full() ? '#ff6745' : gold);
-    if (s.flush || (full() && !s.win))
-      for (let i = 0; i < 7; i++)
-        R(222 + (i % 3) * 3, 35 + ((s.pumped * 3 + i * 18) % 106), 2, 3, glints[i % 3]);
+    if (s.drain < 0.5) T(290, 185, 'â†“', full() ? '#ff6745' : gold);
+    overflowGlass(t);
     for (let n = 0; n < 18; n++) R(123 + n * 5, 10, 4, 3, s.sync * 18 > n ? mint : shadow);
   }
   const lungBase = { g: [2.15, 30, 16, 75, 3, 4, 50, 12, 42, 100, 170] };
-  const lungNames = [
-    'Durée du cycle (s)',
-    'Air par course (%)',
-    'Consommation par cycle (%)',
-    'Fuite (%)',
-    'Cycles pour ouvrir le carter',
-    'Cycles autonomes requis',
-    'Seuil de départ (%)',
-    'Vitesse de retour du soufflet',
-    'Grande poulie (%)',
-    'Poulie moyenne (%)',
-    'Petite poulie (%)',
-  ];
-  // III · Second souffle
+  // III Â· Second souffle
   function lungValid(d) {
     let a = d?.g;
     if (
@@ -2742,8 +3476,6 @@ function build(id) {
       a.slice(8).some((v) => efficiency(v) * a[1] > a[2] + 2)
     )
       return true;
-    $('note').textContent =
-      'Réglages incompatibles. Garde au moins une poulie qui fournit plus d’air que la consommation. Les deux compteurs acceptent de 1 à 8 cycles.';
     return false;
   }
   function efficiency(v) {
@@ -2751,6 +3483,15 @@ function build(id) {
   }
   function lungReset() {
     release();
+    if (!demo || location.hash === '#machine3') {
+      const previous = c.g.indexOf(100, 8) - 8;
+      const positions = [0, 1, 2].filter((slot) => slot !== previous);
+      const slot = positions[rnd(positions.length)];
+      const ratios = rnd(2) ? [42, 170] : [170, 42];
+      ratios.splice(slot, 0, 100);
+      c = { g: [...base.g.slice(0, 8), ...ratios] };
+      c.g[2] = 17 + rnd(4);
+    }
     mode = 'run';
     s = {
       kick: 0,
@@ -2770,6 +3511,8 @@ function build(id) {
       cycles: 0,
       doors: 0,
       chain: 0,
+      heavyLoad: false,
+      loadPosition: 0,
       hand: 0,
       blink: 0,
       pulse: 0,
@@ -2792,13 +3535,26 @@ function build(id) {
     [293, 148, 15, 0],
   ];
   function driveRatio() {
-    return s.gear < 0 ? 0 : c.g[8 + shafts[s.gear][3]];
+    if (s.gear < 0) return 0;
+    const ratio = c.g[8 + shafts[s.gear][3]];
+    return s.heavyLoad ? min(200, ratio * (100 / 42)) : ratio;
   }
   function sealX() {
     return 51 + s.sleeve * 51;
   }
-  function sealed() {
+  function plugAligned() {
     return Math.abs(sealX() - 91) < 5;
+  }
+  function sealed() {
+    return plugAligned() && (drag?.type === 'sleeve' || s.plugGrip > 0 || s.plugTaped);
+  }
+  function updatePlug(dt) {
+    if (s.plugTaped || drag?.type === 'sleeve') return;
+    if (s.plugGrip > 0) {
+      s.plugGrip = max(0, s.plugGrip - dt);
+      if (!s.plugGrip) clank(92, 0.22);
+    } else s.sleeve = max(0, s.sleeve - dt * 1.8);
+    s.tapeBlow = max(0, (s.tapeBlow || 0) - dt);
   }
   function lungUI() {}
   function pumpY() {
@@ -2806,6 +3562,8 @@ function build(id) {
   }
   function beltPoint() {
     if (drag?.type == 'belt') return [drag.x, drag.y];
+    if (s.selector && s.gear >= 0)
+      return [s.selectorX ?? shafts[s.gear][0], 148];
     return s.gear < 0 ? [261, 111] : shafts[s.gear];
   }
   function nearest(a, b) {
@@ -2814,9 +3572,11 @@ function build(id) {
   function lungLocate(a, b) {
     if (mode != 'run' || s.win) return '';
     if (a < 92 && a > 6 && b >= pumpY() - 16 && b <= 155) return 'pump';
-    if (closeTo(a, b, sealX(), 33, 15)) return 'sleeve';
+    if (bagHit(a, b)) return 'bag';
+    if (net.tools.tape && !s.plugTaped && toolSlot(a, b, 281)) return 'tape';
+    if (!s.plugTaped && closeTo(a, b, sealX(), 33, 15)) return 'sleeve';
     if (
-      s.doors > 0.96 &&
+      !s.selector && s.doors > 0.96 &&
       (closeTo(a, b, ...beltPoint().slice(0, 2), 19) ||
         (s.gear >= 0 && (nearest(a, b) >= 0 || (a > 228 && b >= 87 && b <= 145))))
     )
@@ -2841,6 +3601,8 @@ function build(id) {
       let [a, b] = point(e),
         type = lungLocate(a, b);
       if (!type) return;
+      if (type === 'bag') return toggleBag();
+      if (type === 'tape') bagOpen = false;
       if (type == 'rotor') {
         s.clack = 0.55;
         soundAt(1, 110, 0.25);
@@ -2912,7 +3674,21 @@ function build(id) {
     cv.onpointerup = (e) => {
       if (!drag || drag.id !== e.pointerId) return;
       let [a, b] = point(e);
-      if (drag.type == 'sleeve' && sealed()) s.sleeve = 40 / 51;
+      if (drag.type === 'sleeve' && plugAligned()) {
+        s.sleeve = 40 / 51;
+        s.plugGrip = 2.8;
+      }
+      if (drag.type === 'tape' && closeTo(a, b, 91, 33, 16)) {
+        if (sealed()) {
+          s.plugTaped = true;
+          s.looseTape = false;
+          clank(290, 0.3);
+          write();
+        } else {
+          s.looseTape = true;
+          clank(217, 0.14);
+        }
+      }
       if (drag.type == 'belt') {
         s.gear = nearest(a, b);
         if (s.gear >= 0) {
@@ -2927,13 +3703,9 @@ function build(id) {
     };
     cv.onpointercancel = cv.onlostpointercapture = () => release();
     keyDown = (e) => {
-      if ($('dev').style.display == 'block') {
-        if (e.key == 'Escape') closeDev();
-        return;
-      }
       if (e.repeat) return;
       if (e.key == 'p' || e.key == 'Escape') pause();
-      if (e.key == 'd') edit();
+      if (e.key == 'd') openDev();
     };
   }
   function compress(d, hand) {
@@ -2942,7 +3714,17 @@ function build(id) {
     if (change <= 0) return;
     let g = c.g,
       push = (net.stock > 0 || net.serum > 0 ? 1 : 0) * change * g[1] * (sealed() ? 1 : 1 - g[3] / 100);
-    s.air = min(100, s.air + push);
+    // The unsecured joint cannot hold working pressure, even with repeated strokes.
+    if (ac && push > 0 && d >= .12 && d - change < .12) {
+      workshopVoice(master, 'air', (hand ? 1.04 : 1.29) + Math.random() * .08, sealed() ? .76 : 1.12);
+    }
+    if (push > 0 && s.looseTape) {
+      s.looseTape = false;
+      s.tapeBlow = 0.65;
+      soundAt(0, 780, 0.35, 0.65, 'triangle');
+    }
+    const pressureLimit = s.plugTaped ? 100 : g[6] * 0.55;
+    s.air = min(pressureLimit, s.air + push);
     s.jet = min(1, s.jet + change * 3);
     if (!sealed()) s.leak = min(1, s.leak + change * 4);
     if (hand) {
@@ -2952,11 +3734,43 @@ function build(id) {
     } else s.delivered += push;
     if (d >= 0.9 && d - change < 0.9) thud(96, 0.25);
   }
+  function lungNoise(frequency, endFrequency, duration, volume, resonance = 0.8) {
+    if (!ac || !audioOn || !sound || active !== id || paused) return;
+    const time = ac.currentTime;
+    const source = ac.createBufferSource();
+    const filter = ac.createBiquadFilter();
+    const gain = ac.createGain();
+    source.buffer = machineNoise;
+    filter.type = 'bandpass';
+    filter.Q.value = resonance;
+    filter.frequency.setValueAtTime(frequency, time);
+    filter.frequency.exponentialRampToValueAtTime(endFrequency, time + duration);
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(volume, time + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(time);
+    source.stop(time + duration);
+  }
+  function loadImpact() {
+    s.loadImpact = 0.8;
+    lungNoise(480, 105, 0.5, 3.2);
+    lungNoise(2750, 580, 0.29, 2.4, 2);
+    clank(77, 0.52);
+  }
   function lungTick(dt) {
     let g = c.g;
     s.time += dt;
     for (let k of ['hand', 'clack', 'pulse', 'leak', 'jet', 'blink', 'spark'])
       s[k] = max(0, s[k] - dt * 1.65);
+    if (s.selector && s.time >= s.loadAgainAt) {
+      s.heavyLoad = !s.heavyLoad;
+      if (s.heavyLoad) loadImpact();
+      s.gear = s.heavyLoad ? s.heavyGear : s.lightGear;
+      s.loadAgainAt = s.time + g[0] * 5;
+      s.delivered = 0;
+      clank(285, 0.3);
+    }
     let live = s.air > 0,
       pace = live ? 1 : 0;
     s.phase += (dt * pace) / g[0];
@@ -2970,7 +3784,8 @@ function build(id) {
       let span = max(0.18, 1 - max(0, v - 100) * 0.012);
       compress(1 - span + span * (1 - cos(s.crank * 2 * pi)) * 0.5, false);
     } else if (drag?.type != 'pump') s.down = max(0, s.down - (dt * g[7]) / 4);
-    s.air = max(0, s.air - (dt * g[2]) / g[0]);
+    const demand = g[2] + (s.heavyLoad ? 3 : 0);
+    s.air = max(0, s.air - (dt * demand) / g[0]);
     if (s.air <= 0) {
       s.phase = 0;
       s.chain = 0;
@@ -2981,19 +3796,44 @@ function build(id) {
       s.pulse = 1;
       thud(62, 0.42);
       soundAt(2, 99, 0.63, 0.54);
-      if (s.air >= g[6] && s.cycles < g[4]) {
+      if (s.plugTaped && s.air >= g[6] && s.cycles < g[4]) {
         s.cycles++;
+        s.air = 0;
+        s.carterVent = 0.8;
+        clank(265, 0.24);
+        soundAt(0, 390, 0.55, 0.85, 'sawtooth');
         soundAt(1, 190 + 75 * s.cycles, 0.45, 0.32);
       }
-      if (s.gear >= 0 && s.air >= g[6] && s.delivered >= g[2] && sealed() && !drag && !s.hand) {
+      const steady = s.delivered >= demand && s.air >= g[6];
+      if (s.plugTaped && s.gear >= 0 && !s.hand) {
+        s.breathBalance = steady ? 1 : -1;
+        if (steady) lungNoise(450, 260, 0.66, 2.25);
+        else {
+          lungNoise(1400, 240, 0.27, 2.8);
+          lungNoise(670, 140, 0.47, 1.65, 1.6);
+          clank(132, 0.18);
+        }
+      }
+      if (s.plugTaped && s.gear >= 0 && steady && sealed() && !drag && !s.hand) {
         s.chain++;
         if (s.chain <= g[5]) chime(2);
       } else s.chain = 0;
       s.delivered = 0;
       if (s.chain >= g[5]) {
         s.chain = g[5];
-        if (!net.autonomous) {
+        if (!net.autonomous && !s.heavyLoad) {
+          s.lightGear = s.gear;
+          s.heavyLoad = true;
+          s.chain = 0;
+          s.kick = 1;
+          loadImpact();
+        } else if (!net.autonomous) {
+          s.heavyGear = s.gear;
+          s.selector = true;
+          s.selectorX = shafts[s.gear][0];
+          s.loadAgainAt = s.time + g[0] * 5;
           net.autonomous = true;
+          net.revealHall = true;
           thud(170, 0.8);
         }
       }
@@ -3004,7 +3844,7 @@ function build(id) {
       }
       net.digest = 0;
     }
-    if (s.cycles >= g[4] && s.doors < 1) {
+    if (s.plugTaped && s.cycles >= g[4] && s.doors < 1) {
       if (!s.doors) thud(186, 0.6);
       s.doors = min(1, s.doors + dt);
       if (s.doors === 1) chime(1);
@@ -3033,6 +3873,25 @@ function build(id) {
     O(a, b, 3, black);
     bolt(a, b);
   }
+  function airPuffs(u, v, direction, elapsed, strength, continuous = false) {
+    x.save();
+    for (let j = 0; j < (continuous ? 8 : 19); j++) {
+      const age = continuous ? (elapsed + j * 0.077) % 0.52 : elapsed - j * 0.017;
+      const life = 0.44 + (j % 6) * 0.051;
+      if (age <= 0 || age >= life) continue;
+      const speed = 42 + (j * 47) % 124;
+      const travel = (1 - Math.exp(-age * 4.8)) / 4.8;
+      const swirl = sin(j * 2.4 + age * 13) * age * 9;
+      const a = u + direction * speed * travel * strength + swirl;
+      const b = v + ((j * 31) % 75 - 38) * travel - age * age * 58;
+      const size = 1 + Math.round((2 + j % 4) * age / life + strength);
+      x.globalAlpha = strength * (1 - age / life) ** 1.6;
+      O(a, b, size + 2, '#9bbab6', size);
+      O(a + direction, b - 1, size, '#e0f6e8', max(1, size - 1));
+      if (age < 0.12) O(a, b - 1, 1, ivory);
+    }
+    x.restore();
+  }
   function lungDraw() {
     let t = s.time,
       m = s.air / 100,
@@ -3040,7 +3899,8 @@ function build(id) {
       ph = s.phase * 2 * pi,
       move = sin(ph) * m,
       y = Math.round(pumpY()),
-      swell = Math.round(m * 6 + move * 3 + s.pulse * 2),
+      swell = Math.round(m * 6 + move * 3 + s.pulse * 2 -
+        (s.breathBalance === -1 && s.gear >= 0 ? 3 * s.pulse : 0)),
       breath = '#85c2bc',
       warm = '#c36946';
     artwork('souffle', 0, 0);
@@ -3049,23 +3909,51 @@ function build(id) {
     tube(190, 33, 262, 33);
     tube(262, 33, 262, 63);
     for (let a of [23, 108, 205, 252]) B(a, 26, 8, 15);
-    for (let i = 0; i < 7; i++) {
-      let a = 33 + ((s.work * 62 + i * 13 + s.crank * 63) % 92);
-      if (s.jet > 0.04 && (a < 90 || sealed())) R(a, 32, 4, 2, breath);
+    if (s.jet > 0.04) {
+      const length = sealed() ? 197 : 63;
+      for (let i = 0; i < 13; i++) {
+        const d = (t * 118 + i * 19) % length;
+        const a = d <= 108 ? 28 + d : min(262, 190 + d - 108);
+        const b = 33 + max(0, d - 180) + sin(t * 11 + i * 2.4) * 1.4;
+        O(a, b, 3 + i % 2, '#4d8c8955', 2);
+        O(a, b, 1 + i % 2, '#c6f5e1aa', 1);
+      }
     }
+    const outlets = s.carterVent > 0
+      ? [[114, 55, -1], [205, 55, 1], [114, 136, -1], [205, 136, 1]]
+      : [];
+    for (const [u, v, direction] of outlets)
+      airPuffs(u, v, direction, 0.8 - s.carterVent, 1);
     if (!sealed()) {
       L(88, 30, 94, 35, black, 2);
       L(94, 35, 96, 31, black);
-      for (let j = 0; j < Math.ceil((s.leak + m * 0.16) * 29); j++) {
-        let z = (t * 41 + j * 7.2) % 28;
-        R(91 + sin(j * 3) * z * 0.46, 30 - z, 2, 2, z > 16 ? rim : ivory);
+      if (s.leak > 0.03 || m > 0.03) {
+        const strength = min(1, s.leak + m * 0.35);
+        airPuffs(91, 29, -1, t % 0.39, strength, true);
+        airPuffs(91, 29, 1, (t + 0.18) % 0.39, strength, true);
       }
+    }
+    if (s.looseTape) {
+      L(84, 34, 98, 29, ivory, 4);
+      L(94, 33, 99, 37, '#ccbb92', 2);
     }
     let cx = sealX();
     B(cx - 10, 23, 21, 21, sealed() ? '#34655d' : rust, gold);
     for (let i of [-6, 6]) R(cx + i, 23, 2, 19, ivory);
     bolt(cx, 33);
-    if (hover == 'sleeve') mark(cx, 33, ivory);
+    if (s.plugTaped) {
+      for (const edge of [-9, 6]) {
+        R(cx + edge, 23, 3, 20, '#c6b797');
+        R(cx + edge, 23, 1, 19, ivory);
+      }
+    }
+    if (s.tapeBlow > 0) {
+      const travel = 1 - s.tapeBlow / 0.65;
+      const a = 91 + travel * 20 + sin(travel * 16) * 7;
+      const b = 34 + travel * 92;
+      const spin = travel * 17;
+      L(a - 7 * cos(spin), b - 7 * sin(spin), a + 7 * cos(spin), b + 7 * sin(spin), ivory, 3);
+    }
     for (let i = 0; i < 2; i++) {
       let a = 14 + 68 * i;
       B(a, 67, 6, 93);
@@ -3141,6 +4029,7 @@ function build(id) {
       L(243, 34, 250, 34, ivory, 2);
       L(249, 34, 247, 40, ivory, 2);
     }
+    const struggling = s.gear >= 0 && !s.selector && s.heavyLoad && driveRatio() !== 100;
     if (s.doors > 0) {
       let [a, b] = beltPoint(),
         r = drag?.type == 'belt' ? 9 : s.gear < 0 ? 8 : shafts[s.gear][2],
@@ -3148,8 +4037,14 @@ function build(id) {
       for (let j of [-1, 1]) {
         let dx = sin(f) * j,
           dy = -cos(f) * j;
-        L(260 + dx * 10, 60 + dy * 10, a - 2 + dx * r, b - 2 + dy * r, black, 5);
-        L(261 + dx * 10, 61 + dy * 10, a - 1 + dx * r, b - 1 + dy * r, '#cb8041', 3);
+        const topX = 261 + dx * 10, topY = 61 + dy * 10;
+        const endX = a - 1 + dx * r, endY = b - 1 + dy * r;
+        const midX = (topX + endX) / 2 + (struggling ? 5 * sin(t * 48 + j) : 0);
+        const midY = (topY + endY) / 2;
+        for (const [color, width] of [[black, 5], ['#cb8041', 3]]) {
+          L(topX, topY, midX, midY, color, width);
+          L(midX, midY, endX, endY, color, width);
+        }
       }
       for (let i = -16; i <= 16; i++) {
         let q = f + (i * pi) / 32;
@@ -3178,6 +4073,49 @@ function build(id) {
       }
     }
     jar(t, m, swell, move);
+    if (s.doors >= 1) {
+      const impact = s.loadImpact || 0;
+      const weightY = 28 + 43 * (s.loadPosition || 0) +
+        impact * 4 * sin((0.8 - impact) * 28);
+      for (let b = 24; b < weightY; b += 5) O(202, b, 2, rim, 3);
+      B(188, weightY, 29, 19, '#625a50', gold);
+      R(191, weightY + 3, 21, 3, '#ad9473');
+      for (const u of [192, 212]) bolt(u, weightY + 13);
+      if (impact > 0) {
+        airPuffs(192, weightY + 16, -1, 0.8 - impact, 0.8);
+        airPuffs(215, weightY + 16, 1, 0.8 - impact, 0.8);
+      }
+    }
+    if (struggling) {
+      const choke = (t * 2.1) % 1;
+      airPuffs(112, 80, -1, choke * 0.62, 0.62);
+      airPuffs(189, 87, 1, choke * 0.62, 0.48);
+    }
+    if (s.selector) {
+      const u = Math.round(s.selectorX);
+      B(218, 181, 94, 12, '#51443b', rim);
+      R(222, 186, 86, 2, '#c39153');
+      R(222, 190, 86, 1, '#885633');
+      for (let j = 224; j < 307; j += 4) R(j, 188, 2, 2, black);
+      for (const end of [221, 308]) bolt(end, 186);
+      L(u - 8, 184, u + 8, 184, black, 5);
+      L(u - 7, 183, u + 7, 183, '#b68049', 3);
+      L(u, 184, u, 160, black, 5);
+      L(u, 183, u, 160, '#ba956c', 2);
+      L(u, 161, u - 5, 155, steel, 2);
+      L(u, 161, u + 5, 155, steel, 2);
+      for (const offset of [-6, 6]) {
+        const a = u + offset;
+        O(a, 187, 4, black);
+        O(a, 187, 3, steel);
+        const turn = u * 0.32;
+        R(a + sin(turn) * 2, 187 + cos(turn) * 2, 1, 1, gold);
+      }
+      for (const offset of [-5, 5]) {
+        O(u + offset, 155, 3, black);
+        O(u + offset, 155, 2, gold);
+      }
+    }
     B(308, 13, 11, 81, shadow);
     R(311, 17, 5, 72, black);
     let height = Math.round((net.stock / buffer()) * 71);
@@ -3275,38 +4213,20 @@ function build(id) {
   if (lung) {
     base = copy(lungBase);
     c = copy(base);
-    labels = { g: lungNames };
-    titles = { g: 'Soufflerie' };
-    help = 'Réglages propres au troisième niveau. Appliquer et repartir remet la machine au repos.';
     lungBind();
   } else if (mixing) {
     base = { g: [12, 5, 3, 1, 2, 3, 8, 2, 1.35, 0.29, 5, 0.75] };
     c = copy(base);
-    labels = {
-      g: [
-        'Unités par tiers',
-        'Vanne ouverte',
-        'Vanne réduite',
-        'Dérivation A',
-        'Dérivation B',
-        'Dérivation C',
-        'Débit du balancier',
-        'Réduction par cran',
-        'Vidange (s)',
-        'Vitesse de remplissage',
-        'Convoyeur (px/radian)',
-        'Temps de retrait des verrous (s)',
-      ],
-    };
-    titles = { g: 'Circuit continu' };
-    help =
-      'La capacité totale vaut trois fois la cible. Les débits doivent avoir au moins une valeur commune. Modifier la capacité relance la machine.';
     mixBind();
   }
 
   reset();
   function run(dt) {
-    if (id === 0) advanceGate(s, dt);
+    if (id === 0) {
+      advanceGate(s, dt);
+      if (s.recoil && (s.recoil.age += dt) >= 0.5) s.recoil = null;
+      if (s.off) coast(dt);
+    }
     if (mode != 'run') return;
     if (id === 0) {
       let remain = dt * c.g[12];
@@ -3316,6 +4236,14 @@ function build(id) {
       }
     } else if (id === 1) mixTick(dt);
     else {
+      updatePlug(dt);
+      s.loadImpact = max(0, (s.loadImpact || 0) - dt);
+      s.loadPosition += ((s.heavyLoad ? 1 : 0) - s.loadPosition) * min(1, dt * 7);
+      if (s.selector && s.gear >= 0)
+        s.selectorX += (shafts[s.gear][0] - s.selectorX) * min(1, dt * 8);
+      s.carterVent = max(0, (s.carterVent || 0) - dt);
+      // Restoring supply can restart a stalled automatic bellows.
+      if (s.selector && s.air <= 0 && net.stock > 0 && s.kick <= 0) s.kick = 1;
       let live = s.air > 0 || s.kick > 0 || s.speed > 0.01 || s.hand > 0;
       let dose = live ? min(net.stock, limit(2) * dt) : 0;
       net.use = dose / dt;
@@ -3380,33 +4308,44 @@ function build(id) {
     if (lung) lungDraw();
     else if (mixing) mixDraw();
     else draw();
+    drawBag();
     powerTap(ts / 1000);
     if (id === 0 && showMiner && !tray) drawCollectorMiner(x, ts / 1000);
     if ((awake(id) || net.rear?.banked.includes(id)) && !(id === 0 && tray))
       iris(x, id, id === 2 ? 14 : 16, ts / 1000);
     if (ac) {
+      const distance = workshopDistance();
+      const near = active === id;
+      const roomVolume = 1 - hullMusicBlend();
+      machineTone.frequency.setTargetAtTime([3500, 1150, 540][distance], ac.currentTime, .18);
       master.gain.setTargetAtTime(
-        !paused && active === id && mode == 'run' && sound ? 0.115 : 0,
+        !paused && sound && mode === 'run' && (near || distance)
+          ? [.085, .032, .011][distance] * (near ? 1 : .45) * roomVolume
+          : 0,
         ac.currentTime,
         0.045,
       );
       let amount = lung
-        ? 0.055 + 0.9 * s.leak + 0.26 * s.jet
+        ? 0.055 + 0.9 * s.leak + 0.26 * s.jet + (s.carterVent || 0) * 0.8
         : mixing
           ? s.flush
             ? 0.85
             : throughput() * 0.022
-          : pos(0) * 0.62 +
-            pos(1) * 0.92 +
+          : (driven(0) ? 0.62 : 0.09) * pos(0) +
+            pos(1) * (driven(1) ? 0.92 : 0.09) +
             pos(2) * 0.24 +
             s.v[1] * 0.001 +
             (s.time - s.bang < 0.5 ? 0.7 : 0);
-      noise.gain.setTargetAtTime(min(0.86, amount), ac.currentTime, 0.06);
-      drone.frequency.value = lung
-        ? 29 + s.air * 0.09 + s.pulse * 5
-        : mixing
-          ? 31 + 22 * s.rpm + (16 * volume()) / cap()
-          : 38 + sin(now / 900) + s.stage * 2 + (s.fast ? 11 : 0);
+      noise.gain.setTargetAtTime(min(0.86, amount) * (lung ? .63 : mixing ? .30 : .68), ac.currentTime, 0.06);
+      const rpm = lung ? s.pulse : mixing ? s.rpm : (s.speed || 0) / 3;
+      const moving = lung ? s.jet : mixing ? s.rpm : s.off ? 0 : 1;
+      motor.rate.setTargetAtTime(.57 + .62 * min(1.3, rpm), ac.currentTime, .14);
+      motor.volume.setTargetAtTime(moving * (.47 + .34 * rpm), ac.currentTime, .1);
+      if (water) {
+        const flow = mixing ? (s.flush ? 1 : min(1, throughput() * .055)) : driven(0) ? pos(0) : 0;
+        water.volume.setTargetAtTime(flow * .87, ac.currentTime, .06);
+        water.rate.setTargetAtTime(.73 + .42 * flow, ac.currentTime, .1);
+      }
     }
   }
   function test() {
@@ -3416,6 +4355,7 @@ function build(id) {
       mode = 'run';
       s.wax = 0;
       s.clutch = s.hook = s.blown = true;
+      Object.assign(net.tools, { driver: true, tape: true, poker: true });
       for (let i = 0; i < 3; i++) if (part(i)) install(i);
     } else if (id === 1) {
       s.loose = true;
@@ -3434,6 +4374,14 @@ function build(id) {
     }
   }
   return {
+    canTrigger,
+    solved,
+    triggerIncident(kind) {
+      if (!canTrigger(kind)) return false;
+      audio();
+      queueIncident(kind, s.time + 1.6);
+      return true;
+    },
     autoTest() {
       s.off = false;
       mode = 'run';
@@ -3466,6 +4414,23 @@ function build(id) {
     },
     run,
     paint,
+    paintCarriedBag,
+    paintCarriedTool(canvas, kind) {
+      const previous = x;
+      x = canvas.getContext('2d');
+      try {
+        if (kind === 'driver') drawDriver(19, 19, 30);
+        else if (kind === 'poker') poker(19, 19);
+        else if (kind === 'cloth') {
+          R(5, 9, 28, 20, '#713749');
+          R(6, 10, 25, 16, '#ba6479');
+          L(8, 12, 27, 18, '#f0a29b', 2);
+          L(8, 23, 24, 25, '#f0a29b', 2);
+        } else tapeRoll(19, 19);
+      } finally {
+        x = previous;
+      }
+    },
     cv,
     release,
     reset,
@@ -3474,15 +4439,6 @@ function build(id) {
     test,
     keyDown,
     keyUp,
-    apply,
-    addPart,
-    renderEditor,
-    save,
-    restore,
-    download,
-    importFile,
-    edit: startDev,
-    base,
     valid,
     tapStart,
     tapMove(e) {
@@ -3501,12 +4457,6 @@ function build(id) {
     get config() {
       return c;
     },
-    get draft() {
-      return draft;
-    },
-    set draft(v) {
-      draft = v;
-    },
     get mode() {
       return mode;
     },
@@ -3519,6 +4469,11 @@ function build(id) {
         s = data.s;
         mode = data.mode;
         if (id === 0) {
+          s.tested ??= [false, false, false];
+          s.faults ??= {};
+          checkIncident();
+          if (s.v[2] >= 85) s.furnaceFree = true;
+          for (const fault of Object.values(s.faults)) if (fault.repair) fault.repair.hold = 0;
           s.off = mode === 'ready';
           s.vent ??= s.off ? 2.12 : 0;
           s.door ??= Number(s.off);

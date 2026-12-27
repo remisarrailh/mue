@@ -14,6 +14,112 @@ let wide = false,
 const amber = ['#6e391c', '#da8133', '#ffda7c'],
   green = ['#154548', '#318d85', '#9ff9d9'],
   red = ['#53202b', '#b93647', '#ff9c81'];
+// Capture de la salle avant la pose de la sphère, puis réflexion sur ses normales.
+const mirrorRoom = document.createElement('canvas');
+mirrorRoom.width = 480;
+mirrorRoom.height = 297;
+const mirrorContext = mirrorRoom.getContext('2d', { willReadFrequently: true });
+const mirrorBall = document.createElement('canvas');
+const mirrorPixels = mirrorBall.getContext('2d');
+let mirrorMap;
+function sphereMap(radius) {
+  const size = radius * 2;
+  const frame = mirrorPixels.createImageData(size, size);
+  const samples = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = (x + .5 - radius) / radius, ny = (y + .5 - radius) / radius;
+      const r2 = nx * nx + ny * ny;
+      if (r2 >= 1) continue;
+      const nz = Math.sqrt(1 - r2);
+      // Direction réfléchie de la caméra orthographique, projection stéréographique.
+      const rz = 2 * nz * nz - 1;
+      const scale = 216 * nz / (1.04 + rz);
+      const rim = (1 - nz) ** 3;
+      const highlight = Math.max(0, -.42 * nx - .62 * ny + .66 * nz) ** 58;
+      const light = 195 * highlight + 140 * rim + 11 * (1 - ny);
+      samples.push({offset: 4 * (y * size + x), dx: -nx * scale, dy: ny * scale,
+        light, gain: 1.22 - .28 * ny - .23 * r2});
+    }
+  }
+  return {radius, frame, samples};
+}
+function mirrorCoord(value, size) {
+  const period = 2 * size;
+  const index = Math.floor(Math.abs(value)) % period;
+  return index < size ? index : period - index - 1;
+}
+function reflectHand(p, x, y, radius) {
+  const view = p.getTransform();
+  if (view.a < .6) return;
+  if (mirrorMap?.radius !== radius) {
+    mirrorBall.width = mirrorBall.height = radius * 2;
+    mirrorMap = sphereMap(radius);
+  }
+  mirrorContext.clearRect(0, 0, 480, 297);
+  mirrorContext.drawImage(p.canvas, view.e, view.f, 960 * view.a, 594 * view.d, 0, 0, 480, 297);
+  const room = mirrorContext.getImageData(0, 0, 480, 297).data;
+  const {frame, samples} = mirrorMap;
+  const pixels = frame.data;
+  for (const sample of samples) {
+    const {offset, dx, dy, light, gain} = sample;
+    const sx = mirrorCoord(x / 2 + dx, 480);
+    const sy = mirrorCoord(y / 2 + dy, 297);
+    const source = 4 * (sy * 480 + sx);
+    pixels[offset] = room[source] * gain + light * .84;
+    pixels[offset + 1] = room[source + 1] * gain + light + 8;
+    pixels[offset + 2] = room[source + 2] * gain + light * 1.12 + 11;
+    pixels[offset + 3] = 248;
+  }
+  mirrorPixels.putImageData(frame, 0, 0);
+}
+
+// Les mêmes veines se prolongent sous la pression, sans changer de tracé.
+function glassFracture(ctx, x, y, angle, radius, stress, finger) {
+  const scale = radius / 62;
+  const reach = Math.min(53, 12 + stress * 4.7);
+  const seed = finger * 791 + radius * 31;
+  function grain(k) {
+    const value = Math.sin(seed + k * 83.71) * 43758.54;
+    return value - Math.floor(value);
+  }
+  function vein(px, py, heading, remaining, key, depth) {
+    for (let k = 0; remaining > 0; k++) {
+      const id = key + k * 7;
+      const span = Math.min(remaining, 3 + grain(id) * 6);
+      const direction = heading + (grain(id + 1) - .5) * .84;
+      const nx = px + Math.cos(direction) * span * scale;
+      const ny = py + Math.sin(direction) * span * scale;
+      const weight = Math.min(1, remaining / 12) / (1 + depth * .62);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(nx, ny);
+      ctx.strokeStyle = '#08181ccc';
+      ctx.lineWidth = .85 + weight * 2.4;
+      ctx.stroke();
+      ctx.strokeStyle = grain(id + 2) > .36 ? '#efffff' : '#9cdedb';
+      ctx.lineWidth = .45 + weight * 1.15;
+      ctx.stroke();
+      remaining -= span;
+      if (depth < 2 && remaining > 3 && k % 3 === 1) {
+        const side = grain(id + 3) < .5 ? -1 : 1;
+        vein(nx, ny, direction + side * (.55 + grain(id + 4) * .64),
+          remaining * .58, id + 201, depth + 1);
+      }
+      px = nx;
+      py = ny;
+    }
+  }
+  ctx.save();
+  ctx.lineCap = 'round';
+  vein(x, y, angle, reach, 1, 0);
+  for (const sign of [-1, 1]) {
+    const key = sign > 0 ? 53 : 97;
+    vein(x, y, angle + sign * (.63 + grain(key) * .45), reach * .66, key, 1);
+  }
+  ctx.restore();
+}
+
 function drawHall(dt, p = pen, view = lens) {
   const rim = '#8d795f',
     ink = '#090b10',
@@ -67,6 +173,12 @@ function drawHall(dt, p = pen, view = lens) {
     p.translate(480, 297);
     p.scale(view.z, view.z);
     p.translate(-view.x, -297);
+  }
+  const cloth = net.forge?.nerve;
+  const fallAge = cloth?.clothFallAt == null ? Infinity : cloth.time - cloth.clothFallAt;
+  if (p === pen && fallAge < 1.55 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const shake = 9 * (1 - fallAge / 1.55);
+    p.translate(Math.sin(fallAge * 79) * shake, Math.sin(fallAge * 113) * shake * .66);
   }
   const background = document.getElementById('hall-background');
   if (background.naturalWidth) p.drawImage(background, 0, 0);
@@ -297,6 +409,23 @@ function drawHall(dt, p = pen, view = lens) {
       rect(744 + j, 437 - w, 1, 1, green[2]);
     }
   }
+  if (net.serum > 0) {
+    // The lung can consume the whole incoming stream before a reserve builds.
+    const bottom = 437 - nh;
+    const length = Math.max(1, bottom - 372);
+    rect(786, 372, 5, length, green[0]);
+    rect(788, 372, 2, length, green[1]);
+    for (let j = 0; j < 9; j++) {
+      const travel = (t * 54 + j * 13) % length;
+      rect(787 + (j % 2), 372 + travel, 2, 4, green[2]);
+    }
+    if (nh < 55) {
+      const surface = Math.min(436, bottom);
+      const spread = 4 + Math.round(3 * Math.sin(t * 14));
+      rect(788 - spread, surface, 2 * spread + 1, 2, green[1]);
+      rect(787, surface, 4, 1, green[2]);
+    }
+  }
   for (let j = 0; j < 9; j++) rect(817, 377 + 7 * j, j % 2 ? 7 : 13, 1, paper);
   rect(749, 373, 3, 61, '#ffffff27');
   for (let b of [359, 437]) {
@@ -367,6 +496,25 @@ function drawHall(dt, p = pen, view = lens) {
   plate(171, 524, 176, number(net.credit) + ' ECHOS', '#efc179');
   valve(0, amber, P, 0, P / 2);
   valve(1, green, -P / 2, P / 2, P);
+  if (h.ready && h.valves[1] && h.filtered > 0) {
+    // Animate the two outlets from the same junction, in their flow direction.
+    dot(788, 300, 6, '#409b8f');
+    dot(788, 300, 3, green[2]);
+    for (const [flow, length, point] of [
+      [h.shunt, 270, (distance) => [788 - distance, 300]],
+      [net.serum, 91, (distance) => [788, 300 + distance]],
+    ]) {
+      if (flow <= 0) continue;
+      const speed = 64 + Math.min(7, flow) * 15;
+      for (let j = 0; j < Math.ceil(length / 24); j++) {
+        const d = (t * speed + j * 24) % length;
+        if (d < 7) continue;
+        const [u, v] = point(d);
+        dot(u, v, 4, '#aaffd266');
+        dot(u, v, 2, '#c9ffe5');
+      }
+    }
+  }
   valve(2, red, P / 2, -P / 2, 0);
   // Double-acting shutter, check bolt and serum cylinder
   let rise = h.lift,
@@ -375,21 +523,22 @@ function drawHall(dt, p = pen, view = lens) {
   rect(398, 153, 164, 103, ink);
   for (let a of [395, 563]) for (let b of [153, 209, 255]) bolt(a, b);
   for (let j = 0; j < 9; j++) rect(403 + j * 18, 160, 1, 88, '#302c30');
-  let pulse = h.stroke;
+  const heartDry = h.starved === 'heart';
+  let pulse = heartDry ? 0 : h.stroke;
   for (let n = 0; n < 10; n++) {
     let angle = (P * n) / 5;
     beam(465, 205, 51, angle + 0.04 * Math.sin(t * 2 + n), 4, '#59252a');
   }
   let sz = 26 + Math.round(pulse * 5);
   dot(465, 205, sz + 4, ink);
-  dot(465, 205, sz + 2, h.ready ? red[2] : edge);
+  dot(465, 205, sz + 2, heartDry ? '#573d43' : h.ready ? red[2] : edge);
   dot(465, 205, sz, '#601e28');
   for (let n = 0; n < 9; n++) {
     let angle = (P * n) / 4.5 + t * 0.2;
     beam(465, 205, sz - 1, angle, 3, '#932e31');
   }
   dot(465, 205, 18, ink);
-  let opening = h.ready ? 10 + Math.round(pulse * 4) : Math.floor((6 * h.teeth) / net.params[12]);
+  let opening = heartDry ? 1 + Math.round(2 * Math.max(0, Math.sin(t * 7))) : h.ready ? 10 + Math.round(pulse * 4) : Math.floor((6 * h.teeth) / net.params[12]);
   for (let j = -opening; j <= opening; j++) {
     let w = 16 - Math.abs(j);
     rect(465 - w, 205 + j, 2 * w, 1, h.ready ? paper : rim);
@@ -408,6 +557,12 @@ function drawHall(dt, p = pen, view = lens) {
   let amount = Math.round((78 * h.cell) / net.params[10]);
   rect(519, 243 - amount, 22, amount, green[1]);
   if (amount) rect(519, 243 - amount, 22, 2, green[2]);
+  if (h.draining) {
+    for (let j = 0; j < 11; j++) {
+      const travel = (t * 58 + j * 6) % 46;
+      rect(524 - travel * 0.1, 244 + travel, 2, 3, green[j % 3]);
+    }
+  }
   for (let i = 0; i < Math.min(14, 1 + net.params[10] / net.params[11]); i++)
     rect(534, 243 - (78 * i * net.params[11]) / net.params[10], 8, 1, paper);
   rect(521, 169, 2, 71, '#ffffff33');
@@ -445,6 +600,25 @@ function drawHall(dt, p = pen, view = lens) {
       let v = (t * 50 + j * 7) % 29;
       rect(530 + Math.sin(j) * v * 0.42, 264 + v, 2, 3, green[j % 3]);
     }
+  if (h.starved) {
+    const heart = h.starved === 'heart';
+    const u = heart ? 514 : 788, v = heart ? 255 : 397;
+    const beat = t * (heart ? 0.87 : 1.3) % 1;
+    dot(u, v, 14, '#e7532440');
+    dot(u, v, 7, beat < 0.25 ? '#ffb36b' : '#934737');
+    for (let j = 0; j < 12; j++) {
+      const d = beat - (j % 4) * 0.023;
+      if (d < 0 || d > 0.42) continue;
+      const a = u + Math.sin(j * 7) * d * 87;
+      const b = v - d * (24 + (j % 5) * 16) + d * d * 40;
+      dot(a, b, j % 3 + 1, j % 2 ? '#f5ae70a0' : '#dbdbca75');
+    }
+    if (!heart) {
+      // The dry inlet stays visible while the reserve drains below it.
+      rect(781, 302, 14, 58, '#91434444');
+      rect(743, 372, 90, 66, '#85544230');
+    }
+  }
   if (h.rattle && h.bolted) {
     for (let j = 0; j < 14; j++) {
       let v = (t * 90 + j * 6) % 20;
@@ -579,7 +753,7 @@ function drawHall(dt, p = pen, view = lens) {
           : f.turn < 0.74
             ? ((f.turn - 0.57) / 0.17) ** 2
             : Math.max(0, 1 - (f.turn - 0.74) / 0.26);
-      let y = Math.round(204 + drop * 113);
+      let y = Math.round(204 + drop * (93 + f.pressure * 9));
       for (let x of [291, 405]) {
         panel(x, 105, 24, y - 94, edge);
         rect(x + 5, 110, 3, y - 109, bone);
@@ -589,46 +763,68 @@ function drawHall(dt, p = pen, view = lens) {
       for (let x of [270, 450]) for (let dy of [-9, 40]) bolt(x, y + dy);
       panel(316, y + 50, 88, 16, amber[1]);
       for (let i = 0; i < 11; i++) rect(317 + i * 8, y + 53, 4, 8, ink);
-      function die(x, y, n, color) {
-        dot(x, y, 30, ink);
-        dot(x, y, 26, iron);
-        dot(x, y, 23, ink);
-        for (let j = -15; j <= 15; j++) {
-          let w =
-            n === -1
-              ? 15 - Math.abs(j)
-              : n === 0
-                ? Math.floor(Math.sqrt(225 - j * j))
-                : Math.floor((j + 15) / 2);
-          rect(x - w, y + j, 2 * w + 1, 1, color);
+      const colors = ['#da8352', '#75cab9', '#deb75c'];
+      function halfShape(x, y, shape, upper, color, size) {
+        for (let j = 0; j < size; j++) {
+          const fraction = j / size;
+          const width = Math.round(size * (shape === 0 ? 1 - fraction :
+            shape === 1 ? Math.sqrt(1 - fraction ** 2) : 1 - fraction * 0.42));
+          rect(x - width, y + (upper ? -j - 1 : j), 2 * width + 1, 1, color);
         }
       }
-      die(360, y + 12, targetDie(f), bone);
+      function piece(x, y, values, size = 17) {
+        halfShape(x, y, values[0], true, colors[values[2]], size);
+        halfShape(x, y, values[1], false, colors[values[2]], size);
+        rect(x - size, y, size * 2 + 1, 1, ink);
+      }
+      const mold = matrixMold(f);
+      piece(360, y + 12, mold);
+      for (let i = 0; i < mold[3]; i++) {
+        rect(344, y - 10 - 6 * i, 32, 4, '#a37b58');
+        rect(345, y - 10 - 6 * i, 30, 1, bone);
+      }
+      panel(580, 128, 75, 210, iron);
+      rect(608, 147, 8, 168, ink);
+      for (let i = 0; i < 4; i++) {
+        const yy = 310 - i * 52;
+        bolt(622, yy);
+        for (let j = 0; j < i; j++) rect(627, yy - 5 + j * 4, 12, 2, amber[2]);
+      }
+      const leverY = 310 - f.pressure * 52;
+      beam(608, leverY, 29, -0.29, 6, steel);
+      dot(633, leverY - 7, 9, ink);
+      dot(633, leverY - 7, 6, hotPart === 'pressure' ? bone : amber[1]);
       for (let i = 0; i < 3; i++) {
         dot(316 + 44 * i, 87, 12, ink);
         dot(316 + 44 * i, 87, 8, i < f.locks ? green[2] : red[0]);
       }
-      panel(69, 388, 580, 59);
-      rect(83, 404, 550, 18, ink);
-      let cx = Math.round(360 + 106 * f.slide);
-      panel(cx - 166, 380, 332, 79, hotPart === 'die' || grip?.part === 'die' ? amber[1] : iron);
-      for (let i = -1; i <= 1; i++) {
-        let x = cx + i * 106;
-        panel(x - 48, 386, 96, 66);
-        die(x, 418, -i, i === -f.slide && f.hit ? (f.ok ? green[2] : ruby) : amber[2]);
-      }
-      for (let i = -1; i <= 1; i++) dot(360 + 106 * i, 479, 6, f.slide === i ? amber[2] : ink);
-      if (f.hit)
-        for (let i = 0; i < 27; i++) {
-          let d = (1 - f.hit) * 110;
-          rect(
-            360 + d * Math.cos(i * 13) * 1.6,
-            379 - d * Math.sin(i * 3) + d * d * 0.004,
-            4,
-            3,
-            f.ok ? bone : ruby,
-          );
+      panel(143, 380, 434, 143, iron);
+      for (let row = 0; row < 3; row++) {
+        for (let i = 0; i < 3; i++) {
+          const u = 220 + i * 140, v = 408 + row * 43;
+          const selected = f.selection[row] === i;
+          panel(u - 42, v - 18, 84, 36, selected ? '#88714f' : '#373036');
+          if (row === 2) rect(u - 18, v - 8, 36, 16, colors[i]);
+          else halfShape(u, v + (row === 0 ? 7 : -7), i, row === 0, bone, 13);
+          if (selected) bolt(u + 33, v);
         }
+      }
+      if (f.hit && f.impression) {
+        const result = f.impression.result;
+        if (result === 'shallow') {
+          rect(340, 365, 40, 4, '#9c745b');
+          rect(346, 364, 28, 1, '#e1c49b');
+        } else piece(360, 365, f.impression.piece, 13);
+        if (result === 'cracked' || result === 'mismatch') {
+          beam(354, 352, 18, 1.1, 3, ink);
+          beam(362, 368, 12, 2.4, 2, ink);
+        }
+        for (let i = 0; i < (result === 'clean' ? 7 : 22); i++) {
+          const d = (1 - f.hit) * 55;
+          rect(360 + d * Math.cos(i * 13), 379 - d * Math.sin(i * 3) + d * d * 0.011,
+            3, 2, result === 'clean' ? bone : ruby);
+        }
+      }
       panel(663, 89, 254, 440, iron);
       rect(674, 99, 232, 418, ink);
       for (let i = 0; i < 3; i++) {
@@ -677,7 +873,7 @@ function drawHall(dt, p = pen, view = lens) {
       dot(x, y, 5, red[1]);
       dot(x, y, 3, bone);
     }
-    if (f.bones && view.x + 480 / view.z > 1920) {
+    if ((f.bones || location.hash === '#colonne-chute') && view.x + 480 / view.z > 1920) {
       p.save();
       p.translate(1920, 0);
       bay(0, 'VI    ·    LA COLONNE');
@@ -705,13 +901,25 @@ function drawHall(dt, p = pen, view = lens) {
           x = spineX(j),
           y = levels[j],
           d = hot?.j === j ? hot : null;
+        const age = net.age - (f.boneDrops?.[j] ?? -10);
+        const fall = clamp01(age / 0.78);
+        const impact = age - 0.78;
+        if (fall < 1) {
+          y -= 188 * (1 - fall * fall);
+          for (let k = 0; k < 8; k++) {
+            const offset = Math.sin(k * 23.8) * (12 + fall * 18);
+            rect(x + offset, y - 10 - k * 7, 2, 4 + k % 4, '#d7bd8955');
+          }
+        } else if (impact < 0.23) {
+          y -= 11 * Math.sin(Math.PI * impact / 0.23);
+        }
         let slide = d ? d.y - d.b : 0,
           gap = activeSpine ? v.gap : 0;
         if (d?.part.startsWith('rib')) gap = clamp01((slide * (d.part[3] === 'U' ? -1 : 1)) / 55);
         let fault = v.fault > 0,
           lit = v.hit > 0,
-          colour = fault ? '#ff6047' : lit ? '#e1fff0' : spineOK(v) ? green[2] : amber[1];
-        let radius = 105 + Math.round(Math.sin((j + 1) * 0.233) * 62);
+          colour = fault ? '#ff6047' : lit ? '#e1fff0' : spineAligned(v) ? green[2] : amber[1];
+        let radius = spineLegBase(j);
         let breath = Math.sin(n.time * 3 - j * 0.65) * n.wake * 12;
         let stretch = Math.round(
           radius +
@@ -723,7 +931,22 @@ function drawHall(dt, p = pen, view = lens) {
         );
         if (n.alive && n.wake < 0.52) stretch -= Math.round(54 * Math.sin(n.wake * 6));
         for (let side of [-1, 1]) {
-          let len = Math.max(105, stretch);
+          const adjustment = d?.part.startsWith('leg') ? d.legOffset ?? spineLegOffset(v) : spineLegOffset(v);
+          const guide = y + side * (radius + 32 * gap);
+          if (activeSpine && v.open && !n.alive) {
+            const seated = adjustment === 0;
+            const bracket = seated ? green[2] : '#f0ce8b';
+            rect(x - 26, guide - 10, 52, 21, ink);
+            rect(x - 25, guide - 8, 8, 17, '#6d573f');
+            rect(x + 17, guide - 8, 8, 17, '#6d573f');
+            for (const edge of [-24, 17]) {
+              rect(x + edge, guide - 8, 7, 3, bracket);
+              rect(x + edge, guide + 6, 7, 3, bracket);
+            }
+            rect(x - 26, guide - 1, 12, 3, bracket);
+            rect(x + 14, guide - 1, 12, 3, bracket);
+          }
+          let len = Math.max(105, (activeSpine && v.open && !n.alive ? radius + 32 * gap : stretch) + side * adjustment);
           for (let k = 27; k < len; k++) {
             let a = x + Math.sin((k / len) * 3.14) * (15 + 6 * v.hit),
               b = y + side * k;
@@ -733,9 +956,74 @@ function drawHall(dt, p = pen, view = lens) {
             rect(a + 2, b, 2, 1, lit && Math.abs(k / len - (1 - v.hit) * 2) < 0.18 ? green[2] : red[0]);
           }
           let tip = y + side * len;
-          dot(x, tip, 10, ink);
-          dot(x, tip, 7, iron);
-          dot(x, tip, 4, fault ? ruby : lit ? green[2] : red[0]);
+          const handle = activeSpine && v.open && !n.alive;
+          dot(x, tip, handle ? 15 : 10, ink);
+          dot(x, tip, handle ? 12 : 7, handle && adjustment === 0 ? green[1] : iron);
+          if (handle) {
+            rect(x - 8, tip - 6, 16, 3, adjustment === 0 ? green[2] : '#f1cc89');
+            rect(x - 8, tip + 4, 16, 2, '#c2a277');
+          }
+          dot(x, tip, 4, v.open && adjustment === 0 ? green[2] : fault ? ruby : lit ? green[2] : red[0]);
+          const fastener = handle && side < 0 && spineLegLock(n, j);
+          const released = v.legReleasedAt != null;
+          const age = n.time - (v.legReleasedAt ?? n.time);
+          if (fastener === 'driver') {
+            if (!released || age < .38) {
+              const lift = released ? age * 45 : 0;
+              const angle = released ? age * 25 : -.55;
+              const headY = tip - lift;
+              dot(x, headY, 12, ink);
+              dot(x, headY, 9, '#eab879');
+              beam(x - Math.cos(angle) * 6, headY - Math.sin(angle) * 6, 13, angle, 3, '#382821');
+            }
+          }
+          if (fastener === 'tape') {
+            if (released) {
+              rect(x - 13, tip - 10, 26, 19, '#6d573f');
+              for (let k = -10; k <= 10; k += 4) {
+                rect(x + k - 2, tip - 8 - Math.floor(k / 3), 6, 14, '#e3cc97');
+              }
+            } else {
+              const crack = v.legSlipAt == null ? 0 : Math.min(1, (n.time - v.legSlipAt + .32) * 5);
+              const split = Math.round(crack * 5);
+              dot(x, tip, 17, ink);
+              dot(x, tip, 15, '#e4c69c');
+              dot(x, tip, 12, '#a48163');
+              for (let k = -16; k <= 16; k++) {
+                const seam = x + (k < -5 ? -7 : k < 4 ? 4 : -5) + Math.round(k * .57);
+                rect(seam - 4, tip + k, 8 + split, 1, '#ffae6c');
+                rect(seam - 2, tip + k, 5 + split, 1, ink);
+              }
+              beam(x + 3, tip, 12, -.46, 3, ink);
+              if (crack) {
+                const fall = n.time - v.legSlipAt + .32;
+                for (let k = 0; k < 8; k++) {
+                  const dx = (k % 2 ? 1 : -1) * (8 + fall * (14 + k * 3));
+                  rect(x + dx, tip + 90 * fall ** 2 - k * 6 * fall, 3, 3, '#ffce91');
+                }
+              }
+            }
+          }
+          if (fastener === 'poker' && age < .55) {
+            const strain = n.time - (v.jamAt ?? -10);
+            const shake = strain < .48 ? Math.sin(strain * 72) * 4 : 0;
+            const jaw = x + shake + Math.min(24, age * 65);
+            if (released) beam(x + 7, tip + 4, 43, -.75 - age * 2.4, 5, '#d79c58');
+            rect(jaw - 19, tip - 16, 38, 32, ink);
+            rect(jaw - 16, tip - 14, 32, 28, '#813d26');
+            for (const edge of [-13, 6]) {
+              rect(jaw - 19, tip + edge, 38, 8, '#b85728');
+              rect(jaw - 17, tip + edge, 34, 2, '#efa15d');
+              for (const dx of [-13, 13]) dot(jaw + dx, tip + edge + 4, 2, '#432315');
+            }
+            rect(jaw - 17, tip - 4, 25, 9, ink);
+            rect(jaw - 16, tip + 4, 24, 2, '#d58a48');
+            for (let k = 0; k < 14; k++) {
+              const dust = strain < .48 ? strain : age;
+              rect(x - 16 + (k * 17) % 33, tip + 9 + k % 7 + dust * dust * 160, 3, 3,
+                k % 2 ? '#df873c' : '#813d26');
+            }
+          }
           if (n.alive) {
             for (let k = 0; k < 23 * n.wake; k++) {
               rect(
@@ -766,9 +1054,15 @@ function drawHall(dt, p = pen, view = lens) {
           beam(x, y, 27, ang + (side < 0 ? Math.PI : 0), 5, colour);
           rect(x + 28 * side - 2, y - 4, 5, 9, spineOK(v) ? green[2] : edge);
         }
+        const socket = (v.target * Math.PI) / 2;
+        const socketX = x + 24 * Math.cos(socket), socketY = y + 24 * Math.sin(socket);
+        dot(socketX, socketY, 8, ink);
+        dot(socketX, socketY, 6, spineAligned(v) ? green[2] : '#ded29e');
+        dot(socketX, socketY, 3, spineAligned(v) ? '#eafff2' : ink);
         let ax = x + Math.cos(ang) * 15,
           ay = y + Math.sin(ang) * 15;
-        for (let side of [-1, 1]) beam(ax, ay, 11, ang + Math.PI + side * 0.74, 3, paper);
+        dot(ax, ay, 5, ink);
+        dot(ax, ay, 3, paper);
         dot(x, y, 6, ink);
         dot(x, y, 3, lit ? paper : colour);
         if (v.open) {
@@ -780,7 +1074,7 @@ function drawHall(dt, p = pen, view = lens) {
           panel(x - 16, py - 8, 33, 17, v.pin ? green[1] : amber[0]);
           rect(x - 10, py - 2, 20, 3, v.pin ? green[2] : amber[2]);
           if (v.pin) rect(x - 4, y + 24, 9, 7, green[2]);
-          if (!v.pin && spineOK(v)) {
+          if (!v.pin && spineAligned(v)) {
             let yy = y + 76 - (Math.floor(t * 13) % 12);
             for (let k = 0; k < 5; k++) rect(x - k, yy + k, 1 + k * 2, 1, green[2]);
           }
@@ -806,6 +1100,22 @@ function drawHall(dt, p = pen, view = lens) {
               r = 24 + (1 - v.fault) * 31;
             rect(x + r * Math.cos(a), y + r * Math.sin(a), 3, 3, k % 2 ? ruby : amber[2]);
           }
+      }
+      for (let j = 0; j < f.bones; j++) {
+        const impact = net.age - (f.boneDrops?.[j] ?? -10) - 0.78;
+        if (impact < 0 || impact > 1.1) continue;
+        const u = spineX(j), v = levels[j];
+        p.save();
+        for (let k = 0; k < 35; k++) {
+          const age = impact - (k % 6) * 0.027;
+          if (age <= 0) continue;
+          const horizontal = ((k * 73) % 141 - 70) * (1 - Math.exp(-age * 3.8));
+          const vertical = (18 + k * 29 % 85) * age - 34 * age * age;
+          const radius = 2 + Math.floor(age * (3 + k % 5));
+          p.globalAlpha = Math.max(0, (1 - age / 1.1) * 0.45);
+          dot(u + horizontal, v + 21 - vertical, radius, k % 3 ? '#aa9071' : '#f1d7a4');
+        }
+        p.restore();
       }
       if (activeSpine) {
         for (let w of n.signals) {
@@ -949,16 +1259,23 @@ function drawHall(dt, p = pen, view = lens) {
               let a = n * 0.06283;
               rect(center + r * Math.cos(a), cy + r * Math.sin(a), 2, 2, edge);
             }
+          // Les trois porte-miroirs sont reliés par une même tringlerie.
+          const mounts = o.mirror.map((value, j) => 85 + 155 * j + 20 * value);
+          for (let j = 0; j < 2; j++) {
+            rod(539, mounts[j], 539, mounts[j + 1], 13, ink);
+            rod(539, mounts[j], 539, mounts[j + 1], 8, '#a47649');
+            rod(537, mounts[j], 537, mounts[j + 1], 2, '#edbd80');
+          }
+          const mirrorDrag = view.target === 3 && grip?.mirrorStart ? grip : null;
           let rays = ['#ff6756', '#61e8dc', '#ffcd57'];
           for (let j = 0; j < 3; j++) {
             let col = on ? rays[j] : edge,
               b = 135 + 155 * j,
               l = 168 + 44 * o.focus[j],
               m = b - 50 + 20 * o.mirror[j],
-              dr = o.focus[j] - focal[j],
-              dy = o.mirror[j] - aim[j];
+              { d: dr, e: dy } = rayError(o, j);
             let x0 = center,
-              y0 = cy + dy * 20;
+              y0 = cy + dy * 27;
             panel(133, b - 66, 288, 133, steel);
             rect(141, b - 57, 273, 113, ink);
             panel(430, b - 65, 99, 130, iron);
@@ -995,6 +1312,38 @@ function drawHall(dt, p = pen, view = lens) {
             rod(456, m + angle, 497, m - angle, 6, on ? glass : edge);
             dot(477, m, 7, col);
             bolt(477, m);
+            rod(488, m, 539, m, 10, ink);
+            rod(488, m, 539, m, 5, '#ab7a4d');
+            dot(539, m, 9, ink);
+            dot(539, m, 6, '#d6a467');
+            bolt(539, m);
+            const screwTint = eyeTight(o, j) ? '#c3654b' : eyeLoose(o, j) ? '#c18e54' : '#cbb187';
+            rod(539, m, eyeScrewX, b, 5, '#a47649');
+            dot(eyeScrewX, b, 15, ink);
+            dot(eyeScrewX, b, 11, screwTint);
+            const angleScrew = o.tension[j] * 5;
+            beam(eyeScrewX - Math.cos(angleScrew) * 7, b - Math.sin(angleScrew) * 7,
+              14, angleScrew, 4, ink);
+            // Biellette entre le chariot de lentille et le renvoi du miroir.
+            rod(l, b + 42, 433, b + 55, 7, ink);
+            rod(l, b + 42, 433, b + 55, 3, '#9d7751');
+            rod(433, b + 55, 469, m + 10, 7, ink);
+            rod(433, b + 55, 469, m + 10, 3, '#bc905d');
+            bolt(433, b + 55);
+            if (mirrorDrag) {
+              const moved = o.mirror[j] - mirrorDrag.mirrorStart[j];
+              const before = m - moved * 20;
+              if (Math.abs(moved) > .035) {
+                rod(549, before, 549, m, 3, on ? col : '#edbd80');
+                rect(544, m - 3, 10, 6, on ? col : '#edbd80');
+                if (on) {
+                  rod(477, m, x0, y0, 4, col);
+                  dot(x0, y0, 12, ink);
+                  dot(x0, y0, 9, col);
+                  dot(x0, y0, 4, pale);
+                }
+              }
+            }
           }
           if (on) {
             expose(p, o);
@@ -1029,6 +1378,34 @@ function drawHall(dt, p = pen, view = lens) {
             rect(center - 105, cy - 5, 210, 10, iron);
             rect(center - 93, cy, 186, 3, bone);
           }
+          if (!o.done[1]) drawEyeDust(p, o, center, cy);
+          if (!o.done[1] && eyeGauge >= 0) {
+            const j = eyeGauge, y = 184 + 155 * j;
+            panel(eyeGaugeX - 13, y - 18, eyeGaugeWidth + 26, 36, steel);
+            rect(eyeGaugeX, y - 4, eyeGaugeWidth + 1, 8, ink);
+            for (let i = 0; i <= 8; i++) rect(eyeGaugeX + i * 14, y - 9, 1, 4, edge);
+            const knob = eyeGaugeX + eyeGaugeWidth * o.tension[j];
+            rect(knob - 5, y - 10, 11, 20, ink);
+            rect(knob - 3, y - 8, 7, 16, eyeTight(o, j) ? '#d37158' :
+              eyeLoose(o, j) ? '#d1a063' : '#a9dbbc');
+          }
+          if (o.done.every(Boolean)) {
+            const lamp = projector(o);
+            const x = lamp.x, y = lamp.y;
+            panel(578, 443, 337, 140, iron);
+            rect(588, 453, 317, 120, ink);
+            for (let k = 0; k < 12; k++) rect(604 + k * 26, 457, 2, 112, steel);
+            rod(592, y, 897, y, 12, edge);
+            rod(592, y, 897, y, 5, steel);
+            panel(x - 34, y - 25, 68, 49, steel);
+            dot(x, y, 21, ink);
+            dot(x, y, 17, '#927248');
+            dot(x, y, 13, o.done[1] ? '#ffeac0' : iron);
+            dot(x - 4, y - 5, 5, paper);
+            for (const side of [-1, 1]) bolt(x + side * 27, y);
+            const cover = Math.round(164 * (1 - lamp.reveal));
+            if (cover) for (const side of [-1, 1]) panel(side < 0 ? 582 : 910 - cover, 446, cover, 132, steel);
+          }
         }
         function hand() {
           bay(0, 'VIII    ·    LA MAIN');
@@ -1038,6 +1415,15 @@ function drawHall(dt, p = pen, view = lens) {
             rise = age ? easeEye(clamp01((age - 1.08) / 0.91)) : 1;
           let recoil = age ? clamp01(Math.min(age * 6, (2.35 - age) * 2.6)) : 0;
           let tryLift = live && !o.done[0] ? o.test : 0;
+          if (tryLift > .08) {
+            for (let j = 0; j < 5; j++) {
+              const contactLoad = contact(o, j);
+              const x = 78 + 82 * j;
+              const color = contactLoad.squeeze ? '#ff7755' : contactLoad.gap ? '#d9ab66' : '#9ee1c2';
+              const tug = Math.sin(t * (contactLoad.squeeze ? 43 : 15) + j) * (contactLoad.squeeze ? 4 : 2);
+              rect(x - 9 + tug, 202, 18, 3, color);
+            }
+          }
           let lift = Math.round(
             o.lift * 76 + tryLift * (condition === 'held' ? 36 : condition === 'slip' ? 24 : 5),
           );
@@ -1211,23 +1597,40 @@ function drawHall(dt, p = pen, view = lens) {
               }
               shell = limbsShell = { sig, image };
             }
+            const inner = radius - 5;
+            if (!o.projected) reflectHand(p, ballX, ballY, inner);
             p.drawImage(shell.image, Math.round(ballX) - radius - 3, Math.round(ballY) - radius - 3);
-            let drift = slip * 6 * Math.sin(t * 15);
-            for (let j = 0; j < 7; j++)
-              for (let k = 0; k < 10; k++) {
-                let a = t * 0.3 + j + k * 0.03;
-                rect(
-                  ballX + radius * 0.65 * Math.cos(a),
-                  ballY + drift + radius * 0.65 * Math.sin(a),
-                  2,
-                  2,
-                  green[2],
-                );
+            if (o.projected) {
+              const glow = p.createRadialGradient(ballX, ballY, 0, ballX, ballY, radius * 1.65);
+              glow.addColorStop(0, '#463929');
+              glow.addColorStop(.58, '#ffcb6677');
+              glow.addColorStop(1, '#ffc35c00');
+              rect(ballX - radius * 2, ballY - radius * 2, radius * 4, radius * 4, glow);
+              p.save();
+              p.translate(ballX, ballY);
+              p.scale(inner / 128, inner / 128);
+              p.translate(-745, -290);
+              p.globalCompositeOperation = 'screen';
+              expose(p, o);
+              p.restore();
+            } else if (p.getTransform().a >= .6) {
+              p.save();
+              if (dent.some(Boolean)) {
+                p.beginPath();
+                for (let k = 0; k <= 96; k++) {
+                  const angle = k * Math.PI / 48;
+                  let r = inner;
+                  for (let j = 0; j < 5; j++) {
+                    const overlap = Math.max(0, (Math.cos(angle - knuckles[j]) - .91) / .09);
+                    r -= dent[j] * overlap ** 2;
+                  }
+                  p.lineTo(ballX + r * Math.cos(angle), ballY + r * Math.sin(angle));
+                }
+                p.clip();
               }
-            dot(ballX, ballY + drift, 19, red[0]);
-            dot(ballX, ballY + drift, 10 + Math.round(3 * Math.sin(t * 4)), ruby);
-            dot(ballX - radius * 0.35, ballY - radius * 0.48, 7, pale);
-            dot(ballX - radius * 0.52, ballY - radius * 0.31, 3, pale);
+              p.drawImage(mirrorBall, ballX - inner, ballY - inner);
+              p.restore();
+            }
             for (let j = 0; j < 5; j++) {
               let a = knuckles[j],
                 dx = Math.cos(a),
@@ -1240,23 +1643,7 @@ function drawHall(dt, p = pen, view = lens) {
               let width = 5 + Math.round(Math.min(14, q.load) * 0.44);
               rod(u - dy * width, v + dx * width, u + dy * width, v - dx * width, 4, bone);
               if (stress[j] <= 0) continue;
-              let length = ((16 + stress[j] * 3.7) * radius) / 62;
-              let x = u,
-                y = v;
-              for (let k = 1; k <= 5; k++) {
-                let offset = k % 2 ? 4 : -3,
-                  dist = (length * k) / 5;
-                let a1 = u - dx * dist - dy * offset,
-                  b1 = v - dy * dist + dx * offset;
-                rod(x, y, a1, b1, 4, ink);
-                rod(x, y, a1, b1, 2, pale);
-                if (k === 2 || k === 4) {
-                  let branch = (k === 2 ? 1 : -1) * length * 0.36;
-                  rod(a1, b1, a1 - dx * 9 - dy * branch, b1 - dy * 9 + dx * branch, 2, paper);
-                }
-                x = a1;
-                y = b1;
-              }
+              glassFracture(p, u, v, a + Math.PI, radius, stress[j], j);
             }
             p.restore();
           }
@@ -1310,7 +1697,7 @@ function drawHall(dt, p = pen, view = lens) {
           rect(835, y - 6, 72, 9, red[0]);
           if (!o.done[0]) {
             for (let j = 0; j < 14; j++) rect(851 + j, 489 + j, 30 - j * 2, 1, bone);
-          } else if (live) {
+          } else if (live && net.exterior) {
             p.save();
             p.translate(-1920, -594);
             eyes[7][1] = 594 + y0;
@@ -1375,6 +1762,46 @@ function drawHall(dt, p = pen, view = lens) {
     }
   }
 
+  const opticsState = net.forge?.organs;
+  if (opticsState?.done.every(Boolean) && !opticsState.projected) {
+    const lamp = projector(opticsState);
+    const [sx, sy] = projectionSpot(opticsState);
+    const ax = 1920 + lamp.x, ay = lamp.y - 594;
+    const bx = 1920 + sx, by = sy + 594;
+    p.save();
+    p.globalCompositeOperation = 'screen';
+    p.beginPath();
+    p.moveTo(ax - 6, ay);
+    p.lineTo(ax + 6, ay);
+    p.lineTo(bx + 29, by);
+    p.lineTo(bx - 29, by);
+    p.closePath();
+    p.fillStyle = '#ffd98738';
+    p.fill();
+    p.strokeStyle = '#ffe299aa';
+    p.lineWidth = 3;
+    p.beginPath();
+    p.moveTo(ax, ay);
+    p.lineTo(bx, by);
+    p.stroke();
+    dot(bx, by, 30, '#ffc35b55');
+    dot(bx, by, 17, '#ffdf9a99');
+    dot(bx, by, 7, '#fff8d0');
+    p.restore();
+  }
+  if (fallAge < Infinity && !cloth.clothTaken) {
+    const drop = Math.min(1, fallAge / 1.35);
+    const x = 2400 + Math.sin(drop * 12) * 32 * (1 - drop);
+    const y = 55 + 485 * drop ** 1.28;
+    const wave = Math.sin(drop * 22) * 7 * (1 - drop);
+    dot(2400, 546, 18, '#151016');
+    for (let k = -24; k < 24; k++) {
+      const hem = Math.sin(k * .18) * (3 + wave);
+      rect(x + k, y + hem, 1, 15 + Math.abs(hem) * .5, '#713749');
+      rect(x + k, y + hem + 2, 1, 9, k % 7 < 2 ? '#f0a29b' : '#ba6479');
+    }
+    if (drop === 1) rect(2382, 542, 8, 2, '#ffd2aa');
+  }
   p.restore();
   function shadowColor() {
     return '#252023';

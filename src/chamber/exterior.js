@@ -12,6 +12,7 @@ function makeHull() {
     dirty = true;
     revealWait = 0;
   });
+  const surfaceNormals = gl.getExtension('OES_standard_derivatives');
   const program = gl.createProgram();
   function shader(type, src) {
     const s = gl.createShader(type);
@@ -30,23 +31,53 @@ function makeHull() {
  uniform vec3 cam;
  varying vec2 tex;
  varying float shade;
+ varying vec3 worldPos;
+ varying vec3 viewPos;
  void main(){
  vec3 v=view*(pos-vec3(480.,297.,cam.x));
  float w=1.+v.z*cam.y;
  gl_Position=vec4(v.xy*vec2(1./480.,-1./297.)*cam.z,v.z*.00065,w);
+ worldPos=pos/960.;
+ viewPos=v;
  tex=uv;shade=light*(1.-max(v.z,0.)*.00034);
  }`,
   );
   shader(
     gl.FRAGMENT_SHADER,
     `
+${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SURFACE_NORMALS' : ''}
  precision mediump float;
  uniform sampler2D front, metal;
+ uniform vec2 lighting;
+ uniform vec3 spotlight;
  varying vec2 tex;
  varying float shade;
+ varying vec3 worldPos;
+ varying vec3 viewPos;
  void main(){
  vec4 c=tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
- gl_FragColor=vec4(c.rgb*shade,1.);
+ vec3 amberOffset=(worldPos-vec3(.20,.05,.22))*vec3(1.,1.4,.75);
+ vec3 cyanOffset=(worldPos-vec3(.83,.39,.39))*vec3(1.,1.3,1.);
+ float amber=lighting.y/(1.+12.*dot(amberOffset,amberOffset));
+ float cyan=1./(1.+23.*dot(cyanOffset,cyanOffset));
+ vec2 spotOffset=(gl_FragCoord.xy-spotlight.xy)/146.;
+ float radius=length(spotOffset);
+ float spot=spotlight.z*(1.-smoothstep(.26,1.,radius))/(1.+.8*radius*radius);
+ vec3 normal=vec3(0.,0.,-1.);
+ #ifdef SURFACE_NORMALS
+ vec3 face=cross(dFdx(viewPos),dFdy(viewPos));
+ if(dot(face,face)>0.) normal=normalize(face);
+ if(normal.z>0.) normal=-normal;
+ #endif
+ vec3 lamp=normalize(vec3(-spotOffset.x,spotOffset.y,-.92));
+ float incidence=max(dot(normal,lamp),0.);
+ float specular=pow(max(dot(normal,normalize(lamp+vec3(0.,0.,-1.))),0.),14.);
+ vec3 base=c.rgb*shade;
+ vec3 tint=amber*vec3(.39,.19,.075)+cyan*vec3(.04,.20,.31);
+ vec3 shadow=base*(.16+tint);
+ vec3 lit=shadow+spot*(c.rgb*vec3(1.48,1.30,1.08)*(.25+.75*incidence)
+     +vec3(.14,.11,.08)*specular);
+ gl_FragColor=vec4(mix(base,lit,lighting.x),1.);
  }`,
   );
   gl.linkProgram(program);
@@ -55,7 +86,7 @@ function makeHull() {
   gl.enable(gl.DEPTH_TEST);
   const uniform = (n) => gl.getUniformLocation(program, n);
   const view = uniform('view'),
-    cam = uniform('cam');
+    cam = uniform('cam'), lighting = uniform('lighting'), spotlight = uniform('spotlight');
   const textures = ['front', 'metal'].map((name, i) => {
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + i);
@@ -81,14 +112,20 @@ function makeHull() {
     gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(i, size, gl.FLOAT, false, 24, offset);
   }
-  let last = -1;
-  return (a, b, z, f, t) => {
+  let last = -1, spotLevel = 0, spotX = 480, spotY = 297;
+  return (a, b, z, f, t, pointer) => {
+    spotLevel += ((pointer ? 1 : 0) - spotLevel) * .22;
+    if (pointer) [spotX, spotY] = pointer;
+    gl.uniform3f(spotlight, spotX, 594 - spotY, spotLevel);
     const c = Math.cos(a),
       s = Math.sin(a),
       h = Math.cos(b),
       v = Math.sin(b);
     gl.uniformMatrix3fv(view, false, [c, s * v, -s * h, 0, h, v, s, -c * v, c * h]);
     gl.uniform3f(cam, 224 * f, f / 1490, z);
+    const lightFade = Math.max(0, Math.min(1, (f - .12) / .75));
+    const amberPulse = .94 + .06 * Math.sin(t * 1.7);
+    gl.uniform2f(lighting, lightFade, amberPulse);
     if (last < 0 || Math.abs(t - last) > 0.064) {
       paint(t);
       last = t;
@@ -108,18 +145,18 @@ function makeHull() {
     pen.fillRect(0, 0, 960, 594);
     for (let j = 0; j < 12; j++) {
       let x = Math.round((((j * 111 - a * 212) % 1332) + 1332) % 1332) - 193;
-      pen.fillStyle = '#121118';
+      pen.fillStyle = '#09090d';
       pen.fillRect(x, 0, 43, 594);
-      pen.fillStyle = '#1f1920';
+      pen.fillStyle = '#110e13';
       pen.fillRect(x, 0, 3, 594);
       for (let y = -180; y < 740; y += 154) {
         let u = y + Math.round(b * 88);
-        pen.fillStyle = '#211c21';
+        pen.fillStyle = '#130f14';
         pen.fillRect(x - 4, u, 51, 7);
         pen.fillStyle = '#100e14';
         pen.fillRect(x - 4, u + 7, 51, 6);
         if ((j + y) % 3 === 0) {
-          pen.fillStyle = '#6f362a';
+          pen.fillStyle = '#49271f';
           pen.fillRect(x + 12, u + 16, 4, 3);
         }
       }
@@ -512,7 +549,7 @@ function hullRumble() {
   filter.frequency.value = 185;
   filter.Q.value = 3;
   filter.connect(gain);
-  gain.connect(a.destination);
+  gain.connect(soundOutput(a));
   gain.gain.value = 0;
   gain.gain.linearRampToValueAtTime(0.052, t + 0.62);
   gain.gain.linearRampToValueAtTime(0.024, t + 2.9);
@@ -534,7 +571,7 @@ let lastView,
   revealWait = 0,
   unavailable = false;
 const tunnelView = [Math.PI - Math.asin(144 / 1490), Math.asin(22 / 1490), 0.94];
-const unlockedHull = () => grown() && limbs().done.every(Boolean);
+const unlockedHull = () => grown() && limbs().done.every(Boolean) && limbs().projected;
 const hullUnit = (x) => Math.max(0, Math.min(1, x));
 const smoothHull = (x) => {
   x = hullUnit(x);
@@ -626,7 +663,7 @@ function hullTick(dt) {
     !fingers.size
   ) {
     revealWait += dt;
-    if (revealWait > 0.95) openHull();
+    if (revealWait > 3.2) openHull();
   }
 }
 function drawHull(dt) {
@@ -640,9 +677,7 @@ function drawHull(dt) {
     if (net.exterior) o.mode = 'resume';
     else {
       o.mode = 'turn';
-      hullRumble();
-      clank(51, 3.8);
-      clank(103, 2.4);
+
     }
   }
   if (o.mode === 'resume') {
@@ -658,16 +693,16 @@ function drawHull(dt) {
     }
   }
   if (o.mode === 'turn') {
-    let u = o.reduced ? 1 : hullUnit(o.t / 4.7);
+    const u = o.reduced ? 1 : smoothHull(o.t / 3.2);
     o.f = smoothHull(u * 3);
-    o.a = -1.46 * smoothHull(u * 1.45) + 0.78 * smoothHull((u - 0.68) * 3.125);
-    o.b = 0.31 * smoothHull(u * 1.55);
-    o.z = 1 - 0.48 * smoothHull(u * 2.35) + 0.085 * smoothHull((u - 0.7) * 3.34);
+    o.a = -.68 * u;
+    o.b = .31 * u;
+    o.z = 1 - .395 * u;
     if (u >= 1) {
       o.mode = 'free';
       net.exterior = true;
       write();
-      clank(62, 1.3);
+
     }
   }
   if (o.mode === 'return') {
@@ -712,7 +747,7 @@ function drawHull(dt) {
   if (!net.awakening?.walk) pupilPath(o, paused ? 0 : dt);
   if (o.mode === 'inside') innerRoom(pen, roomTime, o);
   else {
-    hullDraw(o.a, o.b, o.z, o.f, roomTime);
+    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.lightPointer);
     drawPupil(o);
   }
   pen.restore();
@@ -791,6 +826,14 @@ function hullInput(e) {
   let r = world.getBoundingClientRect(),
     x = ((e.clientX - r.left) * 960) / r.width,
     y = ((e.clientY - r.top) * 594) / r.height;
+  if (o.mode === 'free') {
+    if (e.type === 'pointerdown' || e.type === 'pointermove') o.lightPointer = [x, y];
+    if (e.type === 'pointerleave' || e.type === 'pointercancel' ||
+        (e.type === 'pointerup' && e.pointerType !== 'mouse')) {
+      o.lightPointer = null;
+    }
+    if (e.type === 'pointerleave') return;
+  }
   let pts = o.points,
     id = e.pointerId;
   if (o.mode === 'inside') {
@@ -850,5 +893,5 @@ function hullInput(e) {
     o.tool = null;
   }
 }
-for (let event of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'click'])
+for (let event of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave', 'wheel', 'click'])
   field.addEventListener(event, hullInput, { capture: true, passive: false });

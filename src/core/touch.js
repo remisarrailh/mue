@@ -36,7 +36,7 @@ function touchGame(e) {
     if (e.type === 'pointermove' && fingers.size === 2) {
       let m = pair(),
         z = Math.min(4, Math.max(1, (pinch.mag * m.d) / pinch.d));
-      if (exteriorReady() && pinch.mag <= 1.035 && pinch.d - m.d > 32 && m.d < pinch.d * 0.73)
+      if ((!wide || exteriorReady()) && pinch.mag <= 1.035 && pinch.d - m.d > 32 && m.d < pinch.d * 0.73)
         pinch.out = true;
       if (m.d > pinch.d * 0.86) pinch.out = false;
       adjust(
@@ -53,7 +53,10 @@ function touchGame(e) {
         const enter = mag >= 1.32 && e.type !== 'pointercancel';
         pinch = null;
         if (mag < 1.035) adjust();
-        if (out && mag === 1) stepOut();
+        if (out && mag === 1) {
+          if (wide) stepOut();
+          else zoom(true);
+        }
         else if (enter && room >= 0) look(room);
         else if (enter && machine >= 0) zoom(false, machine);
       } else if (fingers.size === 2) pinch = { ...pair(), mag, tx, ty };

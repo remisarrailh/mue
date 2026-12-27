@@ -5,7 +5,6 @@ function endFrame(dt) {
     roomTime += dt;
     for (let d = dt; d > 0; d -= 0.025) step(Math.min(0.025, d));
   }
-  if (!loose(2)) $('echo').textContent = number(net.credit) + ' échos';
   if (!innerCanvas) {
     innerCanvas = document.createElement('canvas');
     innerCanvas.width = 320;
@@ -78,7 +77,82 @@ function endFrame(dt) {
   pen.drawImage(innerCanvas, 0, 0, 960, 594);
 }
 
+let carriedBagStamp = '';
+let carriedTool = null;
+function startCarriedTool(e) {
+  const panel = e.currentTarget;
+  const bounds = panel.getBoundingClientRect();
+  const slot = (e.clientX - bounds.left) / bounds.width * panel.width;
+  const kind = slot <= 33 ? 'driver' : slot <= 63 ? 'poker' : slot <= 94 ? 'tape' : slot <= 127 ? 'cloth' : null;
+  const available = kind === 'cloth'
+    ? lens.target === 3 && net.forge?.nerve?.clothTaken
+    : kind && (lens.target === 2 || kind === 'driver' && lens.target === 3) && net.tools[kind];
+  if (e.button || !available || !wide || carriedTool) return;
+  panel.setPointerCapture(e.pointerId);
+  const icon = document.createElement('canvas');
+  icon.width = icon.height = 38;
+  icon.className = 'carriedTool';
+  group[2].paintCarriedTool(icon, kind);
+  document.body.append(icon);
+  carriedTool = { id: e.pointerId, icon, kind };
+  moveCarriedTool(e);
+}
+function moveCarriedTool(e) {
+  if (carriedTool?.id !== e.pointerId) return;
+  carriedTool.icon.style.left = e.clientX + 'px';
+  carriedTool.icon.style.top = e.clientY + 'px';
+  if (carriedTool.kind === 'cloth') wipeEyeGlass(e, carriedTool);
+}
+function finishCarriedTool(e) {
+  if (carriedTool?.id !== e.pointerId) return;
+  const { kind } = carriedTool;
+  stopClothRub(carriedTool);
+  carriedTool.icon.remove();
+  carriedTool = null;
+  if (e.type === 'pointerup' && kind !== 'cloth') {
+    if (kind === 'driver' && lens.target === 3) turnEyeScrew(e);
+    else releaseSpineLeg(e, kind);
+  }
+}
+function toggleCarriedBag() {
+  const panel = $('carriedTools');
+  panel.hidden = !panel.hidden;
+  $('carriedBagButton').setAttribute('aria-expanded', String(!panel.hidden));
+  if (sound) clank(panel.hidden ? 104 : 171, .18);
+  updateCarriedBag();
+}
+function updateCarriedBag() {
+  const bag = $('carriedBag');
+  const panel = $('carriedTools');
+  const tools = net.tools;
+  bag.hidden = !(net.h.ready || inEye()) || !Object.values(tools).some(Boolean);
+  if (bag.hidden) {
+    panel.hidden = true;
+    $('carriedBagButton').setAttribute('aria-expanded', 'false');
+    carriedBagStamp = '';
+    return;
+  }
+  const cloth = !!net.forge?.nerve?.clothTaken;
+  const stamp = [panel.hidden, tools.driver, tools.poker, tools.tape, cloth].join('/');
+  if (stamp === carriedBagStamp) return;
+  carriedBagStamp = stamp;
+  group[2].paintCarriedBag($('carriedBagIcon'), false);
+  if (!panel.hidden) {
+    panel.width = cloth ? 130 : 100;
+    group[2].paintCarriedBag(panel, true);
+    panel.setAttribute('aria-label', [
+      tools.driver && 'Tournevis', tools.poker && 'Tisonnier', tools.tape && 'Scotch', cloth && 'Tissu',
+    ].filter(Boolean).join(', '));
+  }
+}
+
 function frame(t) {
+  if ($('gameMenu').open) {
+    stamp = t;
+    requestAnimationFrame(frame);
+    return;
+  }
+  updateCarriedBag();
   rebuildPanel();
   if (inEye()) {
     let dt = Math.min(0.12, (t - stamp) / 1000);
@@ -94,13 +168,11 @@ function frame(t) {
   }
   if (woodsAudio && woodsAudio.active) breeze(0);
   updateMusic();
-  $('zoom').hidden = wide && net.h.ready && lens.target === -1 && !exteriorReady();
+  $('zoom').hidden = !group[0].solved() || wide && net.h.ready && lens.target === -1 && !exteriorReady();
   if (!net.h.ready) {
     lens = { x: 480, z: 1, target: 0 };
     delete net.forge;
   }
-  $('pan').hidden = !wide || !net.h.ready;
-  $('pan').textContent = lens.target === -1 ? (exteriorReady() ? '− Vue 3D' : '＋ Salle') : '− Ensemble';
   if (wide && net.h.ready)
     $('zoom').textContent =
       lens.target === 0 ? '＋ Machine' : lens.target === -1 ? '＋ Salle' : '← Salle';
@@ -112,10 +184,26 @@ function frame(t) {
     step(slice);
     dt -= slice;
   }
+  if (!paused && !fly && !grip && !orbit && !group.some((machine) => machine.dragging)) {
+    if (net.revealHall && active === 2 && !wide) {
+      zoom(true, active, true);
+      if (wide) net.revealHall = false;
+    } else if (machineTransition && wide) {
+      machineTransition.remaining -= elapsed;
+      if (machineTransition.remaining <= 0) {
+        zoom(false, machineTransition.next, true);
+        if (!wide) machineTransition = null;
+      }
+    } else if (!demo && !net.autonomous && !net.visitedLung && !wide && active < 2 && net.unlocked[active + 1] &&
+        !$('dev').open && !group[0].covered) {
+      const next = active + 1;
+      zoom(true, active, true);
+      if (wide) machineTransition = { next, remaining: 3 };
+    }
+  }
   hullTick(elapsed);
-  $('units').hidden = !!net.awakening?.walk;
+  $('rail').hidden = !!net.awakening?.walk;
   if (orbit || net.awakening?.walk) {
-    $('pan').hidden = true;
     $('zoom').hidden = true;
   }
   let refresh = dirty || t - painted >= 100;

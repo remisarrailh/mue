@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id),
   copy = structuredClone,
   storeKey = 'lamue.collecteur.v1',
+  buildKey = 'lamue.alpha.build',
+  gameVersion = document.querySelector('meta[name="mue-build"]').content,
   demo = [
     '#boyau',
     '#chenille',
@@ -11,11 +13,16 @@ const $ = (id) => document.getElementById(id),
     '#eveil',
     '#tendons',
     '#volume',
+    '#transition-3d',
     '#oeil',
     '#main',
     '#organes',
     '#colonne',
+    '#colonne-chute',
     '#convoyeur',
+    '#machine3',
+    '#dosage',
+    '#matrice',
     '#yeux',
     '#demo',
     '#seuil',
@@ -35,7 +42,7 @@ function rememberWalker() {
 }
 let active = 0,
   paused = false,
-  sound = true,
+  sound = readSoundVolume() > 0,
   devMode = false,
   net,
   group,
@@ -46,50 +53,7 @@ let active = 0,
   devWasPaused = false,
   announce = '',
   until = 0;
-const defaults = [6, 4, 24, 18, 30, 22, 2.24, 1200, 32, 2, 12, 3, 3, 3],
-  fields = [
-    'Distillation (ml/s)',
-    'Absorption (ml/s)',
-    'Réserve (ml)',
-    'Coût moteur',
-    'Coût distillation',
-    'Coût absorption',
-    'Hausse du coût ×',
-    'Première mue (échos)',
-    'Levage (impulsions)',
-    'Transmission auxiliaire ×',
-    'Cuve centrale (ml)',
-    'Sérum par battement (ml)',
-    'Battements requis (1–6)',
-    'Rendement du cœur ×',
-  ];
-function networkFields(values) {
-  $('tuning').innerHTML = fields
-    .map(
-      (name, i) =>
-        '<label>' + name + '<input type="number" step="any" value="' + values[i] + '"></label>',
-    )
-    .join('');
-}
-function tune() {
-  let v = [...$('tuning').querySelectorAll('input')].map((e) => e.valueAsNumber);
-  if (v.some((x) => !Number.isFinite(x) || x <= 0 || x > 1000000) || v[6] < 1 || v[6] > 10 || v[7] < 1) {
-    $('netnote').textContent = 'Valeurs positives requises. Hausse de 1 à 10. Première mue ≥ 1.';
-    return;
-  }
-  if (v[8] < 1 || v[9] > 12 || v[11] > v[10] || !Number.isInteger(v[12]) || v[12] > 6 || v[13] > 100) {
-    $('netnote').textContent =
-      'Vérifie le levage (≥ 1), la transmission (≤ 12), le coût en sérum (≤ cuve), les battements (1–6 entiers) et le rendement (≤ 100).';
-    return;
-  }
-  net.params = v;
-  net.h.cell = Math.min(net.h.cell, v[10]);
-  net.h.teeth = net.h.ready ? v[12] : Math.min(net.h.teeth, v[12] - 1);
-  net.stock = Math.min(net.stock, buffer());
-  write();
-  dirty = true;
-  $('netnote').textContent = 'Réglages appliqués à la chaîne et sauvegardés avec la partie.';
-}
+const defaults = [6, 4, 24, 18, 30, 22, 2.24, 1200, 32, 2, 12, 3, 3, 3];
 const names = ['I · Contrepression', 'II · La Goupille', 'III · Second souffle'],
   number = (v) => (v >= 1e6 ? v.toExponential(2) : Math.floor(v).toLocaleString('fr-FR')),
   dec = (n) => (n > 9999 ? number(n) : String(+n.toFixed(1))),
@@ -101,6 +65,7 @@ const names = ['I · Contrepression', 'II · La Goupille', 'III · Second souffl
 function factoryNet() {
   return {
     h: manifold(),
+    tools: { driver: false, tape: false, poker: false },
     params: copy(defaults),
     credit: 0,
     sum: 0,
@@ -136,9 +101,11 @@ function write() {
         ? tunnelView
         : null;
   try {
+    // An older tab must not overwrite progress after an update.
+    if (localStorage.getItem(buildKey) !== gameVersion) return;
     localStorage.setItem(
       slot,
-      JSON.stringify({ view, active, net, states: group.map((o) => o.stash), sound }),
+      JSON.stringify({ version: gameVersion, view, active, net, states: group.map((o) => o.stash), sound }),
     );
   } catch {
     message('Sauvegarde locale indisponible.');
@@ -146,11 +113,23 @@ function write() {
 }
 function resume() {
   try {
-    let raw =
-      localStorage.getItem(slot) ||
-      (!demo && (localStorage.getItem('lamue.salle.v1') || localStorage.getItem('lamue.chain.v1')));
+    if (localStorage.getItem(buildKey) !== gameVersion) {
+      // Only campaign and chapter saves belong to this alpha reset.
+      for (const key of Object.keys(localStorage)) {
+        if (key === storeKey || key.startsWith(storeKey + '#') ||
+            key === 'lamue.salle.v1' || key === 'lamue.chain.v1')
+          localStorage.removeItem(key);
+      }
+      localStorage.setItem(buildKey, gameVersion);
+      return;
+    }
+    const raw = localStorage.getItem(slot);
     if (!raw) return;
-    let v = JSON.parse(raw);
+    const v = JSON.parse(raw);
+    if (v?.version !== gameVersion) {
+      localStorage.removeItem(slot);
+      return;
+    }
     if (
       !v?.states ||
       v.states.length !== 3 ||
@@ -163,7 +142,6 @@ function resume() {
     net.h ??= manifold();
     net.params = defaults.map((val, i) => net.params?.[i] ?? val);
     active = v.active;
-    sound = v.sound;
     if (v.view?.length === 3 && v.view.every(Number.isFinite)) restoredView = v.view;
     if (group[0].mode === 'lost') {
       active = 0;
@@ -174,15 +152,43 @@ function resume() {
     message('Impossible de reprendre cette sauvegarde.');
   }
 }
-function mute() {
-  lastUI = '';
-  sound = !sound;
+const roomInputs = new WeakMap();
+const soundOutputs = new Map();
+let soundVolume = readSoundVolume();
+function readSoundVolume() {
+  try {
+    const saved = localStorage.getItem('lamue.volume');
+    if (saved !== null && /^\d+$/.test(saved)) return Math.min(100, Number(saved));
+  } catch {}
+  return 100;
+}
+function soundOutput(context) {
+  if (!soundOutputs.has(context)) {
+    const output = context.createGain();
+    output.gain.value = soundVolume / 100;
+    output.connect(context.destination);
+    soundOutputs.set(context, output);
+    if (context === fxAudio) roomInputs.set(context, caveRoom(context, output));
+  }
+  return roomInputs.get(context) || soundOutputs.get(context);
+}
+function setSoundVolume(value) {
+  soundVolume = Math.max(0, Math.min(100, Number(value)));
+  sound = soundVolume > 0;
+  for (const [context, output] of soundOutputs)
+    output.gain.setTargetAtTime(soundVolume / 100, context.currentTime, 0.025);
   if (glassBus) glassBus.gain.value = sound ? 1 : 0;
-  group.forEach((o) => o.setSound(sound));
+  group.forEach((machine) => machine.setSound(sound));
   if (sound) wakeMusic();
   updateMusic();
-  $('sound').textContent = sound ? 'Son ✓' : 'Son ×';
-  write();
+  updateVolumeControl();
+  try {
+    localStorage.setItem('lamue.volume', String(soundVolume));
+  } catch {}
+}
+function updateVolumeControl() {
+  $('volume').value = soundVolume;
+  $('volumeValue').textContent = soundVolume + ' %';
 }
 function select(i) {
   if (fly) return;
@@ -190,10 +196,11 @@ function select(i) {
     zoom(false, i);
     return;
   }
-  if (paused || !net.unlocked[i] || group.some((o) => o.dragging)) return;
+  if (paused || (!demo && !net.autonomous && active !== 2 && !net.visitedLung && i !== active && !machineTransition) || !net.unlocked[i] || group.some((o) => o.dragging)) return;
   fitGame();
   current().dismiss();
   active = i;
+  if (i === 2) net.visitedLung = true;
   document.activeElement?.blur();
   group.forEach((o, j) => {
     o.release();
@@ -243,7 +250,7 @@ function askReset() {
   current().release();
   $('over').hidden = false;
   $('over').innerHTML =
-    '<h1>Recommencer ?</h1><p>La progression de cette partie sera effacée dans tous les mondes. Les profils dév seront conservés.</p><button onclick="pauseNet()">Annuler</button><button onclick="restartAll()">Nouvelle chaîne</button>';
+    '<h1>Recommencer ?</h1><p>La progression de cette partie sera effacée dans tous les mondes.</p><button onclick="pauseNet()">Annuler</button><button onclick="restartAll()">Nouvelle chaîne</button>';
 }
 function restartAll() {
   if (demo) {
@@ -275,67 +282,62 @@ function reset() {
   dirty = true;
   write();
 }
+function openMenu() {
+  if (fly || devMode || booting) return;
+  clearHands();
+  current().release();
+  $('gameMenu').showModal();
+}
+function closeMenu() {
+  $('gameMenu').close();
+  $('menuKey').blur();
+  dirty = true;
+}
+// Close before the chosen command opens its own panel or changes the view.
+$('gameMenu').addEventListener('click', (e) => {
+  if (e.target.closest('button')) closeMenu();
+}, true);
+for (const panel of [$('gameMenu'), $('dev')]) {
+  const dismiss = panel.id === 'dev' ? hideDev : closeMenu;
+  panel.oncancel = (e) => {
+    e.preventDefault();
+    dismiss();
+  };
+  panel.addEventListener('click', (e) => {
+    if (e.target !== panel) return;
+    const r = panel.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+      dismiss();
+  });
+}
 function openDev() {
-  if (fly) return;
-  document.body.classList.remove('showUnits');
-  if (devMode) return;
+  if (fly || devMode) return;
+  if ($('gameMenu').open) closeMenu();
   devWasPaused = paused;
   paused = devMode = true;
   current().release();
-  current().edit();
-  networkFields(net.params);
-  $('netnote').textContent = '';
-  $('file').onchange = current().importFile;
+  const machine = group[0];
+  for (const button of $('dev').querySelectorAll('[data-event]'))
+    button.disabled = !machine.canTrigger(button.dataset.event);
+  $('eventWait').textContent = machine.solved() ? 'Machine I automatisée.' :
+    machine.state.off ? 'Au prochain démarrage de la machine I.' :
+    devWasPaused ? 'À la reprise du jeu.' : '';
+  $('dev').showModal();
 }
 function hideDev() {
+  if (!devMode) return;
   devMode = false;
   paused = devWasPaused;
-  $('dev').style.display = 'none';
+  $('dev').close();
+  $('menuKey').blur();
   dirty = true;
 }
-function closeDev() {
+$('dev').addEventListener('click', (e) => {
+  const kind = e.target.dataset.event;
+  if (!kind) return;
   hideDev();
-}
-function rearmHall() {
-  if (
-    !devMode ||
-    !confirm(
-      'Remettre les vannes et la chambre centrale à zéro ? Les trois machines, la réserve principale et les échos acquis sont conservés.',
-    )
-  )
-    return;
-  grip = null;
-  delete net.forge;
-  net.h = manifold();
-  net.beat = 0;
-  net.flash = 0;
-  hideDev();
-  dirty = true;
-  write();
-}
-function shortcut(i) {
-  if (
-    !devMode ||
-    !confirm('Remplacer la partie en cours par une chaîne de test au stade ' + (i + 1) + ' ?')
-  )
-    return;
-  hideDev();
-  restartAll();
-  group[0].test();
-  step(0.02);
-  if (i === 2) {
-    group[1].test();
-    step(0.02);
-  }
-  select(i);
-}
-for (let fn of ['apply', 'addPart', 'renderEditor', 'save', 'restore', 'download'])
-  window[fn] = (...args) => current()[fn](...args);
-Object.defineProperty(window, 'draft', {
-  get: () => current().draft,
-  set: (v) => (current().draft = v),
+  group[0].triggerIncident(kind);
 });
-Object.defineProperty(window, 'base', { get: () => current().base });
 function step(dt) {
   if (paused) return;
   let [a, b, d] = group;
@@ -464,8 +466,6 @@ function rail() {
     if (boost.innerHTML != title) boost.innerHTML = title;
     boost.title = (i == bottleneck ? 'Limite actuelle · ' : '') + 'Doubler la capacité de cette machine';
   }
-  $('echo').textContent = net.autonomous ? number(net.credit) + ' échos' : '';
-  $('echo').style.color = net.flash > 0.5 ? '#b4ffda' : '';
   $('station').textContent = wide ? 'SALLE DES MACHINES' : names[active].toUpperCase();
   $('feed1').className = 'pipe' + (net.input ? ' live' : '');
   $('feed1').textContent = net.input ? 'Transmission ×' + dec(net.input / 8) : 'Transmission arrêtée';
@@ -512,6 +512,7 @@ function rail() {
 function manifold() {
   return {
     split: 1,
+    splitTarget: demo && !['#machine3', '#dosage'].includes(location.hash) ? 0.5 : (3 + Math.floor(Math.random() * 3)) / 8,
     valves: [false, false, false],
     lift: 0,
     bolted: false,

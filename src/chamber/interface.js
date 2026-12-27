@@ -1,4 +1,4 @@
-const fragments = ['pause', 'music', 'echo', 'devKey'],
+const fragments = ['pause', 'volumeControl', 'melodyToggle', 'devKey'],
   sockets = [2, 3, 1, 0];
 const inEye = () => orbit?.mode === 'inside';
 const ending = () => (net.awakening ??= { cut: 0, fitted: 0, walk: false, x: 58, seeds: 0 });

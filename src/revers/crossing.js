@@ -25,7 +25,7 @@ function crossingAudio(a, b) {
     v.gain.linearRampToValueAtTime(volume, now + Math.min(0.08, duration * 0.08));
     v.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     o.connect(v);
-    v.connect(ac.destination);
+    v.connect(soundOutput(ac));
     o.start();
     o.stop(now + duration);
   }
@@ -62,7 +62,7 @@ function crossingAudio(a, b) {
     }
     const blast = ac.createBufferSource();
     blast.buffer = buf;
-    blast.connect(ac.destination);
+    blast.connect(soundOutput(ac));
     blast.start();
   }
 }
