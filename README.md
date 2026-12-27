@@ -1,6 +1,6 @@
 # La Mue
 
-[Jouer dans le navigateur](https://remisarrailh.github.io/mue/) · [Télécharger les sources](https://github.com/remisarrailh/mue/archive/refs/heads/main.zip)
+[Jouer dans le navigateur](https://mue.libre.ovh/) · [Télécharger les sources](https://github.com/remisarrailh/mue/archive/refs/heads/main.zip)
 
 Une machine inconnue, des commandes cachées et des énigmes qui changent les règles du jeu. Observe les mouvements, écoute les rythmes et manipule les mécanismes pour découvrir ce qui les relie.
 
