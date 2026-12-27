@@ -38,3 +38,42 @@ function forestFoley(sample, rate, level) {
   const bus = soundOutputs.get(a) || soundOutput(a);
   workshopVoice(bus, sample, rate, level);
 }
+
+function forestJumpSound(rebound = false) {
+  const a = fxAudio;
+  if (!sound || a?.state !== 'running') return;
+  const t = a.currentTime;
+  const voice = a.createOscillator(), envelope = a.createGain();
+  voice.type = 'triangle';
+  if (rebound) {
+    voice.frequency.setValueAtTime(330,t);
+    for (const [seconds, hz] of [[.055,1200],[.095,630],[.135,960],[.175,680],[.215,820]]) {
+      voice.frequency.exponentialRampToValueAtTime(hz,t+seconds);
+    }
+  } else {
+    voice.frequency.setValueAtTime(190,t);
+    voice.frequency.exponentialRampToValueAtTime(720,t+.105);
+    voice.frequency.exponentialRampToValueAtTime(610,t+.145);
+  }
+  envelope.gain.setValueAtTime(.001,t);
+  envelope.gain.exponentialRampToValueAtTime(.14,t+.012);
+  envelope.gain.exponentialRampToValueAtTime(.045,t+.095);
+  envelope.gain.exponentialRampToValueAtTime(.001,t+(rebound ? .23 : .155));
+  voice.connect(envelope).connect(soundOutputs.get(a) || soundOutput(a));
+  voice.start(t);
+  voice.stop(t+(rebound ? .24 : .16));
+  voice.onended = () => envelope.disconnect();
+}
+
+let rockRollVoice, rockRollLevel = 0;
+function forestRockRoll(speed) {
+  const a = fxAudio;
+  if (!a || a.state !== 'running') return;
+  const level = sound && !paused && !document.hidden ? Math.min(speed/43,1)*.52 : 0;
+  if (!rockRollVoice && level <= 0) return;
+  if (!rockRollVoice)
+    rockRollVoice = workshopVoice(soundOutputs.get(a) || soundOutput(a),'forestRockRoll',1,0,true);
+  if (Math.abs(level-rockRollLevel) < .001) return;
+  rockRollLevel = level;
+  rockRollVoice.volume.setTargetAtTime(level,a.currentTime,level ? .055 : .10);
+}

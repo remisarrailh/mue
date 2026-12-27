@@ -1,3 +1,76 @@
+// Un maillage irrégulier projeté dans le canvas pixel art de la forêt.
+const groveStoneMesh = (() => {
+  const vertices = [[0,-.96,0]];
+  const faces = [], segments = 9, bands = 4;
+  for (let band=1; band<=bands; band++) {
+    const latitude = Math.PI*band/(bands+1);
+    for (let i=0; i<segments; i++) {
+      const longitude = Math.PI*2*(i+.22*(band%2))/segments;
+      const shape = 1+.115*Math.sin(i*9.7+band*2.1)+.055*Math.cos(i*3.1-band*4.3);
+      vertices.push([
+        1.08*shape*Math.sin(latitude)*Math.cos(longitude),
+        -.96*shape*Math.cos(latitude),
+        shape*Math.sin(latitude)*Math.sin(longitude),
+      ]);
+    }
+  }
+  const bottom = vertices.push([.05,.95,0])-1;
+  for (let i=0; i<segments; i++) {
+    const j = (i+1)%segments;
+    faces.push([0,1+i,1+j]);
+    for (let band=0; band<bands-1; band++) {
+      const k = 1+band*segments;
+      faces.push([k+i,k+i+segments,k+j]);
+      faces.push([k+j,k+i+segments,k+j+segments]);
+    }
+    const last = 1+(bands-1)*segments;
+    faces.push([last+i,bottom,last+j]);
+  }
+  return {vertices,faces};
+})();
+
+function drawGroveStone(g,x,y,roll) {
+  const c=Math.cos(roll), s=Math.sin(roll), tilt=.42;
+  const points=groveStoneMesh.vertices.map(([u,v,w])=>{
+    const depth=w*Math.cos(tilt)-u*Math.sin(tilt);
+    const across=u*Math.cos(tilt)+w*Math.sin(tilt);
+    return [across*c-v*s,across*s+v*c,depth];
+  });
+  const facets=[];
+  for(const [index,face] of groveStoneMesh.faces.entries()){
+    const [a,b,d]=face.map(i=>points[i]);
+    const u=b.map((value,i)=>value-a[i]), v=d.map((value,i)=>value-a[i]);
+    let normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    const center=a.map((value,i)=>(value+b[i]+d[i])/3);
+    if(normal.reduce((sum,value,i)=>sum+value*center[i],0)<0) normal=normal.map(value=>-value);
+    if(normal[2]<0)continue;
+    const light=Math.max(0,(-.42*normal[0]-.67*normal[1]+.58*normal[2])/Math.hypot(...normal));
+    facets.push({a,b,d,depth:center[2],light,index});
+  }
+  const color=(shade)=>'rgb('+[shade+7,shade+9,shade+3].map(Math.round).join(',')+')';
+  for(const {a,b,d,light,index} of facets.sort((p,q)=>p.depth-q.depth)){
+    const mineral=Math.sin(index*12.69)*9;
+    const shade=51+93*light+mineral;
+    g.beginPath();
+    g.moveTo(x+a[0]*14,y+a[1]*14);
+    g.lineTo(x+b[0]*14,y+b[1]*14);
+    g.lineTo(x+d[0]*14,y+d[1]*14);
+    g.closePath();
+    g.fillStyle=color(shade);
+    g.fill();
+    g.strokeStyle=g.fillStyle;
+    g.lineWidth=.55;
+    g.stroke();
+    if(index%3) {
+      const u=.18+(.76+.18*Math.sin(index*3.61))*.28;
+      const v=.21+.13*Math.cos(index*6.37);
+      g.fillStyle=color(shade+(index%2 ? 18 : -23));
+      g.fillRect(Math.floor(x+14*(a[0]+u*(b[0]-a[0])+v*(d[0]-a[0]))),
+        Math.floor(y+14*(a[1]+u*(b[1]-a[1])+v*(d[1]-a[1]))),2,1);
+    }
+  }
+}
+
 const forestGem = [
   '...1111111...',
   '..155666541..',
@@ -297,21 +370,40 @@ function drawForest(g, t, preview = false) {
     let X = rock + launch * 40,
       Y =
         157 - (v.rock === 603 ? (v.spring ? 13 : 6) : 0) - launch * 70 - 30 * Math.sin(launch * Math.PI);
-    oval(X, Y, 14, 14, '#2a4243');
-    oval(X - 2, Y - 3, 11, 10, '#7c826c');
-    r(X - 8, Y - 8, 10, 3, '#b4b084');
+    if (!launch) oval(X, Y+13, 16, 3, '#173231');
+    drawGroveStone(g,X,Y,(v.rock-541)/14+launch*2.7);
   }
-  if (v.launch && v.gate)
-    for (let j = 0; j < 20; j++) {
-      let age = v.launch - 0.66;
-      r(
-        643 - cam + Math.sin(j * 87) * age * 96,
-        74 + Math.cos(j * 2) * age * 84 + 184 * age * age,
-        4,
-        4,
-        j % 2 ? '#9d8763' : '#733722',
-      );
+  const collapseAge = preview ? Infinity : t - (h.barrierImpact ?? -99);
+  if (collapseAge >= 0 && collapseAge < 2.45) {
+    // Les éclats suivent des trajectoires distinctes et retombent sur la berge.
+    for (let j=0; j<52; j++) {
+      const age = collapseAge - (j%7)*.022;
+      if(age<0)continue;
+      const originY = 76+(j*43)%91, speed = 26+(j*47)%138;
+      const velocity = (j%5===0 ? -1 : 1)*speed;
+      const rawY = originY - (28+(j*31)%120)*age + 210*age*age;
+      const grounded = rawY>167;
+      const X = 643-cam+(j%13)-6 + velocity*(grounded ? Math.min(age,.72) : age);
+      const Y = Math.min(167,rawY);
+      const angle = j*.619 + Math.min(age,grounded ? .64 : age)*(j%2 ? 7 : -9);
+      const size = j%6 === 0 ? 13 : 3+j%7;
+      g.save();
+      g.globalAlpha = 1-smoothHull((age-1.11)/1.34);
+      g.translate(Math.round(X),Math.round(Y));
+      g.rotate(angle);
+      r(-size/2,-2,size,j%6===0 ? 6 : 3,j%3===0 ? '#5a322c' : '#9a5739');
+      r(-size/2,-2,size,1,'#d58b54');
+      g.restore();
     }
+    for (let j=0;j<68;j++) {
+      const angle=j*2.39996, travel=(24+(j*43)%109)*collapseAge;
+      const X=644-cam+Math.cos(angle)*travel*.86;
+      const Y=112+Math.sin(angle)*travel*.67+collapseAge*22+(j%5)*7;
+      g.globalAlpha = .52*(1-smoothHull(collapseAge/1.48));
+      r(X,Y,2+j%5,1+j%4,j%3 ? '#c3915a' : '#f6c784');
+    }
+    g.globalAlpha=1;
+  }
   if (v.spring && v.rock >= 565 && v.rock < 603 && active('beetle')) beet += Math.sin(t * 21) * 3;
   for (let j = -1; j <= 1; j++)
     stroke(

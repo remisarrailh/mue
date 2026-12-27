@@ -58,6 +58,7 @@ function fruitStage(v) {
   return [buoy, 170 + (u - 2.4) * 43];
 }
 function groveMechanisms(dt, v, s, h) {
+  const previousRock = v.rock;
   if (!v.gate && v.loan === 'beetle' && !v.dark && v.rock < 603) {
     let blocked = v.spring && v.rock >= 566;
     if (!blocked) {
@@ -75,13 +76,15 @@ function groveMechanisms(dt, v, s, h) {
     v.rock = Math.max(541, v.rock - dt * 43);
     if (v.rock === 541) forestFoley('forestStone', .87, .36);
   }
+  forestRockRoll(dt > 0 ? Math.abs(v.rock-previousRock)/dt : 0);
   if (v.launch) {
     v.launch += dt;
     if (v.launch >= 0.66 && !v.gate) {
       v.gate = true;
       v.spring = false;
       v.loan = '';
-      forestFoley('forestStone', .73, .55);
+      h.barrierImpact = worldClock;
+      forestFoley('forestCollapse', 1, .84);
       write();
     }
     if (v.launch > 1.55) v.launch = 0;
@@ -362,7 +365,7 @@ function forestStep(dt) {
     h.vy = h.ride && v.moored ? -266 : -210;
     h.buffer = 0;
     h.coyote = 0;
-    forestFoley('forestStep', 1, .52);
+    forestJumpSound();
   }
   raftStep(dt, v, h, s);
   h.vx += (dir * 94 - h.vx) * Math.min(1, dt * 19);
@@ -411,7 +414,7 @@ function forestStep(dt) {
         h.vy = -306;
         h.ground = false;
         h.coyote = 0;
-        forestFoley('forestStep', 1.15, .55);
+        forestJumpSound(true);
       }
       h.ride = kind === 'shell';
       if (h.x < 688 || h.x > 857) {

@@ -93,7 +93,14 @@ function endFrame(dt) {
     }
   }
   pen.imageSmoothingEnabled = false;
-  pen.drawImage(innerCanvas, 0, 0, 960, 594);
+  const impactAge = worldClock - (hero?.barrierImpact ?? -99);
+  const shaking = s.walk && !orbit?.reduced && impactAge >= 0 && impactAge < .88;
+  if (shaking) {
+    const shake = (1-smoothHull(impactAge/.88))*18;
+    const frame = Math.floor(impactAge*31);
+    pen.drawImage(innerCanvas, Math.round(Math.sin(frame*13.4)*shake)-shake,
+      Math.round(Math.cos(frame*8.2)*shake*.65)-shake, 960+2*shake, 594+2*shake);
+  } else pen.drawImage(innerCanvas, 0, 0, 960, 594);
 }
 
 let carriedBagStamp = '';
@@ -167,12 +174,14 @@ function updateCarriedBag() {
 
 function frame(t) {
   if ($('gameMenu').open) {
+    forestRockRoll(0);
     stamp = t;
     requestAnimationFrame(frame);
     return;
   }
   updateCarriedBag();
   rebuildPanel();
+  if (paused || !inEye() || underground()) forestRockRoll(0);
   if (inEye()) {
     let dt = Math.min(0.12, (t - stamp) / 1000);
     stamp = t;
