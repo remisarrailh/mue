@@ -15,10 +15,9 @@ function wakeMusic() {
     return;
   }
   current().activate();
-  if (!musicLevel) return;
   let a = (fxAudio ??= new AudioContext());
   if (a.state === 'suspended') a.resume();
-  if (chamber) return;
+  if (!musicLevel || chamber) return;
   const bus = a.createGain(), out = a.createGain();
   out.gain.value = 0;
   bus.connect(out).connect(soundOutput(a));
@@ -33,14 +32,18 @@ function wakeMusic() {
 for (let event of ['pointerdown', 'keydown'])
   window.addEventListener(event, wakeMusic, { capture: true });
 function updateMusic() {
+  updatePupilResonance();
+  updateInnerHeartbeat();
+  updateInnerPads();
   if (!chamber) return;
+  const enteringEye = orbit?.mode === 'pass' || inEye();
   let target =
-    sound && !paused && !document.hidden && !(inEye() && (loose(1) || ending().walk))
+    sound && !paused && !document.hidden && !enteringEye
       ? musicLevel / 4
       : 0;
   if (chamber.level !== target) {
     chamber.level = target;
-    chamber.out.gain.setTargetAtTime(target, fxAudio.currentTime, 0.034);
+    chamber.out.gain.setTargetAtTime(target, fxAudio.currentTime, enteringEye && !paused && sound ? .38 : .034);
   }
   updateHullScore();
 }
@@ -57,7 +60,8 @@ function hullMusicBlend() {
 
 function updateHullScore() {
   const a = fxAudio, t = a.currentTime;
-  const blend = hullMusicBlend();
+  const enteringEye = orbit?.mode === 'pass' || inEye();
+  const blend = enteringEye ? 1 : hullMusicBlend();
   if (blend !== chamber.blend) {
     chamber.blend = blend;
     chamber.bus.gain.setTargetAtTime(Math.sqrt(1 - blend), t, .075);
@@ -65,6 +69,10 @@ function updateHullScore() {
   }
   const touring = orbit && ['pull', 'turn', 'resume', 'return', 'free'].includes(orbit.mode);
   const track = chamber.track;
+  if (enteringEye && sound && !paused && !document.hidden) {
+    chamber.eyeFadeEnd ??= t + 1.65;
+    if (t < chamber.eyeFadeEnd) return;
+  } else chamber.eyeFadeEnd = null;
   if (!touring || !chamber.level || a.state !== 'running') {
     if (!track.paused) track.pause();
     return;

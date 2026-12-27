@@ -34,13 +34,13 @@ function rebuildPanel() {
   lastUI = key;
   fragments.forEach((name, i) => {
     let el = $(name),
-      off = inside && loose(i);
+      off = inside && !walking && loose(i);
     el.style.visibility = off ? 'hidden' : '';
     el.inert = off;
   });
   document.body.classList.toggle('grove', !!walking);
   document.body.classList.toggle('closing', inside && !!night && !walking);
-  group.forEach((m) => m.setSound(sound && !(inside && (walking || loose(1)))));
+  group.forEach((m) => m.setSound(sound && !inside));
   if (!inside) {
     clearHands();
     drops = [];

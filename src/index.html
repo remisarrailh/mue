@@ -6,11 +6,13 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="e67729c03f07425643d6" />
+    <meta name="mue-build" content="b6c89fdb8db3495bd638" />
     <title>La Mue · Le collecteur</title>
     <link rel="stylesheet" href="game.css" />
   </head>
   <body>
+    <audio id="riviere" src="assets/riviere.mp3" preload="auto" loop></audio>
+    <audio id="ambiance-foret" src="assets/ambiance-foret.mp3" preload="auto" loop></audio>
     <audio id="musique-3d" src="assets/musique-3d.mp3" preload="auto" loop></audio>
     <div id="carriedBag" hidden>
       <canvas id="carriedTools" onpointerdown="startCarriedTool(event)" onpointermove="moveCarriedTool(event)" onpointerup="finishCarriedTool(event)" onpointercancel="finishCarriedTool(event)" onlostpointercapture="finishCarriedTool(event)" width="100" height="40" role="img" aria-label="Outils ramassés" hidden></canvas>

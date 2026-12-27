@@ -1,44 +1,40 @@
-let woodsAudio,
-  nextBird = 0;
+let woodsAudio;
 function breeze(amount) {
-  if (!fxAudio || !sound || paused || document.hidden) amount = 0;
+  const a = fxAudio;
+  if (!a || a.state !== 'running' || !sound || paused || document.hidden) amount = 0;
   if (!amount && !woodsAudio) return;
-  let a = fxAudio;
   if (!woodsAudio) {
-    let n = a.createBuffer(1, a.sampleRate * 4, a.sampleRate),
-      d = n.getChannelData(0),
-      bus = a.createGain();
-    for (let j = 0; j < d.length; j++) d[j] = Math.random() * 2 - 1;
-    let src = a.createBufferSource(),
-      f = a.createBiquadFilter();
-    src.buffer = n;
-    src.loop = true;
-    f.type = 'lowpass';
-    f.frequency.value = 560;
-    src.connect(f).connect(bus);
+    const track = document.getElementById('ambiance-foret'), bus = a.createGain();
+    const filter = a.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 14000;
     bus.gain.value = 0;
-    bus.connect(soundOutput(a));
-    src.start();
-    woodsAudio = { bus, f };
+    a.createMediaElementSource(track).connect(filter).connect(bus).connect(soundOutputs.get(a) || soundOutput(a));
+    const river = document.getElementById('riviere'), riverGain = a.createGain();
+    riverGain.gain.value = 0;
+    a.createMediaElementSource(river).connect(riverGain).connect(soundOutputs.get(a) || soundOutput(a));
+    woodsAudio = {track,bus,filter,river,riverGain,retryAt:0,starting:false,active:false};
   }
-  woodsAudio.active = amount > 0;
-  let { bus, f } = woodsAudio;
-  bus.gain.setTargetAtTime(amount * 0.21, a.currentTime, 0.12);
-  f.frequency.value = 540 + 130 * Math.sin(worldClock * 1.25);
-  if (amount > 0.3 && !ending().grove?.dark && worldClock > nextBird) {
-    nextBird = worldClock + 2 + Math.random() * 4;
-    for (let j = 0; j < 3; j++) {
-      let t = a.currentTime + 0.19 * j,
-        o = a.createOscillator(),
-        v = a.createGain();
-      o.frequency.value = 1490 + Math.random() * 640;
-      o.frequency.exponentialRampToValueAtTime(2700 + j * 90, t + 0.12);
-      v.gain.value = 0;
-      v.gain.linearRampToValueAtTime(0.11, t + 0.035);
-      v.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-      o.connect(v).connect(bus);
-      o.start(t);
-      o.stop(t + 0.18);
-    }
-  }
+  const cue = woodsAudio, t = a.currentTime;
+  cue.active = amount > 0;
+  cue.bus.gain.setTargetAtTime(amount*.55,t,.20);
+  cue.filter.frequency.setTargetAtTime(ending().grove?.dark ? 640 : 14000,t,.45);
+  cue.riverGain.gain.setTargetAtTime(amount*.19,t,.27);
+  if (!cue.active || cue.starting || t < cue.retryAt || (!cue.track.paused && !cue.river.paused)) return;
+  cue.starting = true;
+  Promise.allSettled([cue.track.play(),cue.river.play()]).then(results => {
+    if (results.some(result => result.status === 'rejected')) cue.retryAt = a.currentTime + 1;
+    cue.starting = false;
+  });
+}
+
+function forestPickupSound(i) {
+  forestFoley('forestPickup', .96+i*.045, .78);
+}
+
+function forestFoley(sample, rate, level) {
+  const a = fxAudio;
+  if (!sound || a?.state !== 'running') return;
+  const bus = soundOutputs.get(a) || soundOutput(a);
+  workshopVoice(bus, sample, rate, level);
 }

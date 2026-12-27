@@ -609,7 +609,6 @@ body.grove #game {
   border-color: #28453e;
   outline-color: #71927a;
 }
-body.grove header > *:not(#full):not(#volumeControl),
 body.grove footer {
   display: none !important;
 }

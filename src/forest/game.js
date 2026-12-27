@@ -63,38 +63,36 @@ function groveMechanisms(dt, v, s, h) {
     if (!blocked) {
       v.rock = Math.min(603, v.rock + dt * 34);
       if (v.rock === 603) {
-        clank(75, 0.67);
+        forestFoley('forestStone', .84, .40);
         write();
       }
     } else if (!h.bump || h.bump < worldClock) {
       h.bump = worldClock + 0.85;
-      clank(95, 0.22);
+      forestFoley('forestStone', 1.15, .16);
     }
   }
-  if (!v.gate && !v.launch && v.loan !== 'beetle' && v.rock > 541)
+  if (!v.gate && !v.launch && v.loan !== 'beetle' && v.rock > 541) {
     v.rock = Math.max(541, v.rock - dt * 43);
+    if (v.rock === 541) forestFoley('forestStone', .87, .36);
+  }
   if (v.launch) {
     v.launch += dt;
     if (v.launch >= 0.66 && !v.gate) {
       v.gate = true;
       v.spring = false;
       v.loan = '';
-      clank(66, 0.95);
-      clank(211, 0.35);
+      forestFoley('forestStone', .73, .55);
       write();
     }
     if (v.launch > 1.55) v.launch = 0;
   }
   if (v.flight) {
-    let before = v.flight;
+    const before = v.flight;
     v.flight += dt;
-    if (v.flight >= 1.6 && before < 1.6) clank(721, 0.28);
     if (!v.delivery && !(s.seeds & 4) && !v.cargo) {
       if (v.flight > 2.2 && before <= 2.2 && Math.abs(v.snail - buoy) < 22) {
         v.cargo = true;
-        clank(947, 0.5);
       }
-      if (v.flight > 2.4 && before <= 2.4 && !v.cargo) clank(89, 0.42);
     }
     if (v.flight >= 3.2) {
       if (v.delivery) v.bait = true;
@@ -106,7 +104,7 @@ function groveMechanisms(dt, v, s, h) {
   if (v.cargo && Math.abs(h.x - v.snail) < 26 && h.y < 152 && h.y > 109) {
     v.cargo = false;
     s.seeds |= 4;
-    clank(952, 0.65);
+    forestPickupSound(2);
     write();
   }
   if (!v.cleared) {
@@ -115,7 +113,6 @@ function groveMechanisms(dt, v, s, h) {
     v.swarm += Math.max(-83 * dt, Math.min(83 * dt, goal - v.swarm));
     if (lit && v.frog && v.swarm <= 1034 && !v.feast) {
       v.feast = 0.001;
-      clank(230, 0.29);
     }
     if (v.feast) {
       v.feast += dt;
@@ -123,7 +120,6 @@ function groveMechanisms(dt, v, s, h) {
         v.cleared = true;
         v.frog = v.bait = false;
         v.feast = 0;
-        clank(128, 0.73);
         write();
       }
     }
@@ -146,7 +142,6 @@ function raftStep(dt, v, h, s) {
         s.x = v.snail;
         s.y = 145;
       }
-      clank(235, 0.42);
       write();
     }
   }
@@ -197,7 +192,6 @@ function focusGrove(h, v) {
 function groveSignal(h, kind) {
   h.hint = kind;
   h.hintTime = 1.45;
-  clank(96, 0.23);
 }
 function useGrove() {
   let h = hero,
@@ -211,7 +205,6 @@ function useGrove() {
   }
   if (id === 'moor') {
     v.mooring = true;
-    clank(311, 0.35);
     return;
   }
   if (id === 'call' || id === 'sail') {
@@ -222,21 +215,17 @@ function useGrove() {
     }
     v.moored = v.mooring = false;
     v.sailing = id === 'call' ? (h.x < buoy ? -1 : 1) : h.face;
-    clank(460, 0.38);
     return;
   }
   if (id === 'bed') {
     if (v.sailing || v.flight) return groveSignal(h, 'light');
     h.sleep = 1.25;
     h.vx = 0;
-    clank(v.dark ? 560 : 190, 0.62);
     return;
   }
   if (id === 'crown') {
     v.awake = true;
     h.roar = 4;
-    clank(44, 3);
-    clank(89, 2);
     write();
     return;
   }
@@ -249,26 +238,28 @@ function useGrove() {
     (id === 'bird' && v.bait)
   ) {
     v[id === 'bird' ? 'bait' : id] = false;
-    clank(533, 0.39);
+    forestFoley('forestPickup', 1.03, .48);
     write();
     return;
   }
   if (id === v.loan) {
     if (id === 'shell' && v.sailing) return;
     v.loan = '';
-    clank(533, 0.39);
+    forestFoley('forestPickup', 1.03, .48);
     write();
     return;
   }
   if (id === 'tree' && v.tree && !v.awake && h.y >= 160) {
     v.tree = 0;
-    clank(215, 0.36);
     write();
     return;
   }
   if (id === 'frog' && !v.dark) return groveSignal(h, 'moon');
   if ((id === 'shell' || id === 'beetle' || id === 'bird') && v.dark) return groveSignal(h, 'sun');
-  if (!freeLights()) return groveSignal(h, v.cap ? 'cap' : v.loan || (v.bait ? 'perch' : 'light'));
+  if (freeLights() <= 0) {
+    if (h.hint !== 'empty' || !(h.hintTime > 0)) forestFoley('forestStep', .73, .40);
+    return groveSignal(h, 'empty');
+  }
   if (id === 'cap' || id === 'frog' || id === 'spring') v[id] = true;
   else if (id === 'tree') v.tree++;
   else if (id === 'bird') {
@@ -279,7 +270,7 @@ function useGrove() {
     if (id === 'shell') v.docked = false;
   }
   h.hintTime = 0;
-  clank(364, 0.32);
+  forestFoley('forestPickup', .92, .48);
   write();
 }
 function walkInput(e, x, y) {
@@ -349,8 +340,6 @@ function forestStep(dt) {
     h.beat = (h.beat || 0) - dt;
     if (h.beat <= 0) {
       h.beat = 1.84;
-      clank(62, 0.83);
-      clank(125, 0.27);
     }
   }
   if (h.sleep > 0) {
@@ -373,19 +362,16 @@ function forestStep(dt) {
     h.vy = h.ride && v.moored ? -266 : -210;
     h.buffer = 0;
     h.coyote = 0;
-    clank(424, 0.19);
+    forestFoley('forestStep', 1, .52);
   }
   raftStep(dt, v, h, s);
   h.vx += (dir * 94 - h.vx) * Math.min(1, dt * 19);
   // Only a dense swarm at its home roost blocks the outward path.
+  const oldX = h.x, wasGrounded = h.ground;
   let nextX = h.x + h.vx * dt;
   if (!v.cleared && v.swarm > 1108 && h.x <= v.swarm - 17 && nextX > v.swarm - 17) {
     nextX = v.swarm - 17;
     h.vx = 0;
-    if (!(h.buzz > worldClock)) {
-      clank(147, 0.12);
-      h.buzz = worldClock + 0.6;
-    }
   }
   h.x = Math.max(9, Math.min(!v.gate ? 626 : 1410, nextX));
   let last = h.y;
@@ -403,6 +389,13 @@ function forestStep(dt) {
     platforms.push([v.rock - 15, v.rock + 15, v.rock === 603 ? (v.spring ? 130 : 137) : 145, 'rock']);
   for (let [x, X, y, kind] of platforms)
     if (h.x >= x - 3 && h.x <= X + 3 && last <= y && h.y >= y && h.vy >= 0) {
+      const stone = kind === 'rock';
+      const sample = stone ? 'forestStone' : 'forestStep';
+      if (h.vy > 76 && !wasGrounded && !h.ground) {
+        forestFoley(sample, stone ? 1.07 : .89, Math.min(.61,.26+h.vy*.00135));
+        h.stepDistance = 0;
+      }
+      h.surfaceSound = sample;
       h.y = y;
       h.vy = 0;
       h.ground = true;
@@ -412,13 +405,13 @@ function forestStep(dt) {
         h.vy = -238;
         h.ground = false;
         h.coyote = 0;
-        clank(348, 0.4);
+        forestFoley('forestStone', 1.04, .42);
       }
       if (kind === 'cap' && v.cap) {
         h.vy = -306;
         h.ground = false;
         h.coyote = 0;
-        clank(680, 0.29);
+        forestFoley('forestStep', 1.15, .55);
       }
       h.ride = kind === 'shell';
       if (h.x < 688 || h.x > 857) {
@@ -426,6 +419,16 @@ function forestStep(dt) {
         s.y = h.y;
       }
     }
+  if (h.ground && wasGrounded && dir) {
+    h.stepDistance = (h.stepDistance || 0) + Math.abs(h.x-oldX);
+    if (h.stepDistance >= 19) {
+      h.stepDistance -= 19;
+      h.stepSide = !h.stepSide;
+      forestFoley(h.surfaceSound || 'forestStep', h.stepSide ? .96 : 1.08, .27);
+    }
+  }
+  if (!h.ground && h.x > 690 && h.x < 854 && last <= 171 && h.y > 171)
+    forestFoley('forestSplash', 1, .61);
   if (h.y > 201) {
     if (v.sailing) {
       v.snail = v.sailing > 0 ? 677 : 869;
@@ -435,14 +438,12 @@ function forestStep(dt) {
     h.x = v.moored ? (s.x < buoy ? 652 : 893) : v.snail < 772 ? 652 : 893;
     h.y = 130;
     h.vx = h.vy = 0;
-    clank(115, 0.4);
   }
   for (let i = 0; i < 2; i++) {
     let [x, y] = spores[i];
     if (!(s.seeds & (1 << i)) && Math.hypot(x - h.x, y - h.y + 9) < 14) {
       s.seeds |= 1 << i;
-      clank(550 + i * 168, 0.8);
-      clank(828 + i * 252, 0.65);
+      forestPickupSound(i);
       write();
     }
   }

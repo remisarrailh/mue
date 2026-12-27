@@ -10,10 +10,10 @@ const $ = (id) => document.getElementById(id),
     '#revers',
     '#mine',
     '#foret',
-    '#eveil',
+    '#eveil', '#ouverture',
     '#tendons',
     '#volume',
-    '#transition-3d',
+    '#oeil-3d', '#transition-3d',
     '#oeil',
     '#main',
     '#organes',
@@ -178,7 +178,7 @@ function setSoundVolume(value) {
   for (const [context, output] of soundOutputs)
     output.gain.setTargetAtTime(soundVolume / 100, context.currentTime, 0.025);
   if (glassBus) glassBus.gain.value = sound ? 1 : 0;
-  group.forEach((machine) => machine.setSound(sound));
+  group.forEach((machine) => machine.setSound(sound && !inEye()));
   if (sound) wakeMusic();
   updateMusic();
   updateVolumeControl();

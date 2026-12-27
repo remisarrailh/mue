@@ -1,3 +1,22 @@
+const forestGem = [
+  '...1111111...',
+  '..155666541..',
+  '.15665554431.',
+  '1566555544331',
+  '1666665555541',
+  '.14554443321.',
+  '..145443321..',
+  '...1443321...',
+  '....14321....',
+  '.....131.....',
+  '......1......',
+];
+const gemColors = {
+  bright: ['', '#422233','#a84630','#e57526','#ffb332','#ffe779','#fffde0'],
+  lent: ['', '#20242c','#69372e','#8d4737','#ae6442','#ce8853','#eed192'],
+  empty: ['', '#102f34','#173c42','#20464b','#325452','#638076','#84a490'],
+};
+
 function drawForest(g, t, preview = false) {
   let s = ending(),
     h = hero || s.walker || { x: s.x, y: s.y ?? 171, face: 1, vx: 0, ground: true },
@@ -201,11 +220,17 @@ function drawForest(g, t, preview = false) {
       if (y === 171) r(x, y + 12 + rand() * 13, 4, 2, '#1c5346');
     }
   }
-  function spark(a, b) {
-    oval(a, b, 5, 5, '#ad6632');
-    oval(a, b, 4, 4, '#ffaf38');
-    r(a - 1, b - 4, 3, 9, sun);
-    r(a - 4, b, 9, 1, sun);
+  function spark(a, b, palette = gemColors.bright) {
+    forestGem.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        const color = palette[row[x]];
+        if (color) r(a + x - 6, b + y - 5, 1, 1, color);
+      }
+    });
+    if (palette === gemColors.bright && Math.sin(t*3 + a*.05) > .89) {
+      r(a-5,b-4,5,1,'#ffffff');
+      r(a-3,b-6,1,5,'#ffffff');
+    }
   }
   function stroke(x, y, u, v, w, c) {
     let n = Math.max(Math.abs(x - u), Math.abs(y - v), 1);
@@ -460,10 +485,7 @@ function drawForest(g, t, preview = false) {
     if (s.seeds & (1 << i)) return;
     x -= cam;
     y += Math.sin(t * 3 + i) * 3;
-    oval(x, y, 6, 6, '#58834e');
-    oval(x, y, 4, 4, '#f5a441');
-    r(x - 1, y - 4, 3, 9, sun);
-    r(x - 4, y, 9, 1, sun);
+    spark(x,y);
   });
   if (v.awake) {
     let a = 1364 - cam;
@@ -530,6 +552,9 @@ function drawForest(g, t, preview = false) {
     } else if (hint === 'sail' || hint === 'call') {
       let dir = hint === 'sail' ? h.face : h.x < buoy ? -1 : 1;
       for (let j = -4; j <= 4; j++) r(a - 6 + dir * (3 - Math.abs(j)), b + j, 2, 1, sun);
+    } else if (hint === 'empty') {
+      spark(a-5,b,gemColors.empty);
+      stroke(a-10,b+5,a,b-5,2,'#ff9877');
     } else if (hint === 'moon') moon(a - 5, b);
     else if (hint === 'sun') oval(a - 5, b, 5, 5, sun);
     else if (hint === 'light') spark(a - 5, b);
@@ -548,9 +573,13 @@ function drawForest(g, t, preview = false) {
   }
   for (let i = 0; i < 3; i++) {
     let X = 144 + i * 16;
-    oval(X, 12, 6, 6, dark);
     if (i < freeLights()) spark(X, 12);
-    else oval(X, 12, 3, 3, i < [1, 2, 4].filter((k) => s.seeds & k).length ? '#c27945' : '#769981');
+    else {
+      const owned = i < [1,2,4].filter(k => s.seeds & k).length;
+      spark(X,12,owned ? gemColors.lent : gemColors.empty);
+      if (h.hint === 'empty' && h.hintTime > 0)
+        stroke(X-4,16,X+4,8,1,'#ffc177');
+    }
   }
   if (h.sleep > 0) {
     g.globalAlpha = Math.sin((h.sleep / 1.25) * Math.PI);

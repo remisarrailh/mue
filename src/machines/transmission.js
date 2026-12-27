@@ -1,5 +1,6 @@
 function clank(freq, duration = 0.16) {
   if (!sound || !window.AudioContext || hullMusicBlend() > 0) return;
+  if (inEye() && ending().walk && !underground()) return;
   fxAudio ??= new AudioContext();
   if (fxAudio.state === 'suspended') fxAudio.resume();
   let t = fxAudio.currentTime;
@@ -12,6 +13,7 @@ function clank(freq, duration = 0.16) {
   tone.connect(soundOutput(fxAudio));
   workshopVoice(tone, heavy ? 'press' : Math.random() < .5 ? 'lock' : 'latch',
     speed * (.97 + .06 * Math.random()), heavy ? .14 : .082);
+  if (inEye() && !ending().walk) return;
   for (let k of [1, 2.4]) {
     let o = fxAudio.createOscillator(),
       v = fxAudio.createGain();

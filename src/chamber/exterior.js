@@ -39,21 +39,33 @@ function makeHull() {
  gl_Position=vec4(v.xy*vec2(1./480.,-1./297.)*cam.z,v.z*.00065,w);
  worldPos=pos/960.;
  viewPos=v;
- tex=uv;shade=light*(1.-max(v.z,0.)*.00034);
+ tex=uv;shade=light<0.?light:light*(1.-max(v.z,0.)*.00034);
  }`,
   );
   shader(
     gl.FRAGMENT_SHADER,
     `
 ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SURFACE_NORMALS' : ''}
+ #ifdef GL_FRAGMENT_PRECISION_HIGH
+ precision highp float;
+ #else
  precision mediump float;
+ #endif
  uniform sampler2D front, metal;
  uniform vec2 lighting;
  uniform vec3 spotlight;
+ uniform float searchFlash;
  varying vec2 tex;
  varying float shade;
  varying vec3 worldPos;
  varying vec3 viewPos;
+ #ifdef SURFACE_NORMALS
+ // Les joints sombres sont en creux. Limiter la hauteur des reflets peints.
+ float relief(vec2 uv, bool panel){
+   vec3 color=panel ? texture2D(front,uv).rgb : texture2D(metal,uv).rgb;
+   return smoothstep(.025,.39,dot(color,vec3(.30,.59,.11)));
+ }
+ #endif
  void main(){
  vec4 c=tex.x<0.?texture2D(front,vec2(-tex.x,tex.y)):texture2D(metal,tex);
  vec3 amberOffset=(worldPos-vec3(.20,.05,.22))*vec3(1.,1.4,.75);
@@ -63,21 +75,58 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
  vec2 spotOffset=(gl_FragCoord.xy-spotlight.xy)/146.;
  float radius=length(spotOffset);
  float spot=spotlight.z*(1.-smoothstep(.26,1.,radius))/(1.+.8*radius*radius);
+ // Negative material values identify the sliding contacts.
+ if(shade < -2.){
+   gl_FragColor=vec4(vec3(.20,1.,.51)*(-shade-2.),1.);
+   return;
+ }
+ if(shade<0.){
+   // Le contact reste en métal sombre. Le vert vient uniquement du jet.
+   float metalLight=dot(c.rgb,vec3(.30,.59,.11));
+   vec3 shell=mix(c.rgb,vec3(metalLight),.75)*(.15+spot*.70);
+   gl_FragColor=vec4(shell*(1.-searchFlash*.62),1.);
+   return;
+ }
  vec3 normal=vec3(0.,0.,-1.);
+ float bevel=0.;
  #ifdef SURFACE_NORMALS
  vec3 face=cross(dFdx(viewPos),dFdy(viewPos));
  if(dot(face,face)>0.) normal=normalize(face);
  if(normal.z>0.) normal=-normal;
+ // Projeter la pente des texels dans le plan de la face, même après rotation.
+ bool panel=tex.x<0.;
+ vec2 uv=abs(tex);
+ vec2 size=panel ? vec2(960.,594.) : vec2(512.);
+ vec2 lo=panel ? vec2(0.) : floor(uv*4.)*.25;
+ vec2 hi=lo+(panel ? vec2(1.) : vec2(.25))-.5/size;
+ lo+=.5/size;
+ // Un échantillon de chaque côté du pixel, limité à la même plaque.
+ vec2 dx=dFdx(uv), dy=dFdy(uv);
+ float span=max(length(dx*size),length(dy*size));
+ float reach=max(1.,.85/max(.01,span));
+ dx*=reach;
+ dy*=reach;
+ vec2 slope=vec2(
+   relief(clamp(uv+dx,lo,hi),panel)-relief(clamp(uv-dx,lo,hi),panel),
+   relief(clamp(uv+dy,lo,hi),panel)-relief(clamp(uv-dy,lo,hi),panel));
+ vec3 gradient=vec3(slope,0.);
+ gradient-=normal*dot(gradient,normal);
+ float strength=(panel ? 1.15 : 1.85)*(1.-smoothstep(5.,16.,span));
+ normal=normalize(normal-gradient*strength);
+ bevel=min(1.,length(gradient)*strength);
  #endif
  vec3 lamp=normalize(vec3(-spotOffset.x,spotOffset.y,-.92));
  float incidence=max(dot(normal,lamp),0.);
  float specular=pow(max(dot(normal,normalize(lamp+vec3(0.,0.,-1.))),0.),14.);
  vec3 base=c.rgb*shade;
  vec3 tint=amber*vec3(.39,.19,.075)+cyan*vec3(.04,.20,.31);
- vec3 shadow=base*(.16+tint);
+ float grazing=max(0.,dot(normal,normalize(vec3(-.78,-.60,-.18))));
+ vec3 shadow=base*(.14+tint)+grazing*vec3(.078,.066,.049)*(.35+amber);
+ vec3 rim=normalize(vec3(-.65,-.72,-.25));
+ shadow+=bevel*pow(max(0.,dot(normal,rim)),3.)*vec3(.33,.25,.16);
  vec3 lit=shadow+spot*(c.rgb*vec3(1.48,1.30,1.08)*(.25+.75*incidence)
-     +vec3(.14,.11,.08)*specular);
- gl_FragColor=vec4(mix(base,lit,lighting.x),1.);
+     +vec3(.20,.17,.12)*specular+bevel*incidence*incidence*vec3(.39,.32,.22));
+ gl_FragColor=vec4(mix(base,lit*(1.-searchFlash*.62),lighting.x),1.);
  }`,
   );
   gl.linkProgram(program);
@@ -86,7 +135,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
   gl.enable(gl.DEPTH_TEST);
   const uniform = (n) => gl.getUniformLocation(program, n);
   const view = uniform('view'),
-    cam = uniform('cam'), lighting = uniform('lighting'), spotlight = uniform('spotlight');
+    cam = uniform('cam'), lighting = uniform('lighting'), spotlight = uniform('spotlight'), searchLight = uniform('searchFlash');
   const textures = ['front', 'metal'].map((name, i) => {
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + i);
@@ -101,7 +150,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
   const { atlas, paint, data, fixed, tendons } = makeHullModel();
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, (fixed + 4 * 16 * 2 * 36) * 4, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, (fixed + 4 * 16 * 2 * 36 + searchSwitches.length * 36 * 50) * 4, gl.DYNAMIC_DRAW);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(data));
   for (let [n, size, offset] of [
     ['pos', 3, 0],
@@ -116,6 +165,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
   return (a, b, z, f, t, pointer) => {
     spotLevel += ((pointer ? 1 : 0) - spotLevel) * .22;
     if (pointer) [spotX, spotY] = pointer;
+    gl.uniform1f(searchLight, 1-smoothHull((t-(orbit?.searchFlash ?? -10))/2.1));
     gl.uniform3f(spotlight, spotX, 594 - spotY, spotLevel);
     const c = Math.cos(a),
       s = Math.sin(a),
@@ -492,6 +542,27 @@ function makeHullModel() {
   }
   // The exposed cable bends under its own weight when the eye turns.
   function tendons(poseView = orbit, time = roomTime) {
+    const switches=searchState();
+    for(const [i,part] of searchPositions().entries()){
+      const travel=switches[i] ? 16 : poseView.tool?.switchIndex===i ? poseView.tool.travel : 0;
+      const plate=(x,y,w,h,rise,k,l)=>quad(
+        switchPoint(part,x,y,rise),switchPoint(part,x+w,y,rise),
+        switchPoint(part,x+w,y+h,rise),switchPoint(part,x,y+h,rise),k,l);
+      plate(-19,-8,38,16,0,8,.74);
+      plate(-13+travel,-5,10,10,2,8,switches[i]?-.7:-1.45);
+      if (switches[i]) continue;
+      const light = switchSpot(poseView, part);
+      const flash = 1 - smoothHull((time-(poseView.searchFlash ?? -10))/1.85);
+      for (let j=0; j<9; j++) {
+        const age = ((time*(.8+j*.025)+j*.371+i*.63)%1+1)%1;
+        const glow = (1-age*.74) * Math.max(light,flash*.94);
+        if (glow < .13) continue;
+        const side = Math.sin(i*18+j*7.9);
+        const lift = Math.cos(i*13+j*4.6);
+        const size = 2.4 + (j%4)*.85 + glow*2.6;
+        plate(-8+side*(3+age*26),lift*(2+age*22),size,size,4+age*106,8,-2-glow);
+      }
+    }
     let pose = eyePose(poseView);
     for (let i = 0; i < 4; i++) {
       let dx = [1, -1, 0, 0][i],
@@ -605,7 +676,7 @@ function openHull() {
 function closeHull(id) {
   const o = orbit;
   if (!o || paused || !['free', 'inside', 'pass'].includes(o.mode)) return;
-  if (o.mode === 'inside' && night) return;
+  if (o.mode === 'inside' && (night || !ending().walk)) return;
   if (o.mode === 'inside' || o.mode === 'pass') {
     if (!hullDraw) {
       try {
@@ -744,11 +815,34 @@ function drawHull(dt) {
   }
   pen.save();
   pen.globalAlpha = smoothHull(o.f * 4);
+  if (!paused && o.mode === 'free') {
+    resetSearchLocks(o);
+    soundSearchBeacon(o);
+  }
+  const impact = roomTime - (o.searchFlash ?? -10);
+  if (!o.reduced && impact >= 0 && impact < 1.28) {
+    // Impacts irréguliers suivis d'un grondement décroissant.
+    const tick = Math.floor(impact*27);
+    const falloff = Math.exp(-impact*2.9)*(1-smoothHull((impact-.85)/.43));
+    const dx = Math.sin(tick*18.73+.8), dy = Math.cos(tick*13.39);
+    pen.translate(480+dx*54*falloff,297+dy*34*falloff);
+    pen.rotate(dy*.038*falloff);
+    pen.scale(1+.15*falloff,1+.15*falloff);
+    pen.translate(-480,-297);
+  }
+  if (!o.reduced) {
+    const moving = Math.max(0,1-(roomTime-(o.latchMotion ?? -10))/.17);
+    const slam = Math.max(0,1-(roomTime-(o.latchImpact ?? -10))/.23);
+    const complete = Math.max(0,1-(roomTime-(o.searchComplete ?? -10))/.62);
+    const wobble = 4*moving + 9*slam + 6*complete;
+    if (wobble) pen.translate(wobble*Math.sin(roomTime*78),wobble*.64*Math.cos(roomTime*103));
+  }
   if (!net.awakening?.walk) pupilPath(o, paused ? 0 : dt);
   if (o.mode === 'inside') innerRoom(pen, roomTime, o);
   else {
-    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.lightPointer);
+    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.pupilGrip ? hullProject(o,[624,275,528]) : o.lightPointer);
     drawPupil(o);
+    if (!o.reduced) drawHatchBurst(o,pen);
   }
   pen.restore();
 }
@@ -830,6 +924,8 @@ function hullInput(e) {
     if (e.type === 'pointerdown' || e.type === 'pointermove') o.lightPointer = [x, y];
     if (e.type === 'pointerleave' || e.type === 'pointercancel' ||
         (e.type === 'pointerup' && e.pointerType !== 'mouse')) {
+      o.lastLight = o.lightPointer;
+      o.afterglow = roomTime + .95;
       o.lightPointer = null;
     }
     if (e.type === 'pointerleave') return;
@@ -858,19 +954,33 @@ function hullInput(e) {
       o.tool = null;
     }
     o.tool = null;
-    if (!net.awakening?.walk && !o.drag && eyePose(o).back > -0.12) catchTendon(o, x, y);
+    o.pupilGrip = !o.drag && !net.awakening?.walk && !retina().entered &&
+      eyePose(o).open && eyePose(o).back > .72 && opticalPath(o).aligned &&
+      Math.hypot(...pupilPoint(o,x,y)) < 46;
+    if (!net.awakening?.walk && !o.drag && !catchSearchSwitch(o,x,y) &&
+        eyePose(o).back > -.12 && !catchMirror(o,x,y)) catchTendon(o,x,y);
     world.style.cursor = 'grabbing';
     return;
   }
-  if (!pts.has(id)) return;
+  if (!pts.has(id)) {
+    if (e.type === 'pointermove' && e.pointerType === 'mouse') {
+      const canGrab = !retina().entered && eyePose(o).open && eyePose(o).back > .72 &&
+        opticalPath(o).aligned && Math.hypot(...pupilPoint(o,x,y)) < 46;
+      world.style.cursor = canGrab ? 'grab' : '';
+    }
+    return;
+  }
   if (e.type === 'pointermove') {
     let [a, b] = pts.get(id);
     if (pts.size === 1) {
       if (Math.hypot(x - o.start[0], y - o.start[1]) > 6) o.drag = true;
-      if (o.tool) pullTendon(o, x, y);
+      if (o.tool?.switchIndex != null) slideSearchSwitch(o,x,y);
+      else if (o.tool?.ring != null) turnMirror(o,x,y);
+      else if (o.tool) pullTendon(o, x, y);
       else if (o.drag) {
-        o.a += (x - a) * 0.006;
-        o.b = Math.max(-1.48, Math.min(1.48, o.b - (y - b) * 0.006));
+        const speed = o.pupilGrip ? -.0035 : .006;
+        o.a += (x - a) * speed;
+        o.b = Math.max(-1.48, Math.min(1.48, o.b - (y - b) * speed));
       }
     } else if (pts.size === 2) {
       let [u, v] = [...pts].find(([j]) => j !== id)[1];
@@ -885,6 +995,7 @@ function hullInput(e) {
     pts.set(id, [x, y]);
   } else {
     pts.delete(id);
+    o.pupilGrip = false;
     world.style.cursor = 'grab';
     if (!o.drag && !o.tool && e.type === 'pointerup') {
       const panel = hullPanel(x, y);

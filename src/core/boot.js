@@ -71,10 +71,10 @@ function boot() {
         '#revers',
         '#mine',
         '#foret',
-        '#eveil',
+        '#eveil', '#ouverture',
         '#tendons',
         '#volume',
-        '#transition-3d',
+        '#oeil-3d', '#transition-3d',
         '#oeil',
         '#main',
         '#organes',
@@ -99,10 +99,10 @@ function boot() {
           '#revers',
           '#mine',
           '#foret',
-          '#eveil',
+          '#eveil', '#ouverture',
           '#tendons',
           '#volume',
-          '#transition-3d',
+          '#oeil-3d', '#transition-3d',
           '#oeil',
           '#main',
           '#organes',
@@ -119,7 +119,7 @@ function boot() {
           net.exterior = true;
           lastView = [Math.PI, 0.05, 0.694];
         }
-        if (['#volume', '#tendons', '#transition-3d'].includes(chapter)) {
+        if (['#volume', '#tendons', '#oeil-3d', '#transition-3d'].includes(chapter)) {
           Object.assign(limbs(), {
             done: [true, true], projected: true,
             level: [1, 1],
@@ -261,7 +261,7 @@ function boot() {
   $('zoom').textContent = wide ? '＋ Machine' : '− Salle';
   if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#foret'].includes(chapter))
     Object.assign(ending(), { walk: true, cut: 255, fitted: 15 });
-  if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#eveil', '#foret'].includes(chapter)) {
+  if (!resumed && ['#chenille', '#envol', '#revers', '#mine', '#eveil', '#ouverture', '#foret'].includes(chapter)) {
     limbs().done.fill(true);
     limbs().projected = true;
     net.exterior = true;
@@ -295,6 +295,7 @@ function boot() {
       }
     }
   }
+  if (!resumed && chapter === '#ouverture') ending().cut = 255;
   if (net.awakening?.here && unlockedHull()) {
     lens = { x: 1440, z: 1 / 3, target: -1 };
     orbit = {
@@ -314,7 +315,13 @@ function boot() {
     lens = { x: 1440, z: 1 / 3, target: -1 };
     openHull();
   }
-  if (chapter === '#transition-3d') {
+  if (chapter === '#oeil-3d') {
+    searchState().fill(true);
+    net.exterior = true;
+    retina().locks.fill(true);
+    lastView = [Math.PI, .02, 1.18];
+  }
+  if (chapter === '#transition-3d' || chapter === '#oeil-3d') {
     lens = { x: 1440, z: 1 / 3, target: -1 };
     openHull();
   }

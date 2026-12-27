@@ -1,3 +1,10 @@
+const eyeCloseDuration = 1.68;
+const eyeBlackHold = 5;
+const forestRevealDuration = 2.8;
+const eyelidLightStart = eyeCloseDuration + eyeBlackHold;
+const eyelidLightDuration = 2.6;
+const forestRevealStart = eyelidLightStart + eyelidLightDuration;
+
 function endFrame(dt) {
   let s = ending();
   worldClock += dt;
@@ -13,12 +20,12 @@ function endFrame(dt) {
   let g = innerCanvas.getContext('2d');
   if (night) {
     night += dt;
-    if (night > 3.1 && !s.walk) {
+    if (night >= forestRevealStart && !s.walk) {
       s.walk = true;
       clearHands();
       write();
     }
-    if (night > 5.4) night = 0;
+    if (night >= forestRevealStart + forestRevealDuration) night = 0;
   }
   if (s.walk && underground()) {
     breeze(0);
@@ -37,7 +44,8 @@ function endFrame(dt) {
     pen.restore();
     return;
   }
-  breeze(night ? hullUnit((night - 2.45) / 1.6) : Number(s.walk));
+  const forestSound = night ? smoothHull((night-.35)/(eyelidLightStart+.6-.35)) : Number(s.walk);
+  breeze(forestSound);
   if (s.walk) {
     if (!night) for (let left = dt; left > 0; left -= 0.012) forestStep(Math.min(left, 0.012));
     drawForest(g, worldClock);
@@ -54,23 +62,34 @@ function endFrame(dt) {
       }
       g.putImageData(image, 0, 0);
     }
-    if (loose(2))
-      for (let i = 0; i < 70; i++) {
-        let x = (i * 157) % 320,
-          y = 198 - ((i * 97 + worldClock * (15 + (i % 26))) % 200);
-        g.fillStyle = i % 3 ? '#bd895a' : '#ffe6ad';
-        g.fillRect(x, y, 2, 2);
-      }
     // Keep moving plugs in front of the iris and the cables behind it.
     harness(g, worldClock);
   }
   if (night) {
-    let open = night < 3.1 ? 1 - smoothHull(night / 1.68) : smoothHull((night - 3.1) / 2.28);
+    let open = night < forestRevealStart ? 1 - smoothHull(night / eyeCloseDuration) :
+      smoothHull((night - forestRevealStart) / forestRevealDuration);
     g.fillStyle = '#030406';
     for (let x = 0; x < 320; x++) {
       let h = Math.ceil((1 - open) * (100 + 42 * ((x - 160) / 160) ** 2));
       g.fillRect(x, 0, 1, h);
       g.fillRect(x, 198 - h, 1, h);
+    }
+    if (night > eyelidLightStart) {
+      // La lumière traverse les paupières avant que la vue retrouve son contraste.
+      const light = smoothHull((night - eyelidLightStart) / eyelidLightDuration);
+      const exposure = 1 - smoothHull((night - forestRevealStart) / forestRevealDuration);
+      g.save();
+      g.globalAlpha = light * exposure;
+      g.translate(160, 97);
+      g.scale(1.65, 1);
+      const glow = g.createRadialGradient(0, 0, 0, 0, 0, 145);
+      glow.addColorStop(0, '#fffef5');
+      glow.addColorStop(.21 + .23 * light, '#fff3d4');
+      glow.addColorStop(.68, '#f7a16d');
+      glow.addColorStop(1, '#852d26');
+      g.fillStyle = glow;
+      g.fillRect(-100, -97, 200, 198);
+      g.restore();
     }
   }
   pen.imageSmoothingEnabled = false;
@@ -125,7 +144,7 @@ function updateCarriedBag() {
   const bag = $('carriedBag');
   const panel = $('carriedTools');
   const tools = net.tools;
-  bag.hidden = !(net.h.ready || inEye()) || !Object.values(tools).some(Boolean);
+  bag.hidden = (inEye() && ending().walk) || !(net.h.ready || inEye()) || !Object.values(tools).some(Boolean);
   if (bag.hidden) {
     panel.hidden = true;
     $('carriedBagButton').setAttribute('aria-expanded', 'false');
