@@ -388,7 +388,7 @@ function build(id) {
     s.phase += s.speed * elapsed * (1 - elapsed / (2 * s.coast));
     s.speed *= 1 - elapsed / s.coast;
     s.coast -= elapsed;
-    if (!aligned && alignment() === 1 && active === 0 && part(2) && !s.hook && (s.trip || ratio(2) >= 1))
+    if (!aligned && alignment() === 1 && active === 0 && part(2) && !s.hook && sumpHalfFull())
       signalAuto(2);
     if (active === 0 && Math.floor(old * 2) !== Math.floor(s.phase * 2))
       clank(65 + s.speed * 38, 0.18);
@@ -509,6 +509,7 @@ function build(id) {
   function ratio(i) {
     return s.v[i] / (part(i)?.[1] || 100);
   }
+  const sumpHalfFull = () => s.v[2] >= 50;
   function floatY() {
     return 128 - Math.round(s.v[2] * 0.225);
   }
@@ -579,7 +580,7 @@ function build(id) {
       !auto(i) &&
       (i === 2 || s.tested[i]) &&
       !Object.entries(s.faults).some(([kind, fault]) => incidentParts[kind] === i && fault.impacted) &&
-      (i === 0 ? !s.wax && s.cooled : i === 1 ? s.blown && s.vented : s.off && !s.hook && alignment() === 1 && (s.trip || ratio(2) >= 1))
+      (i === 0 ? !s.wax && s.cooled : i === 1 ? s.blown && s.vented : s.off && !s.hook && alignment() === 1 && sumpHalfFull())
     );
   }
   function linkStart(e, i, a, b) {
@@ -612,7 +613,7 @@ function build(id) {
     if (p < 0.94) return;
     release();
     if (i === 2 && !freeLink(2)) {
-      const hit = ratio(2) >= 1;
+      const hit = sumpHalfFull();
       const force = hit ? 0.55 + s.momentum * 0.45 : 0.3;
       s.recoil = { age: 0, force, side: swing() < 0 ? -1 : 1 };
       clank(hit ? 480 + force * 330 : 125, hit ? 0.36 : 0.16);
@@ -744,7 +745,7 @@ function build(id) {
       const offset = s.hook ? 0 : Math.round(swing() * (1 - pull * 0.8) +
         rebound * 10 * (kick?.side ?? 1));
       const rest = 97 + alignment() * min(13, y - 101);
-      const end = s.hook ? eye - 3 : Math.round(rest + pull * ((s.trip ? y - 4 : min(y - 4, 112)) - rest)
+      const end = s.hook ? eye - 3 : Math.round(rest + pull * (y - 4 - rest)
         - max(0, rebound) * 6);
       B(184, 82, 18, 10, steel);
       O(193, 87, 4, auto(2) ? mint : rim);
@@ -2648,7 +2649,7 @@ function build(id) {
     x.rect(0, 0, 320, 198);
     x.clip();
     if (s.trip === 1) {
-      for (const [cx,base,w,height] of [[58,79,26,52],[151,80,31,57],[58,179,20,35]]) {
+      for (const [cx,base,w,height] of [[58,79,26,52],[58,179,20,35]]) {
         const light = x.createRadialGradient(cx,base-12,1,cx,base-12,height);
         light.addColorStop(0,'#ff8b1eac');
         light.addColorStop(1,'#ff331000');
@@ -2957,6 +2958,8 @@ function build(id) {
   function closeTo(a, b, u, v, r) {
     return Math.hypot(a - u, b - v) < r;
   }
+  const redWheelStart = Math.PI + .48;
+  const redWheelStep = (Math.PI - .96) / 4;
   function scaleY(j) {
     return 144 + (j - 1) * Math.round(s.weight * 1.6);
   }
@@ -3109,7 +3112,7 @@ function build(id) {
           del = f - d.angle;
         d.angle = f;
         d.spin += Math.atan2(sin(del), cos(del));
-        let n = max(0, min(4, d.start + d.spin / 0.82));
+        let n = max(0, min(4, d.start + d.spin / redWheelStep));
         if (Math.round(s.turn) != Math.round(n)) soundAt(0, 440 + n * 54);
         s.turn = n;
       }
@@ -3145,10 +3148,13 @@ function build(id) {
   function throughput() {
     return min(limit(1), (flows().reduce((a, b) => a + b) * c.g[9] * net.input) / 8);
   }
+  function mixerCrankBoost() {
+    return 1 + .85 * s.rpm;
+  }
   function circulation(dt) {
     let r = flows(),
       sum = r.reduce((a, b) => a + b),
-      amount = dt * throughput(),
+      amount = dt * throughput() * mixerCrankBoost(),
       key = r.join('/'),
       last = s.slugs.at(-1),
       wasFull = full();
@@ -3342,7 +3348,7 @@ function build(id) {
     stream.time = t;
     if (elapsed < 0 || elapsed > .4) stream.drops.length = 0;
     const dt = min(.08, max(0, elapsed));
-    const speed = 26 + 10 * flow;
+    const speed = (26 + 10 * flow) * mixerCrankBoost();
     const running = net.input && !s.flush && !s.win && flow > 0;
     if (running) stream.supply += dt * speed * .74;
     while (stream.supply >= 1) {
@@ -3393,10 +3399,11 @@ function build(id) {
     shaft(7, 27, 93, depth[0]);
     pipeWater(7, 28, 93, 4, 0, rates[0], t);
     symbol(0, 12, 12, palette[0]);
-    let f = pi + s.turn * 0.82 + (s.bell ? sin(t * 60) * 0.08 : 0);
+    let f = redWheelStart + s.turn * redWheelStep + (s.bell ? sin(t * 60) * 0.08 : 0);
     handWheel(42,30,f,false,drag?.type === 'wheel');
     for (let j=0;j<=4;j++) {
-      const g=pi+j*.82, u=42+24*cos(g), v=30+24*sin(g);
+      const g = redWheelStart + j * redWheelStep;
+      const u = 42 + 23 * cos(g), v = 30 + 23 * sin(g);
       O(u,v,2,black);
       O(u,v,1,Math.round(s.turn) === j ? gold : ivory);
     }
@@ -3606,8 +3613,12 @@ function build(id) {
     if (!s.loose) return;
     if (s.lift) {
       let p = drag?.type == 'weight' ? [drag.x, drag.y] : massPoint();
-      if (s.weight && drag?.type != 'weight') R(p[0] - 1, p[1] - 12, 3, 6, gold);
       brass(...p);
+      if (s.weight && drag?.type !== 'weight') {
+        // Le crochet passe dans l’anse sans masquer le corps du poids.
+        L(p[0]+2,p[1]-13,p[0]+2,p[1]-7,rim,2);
+        L(p[0]+2,p[1]-7,p[0]-1,p[1]-7,ivory);
+      }
       if (!s.weight && drag?.type !== 'weight') mark(...p, flashColor(t));
       return;
     }
@@ -3645,8 +3656,9 @@ function build(id) {
       let d = ((st - 0.35) / 0.65) * 95;
       brass(162 - d, 176 - 4 * Math.abs(sin((s.land || 0) * 13)) * (s.land || 0), -d / 8);
     } else {
+      const droppedWeightAngle = 95 / 8 - 2 * pi * 2;
       let u = min(1, (s.drop || 0) / 0.48);
-      brass(67 - 18 * u, 176 + 4 * u - 8 * Math.abs(sin(u * 2 * pi)) * (1 - u), -12 - u * 3);
+      brass(67 - 18 * u, 176 + 4 * u - 8 * Math.abs(sin(u * 2 * pi)) * (1 - u), -droppedWeightAngle * (1 - u));
     }
   }
 
@@ -3733,7 +3745,7 @@ function build(id) {
       R(a - 2, 26, 4, 8, depth[i]);
       if (net.input && rates[i] && !s.win && !s.flush) {
         let y = max(38, 141 - h),
-          w = max(1, Math.round(rates[i]));
+          w = max(1, Math.round(rates[i] * mixerCrankBoost()));
         for (let row = 33; row < y; row++) {
           const fall = row - 33;
           const phase = t * 14 - Math.sqrt(fall) * 2.4 + i * 2;
@@ -3743,7 +3755,7 @@ function build(id) {
           if (width > 1 && sin(phase * 2) > .54) R(center, row, 1, 1, glints[i]);
         }
         for (let n = 0; n < 7; n++) {
-          const age = (t * (4 + rates[i] * .4) + n * .137) % 1;
+          const age = (t * (4 + rates[i] * .4) * mixerCrankBoost() + n * .137) % 1;
           const dx = (n % 2 ? -1 : 1) * (2 + n % 4) * age * 1.8;
           const dy = (18 + n * 2) * age * (1 - age);
           R(a + dx, y - dy, age < .45 ? 2 : 1, 1, age < .5 ? glints[i] : palette[i]);
