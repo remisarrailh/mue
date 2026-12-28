@@ -22,16 +22,30 @@ function grove() {
 }
 function freeLights() {
   let v = grove();
+  if (v.awake) return 0;
   return (
     [1, 2, 4].filter((k) => ending().seeds & k).length -
-    (v.awake ? 0 : v.tree) -
+    v.tree -
     Number(!!v.loan) -
     Number(!!v.cap) -
     Number(!!v.flight) -
     Number(!!v.spring) -
     Number(!!v.frog) -
-    Number(!!v.bait)
+    Number(!!v.bait) -
+    (v.droppedGems?.length ?? 0)
   );
+}
+function dropGroveGem(v, x, y, direction) {
+  let landing = Math.max(19, Math.min(v.gate ? 1400 : 620, x + direction * 24));
+  if (landing > 678 && landing < 866) landing = x < buoy ? 671 : 874;
+  (v.droppedGems ??= []).push({ x, y, landing, age: 0 });
+}
+function droppedGemPosition(gem) {
+  const fall = Math.min(1, gem.age / .68);
+  return [
+    gem.x + (gem.landing - gem.x) * fall,
+    gem.y + (162 - gem.y) * fall - 84 * fall * (1 - fall),
+  ];
 }
 function forestCombo(v) {
   // Existing saves keep their opened passage and collected fruit.
@@ -49,15 +63,17 @@ function forestCombo(v) {
   if (v.gate && v.rock < 603) v.rock = 603;
   return v;
 }
-const buoy = 772, baitHeight = 71;
+const buoy = 772, baitHeight = 71, fruitHeight = 38;
 function fruitStage(v) {
   let u = v.flight || 0;
-  if (!u) return [buoy, 52];
-  if (u < 1.6) return [buoy, 52];
-  if (u < 2.4) return [buoy, 52 + Math.pow((u - 1.6) / 0.8, 2) * 117];
+  if (u < 1.6) return [buoy, fruitHeight];
+  if (u < 2.4) return [buoy, fruitHeight + ((u - 1.6) / 0.8) ** 2 * (170 - fruitHeight)];
   return [buoy, 170 + (u - 2.4) * 43];
 }
 function groveMechanisms(dt, v, s, h) {
+  if (v.branchGrowth) {
+    for (let i=0;i<v.tree;i++) v.branchGrowth[i] = Math.min(1, (v.branchGrowth[i] ?? 1) + dt / .95);
+  }
   const previousRock = v.rock;
   if (!v.gate && v.loan === 'beetle' && !v.dark && v.rock < 603) {
     let blocked = v.spring && v.rock >= 566;
@@ -81,6 +97,8 @@ function groveMechanisms(dt, v, s, h) {
     v.launch += dt;
     if (v.launch >= 0.66 && !v.gate) {
       v.gate = true;
+      if (v.spring) dropGroveGem(v,610,142,-1);
+      if (v.loan) dropGroveGem(v,643,121,1);
       v.spring = false;
       v.loan = '';
       h.barrierImpact = worldClock;
@@ -105,7 +123,7 @@ function groveMechanisms(dt, v, s, h) {
       write();
     }
   }
-  if (v.cargo && Math.abs(h.x - v.snail) < 26 && h.y < 152 && h.y > 109) {
+  if (v.cargo && h.ride && h.ground && Math.abs(h.x - v.snail) < 23) {
     v.cargo = false;
     s.seeds |= 4;
     forestPickupSound(2);
@@ -122,6 +140,8 @@ function groveMechanisms(dt, v, s, h) {
       v.feast += dt;
       if (v.feast >= 1.8) {
         v.cleared = true;
+        if (v.frog) dropGroveGem(v,1064,153,1);
+        if (v.bait) dropGroveGem(v,1031,baitHeight,-1);
         v.frog = v.bait = false;
         v.feast = 0;
         write();
@@ -194,6 +214,10 @@ function focusGrove(h, v) {
   );
 }
 function groveSignal(h, kind) {
+  if (kind === 'empty' && worldClock >= (h.nextGemError ?? 0)) {
+    forestGemDenied();
+    h.nextGemError = worldClock + .26;
+  }
   h.hint = kind;
   h.hintTime = 1.45;
 }
@@ -214,7 +238,8 @@ function useGrove() {
   if (id === 'call' || id === 'sail') {
     if (v.dark) return groveSignal(h, 'sun');
     if (v.loan !== 'shell') {
-      if (!freeLights() || v.loan) return groveSignal(h, 'light');
+      if (freeLights() <= 0) return groveSignal(h, 'empty');
+      if (v.loan) return groveSignal(h, 'light');
       v.loan = 'shell';
     }
     v.moored = v.mooring = false;
@@ -229,6 +254,7 @@ function useGrove() {
   }
   if (id === 'crown') {
     v.awake = true;
+    v.droppedGems = [];
     h.roar = 4;
     forestAwakening();
     haptic([85,95,170,70,230]);
@@ -243,6 +269,8 @@ function useGrove() {
     (id === 'spring' && v.spring) ||
     (id === 'bird' && v.bait)
   ) {
+    const [x,y] = { cap:[296,145], frog:[1064,153], spring:[610,145], bird:[1031,baitHeight] }[id];
+    dropGroveGem(v,x,y,x > h.x ? 1 : -1);
     v[id === 'bird' ? 'bait' : id] = false;
     forestFoley('forestPickup', 1.03, .48);
     write();
@@ -250,24 +278,29 @@ function useGrove() {
   }
   if (id === v.loan) {
     if (id === 'shell' && v.sailing) return;
+    const x = id === 'shell' ? v.snail : v.rock - 25;
+    dropGroveGem(v,x,147,x > h.x ? 1 : -1);
     v.loan = '';
     forestFoley('forestPickup', 1.03, .48);
     write();
     return;
   }
   if (id === 'tree' && v.tree && !v.awake && h.y >= 160) {
+    for (const [i,y] of [153,122,87].slice(0,v.tree).entries())
+      dropGroveGem(v,1255 + [0,-45,45][i],y,i === 1 ? -1 : 1);
     v.tree = 0;
+    v.branchGrowth = [];
     write();
     return;
   }
   if (id === 'frog' && !v.dark) return groveSignal(h, 'moon');
   if ((id === 'shell' || id === 'beetle' || id === 'bird') && v.dark) return groveSignal(h, 'sun');
-  if (freeLights() <= 0) {
-    if (h.hint !== 'empty' || !(h.hintTime > 0)) forestFoley('forestStep', .73, .40);
-    return groveSignal(h, 'empty');
-  }
+  if (freeLights() <= 0) return groveSignal(h, 'empty');
   if (id === 'cap' || id === 'frog' || id === 'spring') v[id] = true;
-  else if (id === 'tree') v.tree++;
+  else if (id === 'tree') {
+    (v.branchGrowth ??= [])[v.tree] = 0;
+    v.tree++;
+  }
   else if (id === 'bird') {
     v.delivery = !!(s.seeds & 4) || v.cargo;
     v.flight = 0.001;
@@ -325,6 +358,12 @@ function limbsOfTree(v) {
     [1268, 1332, 102],
     [1218, 1285, 66],
   ].slice(0, v.tree);
+}
+function treeBranchSpan(v, i, a, b) {
+  const age = v.branchGrowth?.[i] ?? 1;
+  const fromLeft = Math.abs(a-1255) < Math.abs(b-1255);
+  const reach = 1 - (1 - smoothHull((age-.22)/.78)) ** 2;
+  return fromLeft ? [a,a+(b-a)*reach] : [b-(b-a)*reach,b];
 }
 function forestStep(dt) {
   let v = grove(),
@@ -387,7 +426,10 @@ function forestStep(dt) {
   h.ride = false;
   let platforms = [
     ...banks,
-    ...limbsOfTree(v),
+    ...limbsOfTree(v).flatMap(([a,b,y],i) => {
+      const [left,right] = treeBranchSpan(v,i,a,b);
+      return right-left >= 7 ? [[left,right,y]] : [];
+    }),
     [v.snail - 23, v.snail + 23, 145, 'shell'],
     [275, 317, v.cap ? 143 : 162, 'cap'],
   ];
@@ -454,6 +496,15 @@ function forestStep(dt) {
     h.face = h.x > buoy ? 1 : -1;
     forestFoley('forestSplash',1.45,.29);
     h.vx = h.vy = 0;
+  }
+  for (let i = (v.droppedGems?.length ?? 0)-1; i >= 0; i--) {
+    const gem = v.droppedGems[i];
+    gem.age = Math.min(.82, gem.age + dt);
+    if (gem.age >= .82 && Math.hypot(gem.landing - h.x, 162 - h.y + 9) < 14) {
+      v.droppedGems.splice(i,1);
+      forestPickupSound(i % 3);
+      write();
+    }
   }
   for (let i = 0; i < 2; i++) {
     let [x, y] = spores[i];

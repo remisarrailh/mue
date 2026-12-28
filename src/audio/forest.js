@@ -107,11 +107,17 @@ function forestPickupSound(i) {
   forestFoley('forestPickup', .96+i*.045, .78);
 }
 
-function forestFoley(sample, rate, level) {
+function forestGemDenied() {
+  // Deux petits coups mats, comme une gemme qui bute dans son logement.
+  forestFoley('forestStone', 1.7, .85);
+  forestFoley('forestStone', 1.08, .95, .15);
+}
+
+function forestFoley(sample, rate, level, delay = 0) {
   const a = fxAudio;
   if (!sound || a?.state !== 'running') return;
   const bus = soundOutputs.get(a) || soundOutput(a);
-  workshopVoice(bus, sample, rate, level);
+  workshopVoice(bus, sample, rate, level, false, a.currentTime + delay);
 }
 
 function forestJumpSound(rebound = false) {

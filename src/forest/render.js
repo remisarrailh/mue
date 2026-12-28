@@ -424,32 +424,58 @@ function drawForest(g, t, preview = false) {
     g.globalAlpha=1;
   }
   if (v.spring && v.rock >= 565 && v.rock < 603 && active('beetle')) beet += Math.sin(t * 21) * 3;
-  for (let j = -1; j <= 1; j++)
-    stroke(
-      beet + j * 6,
-      164,
-      beet + j * 7 - 3 + (active('beetle') ? Math.sin(t * 21) * 3 : 0),
-      170,
-      2,
-      '#19252c',
-    );
-  oval(beet, 159, 13, 9, '#292035');
-  oval(beet - 3, 157, 9, 6, '#714680');
-  r(beet - 7, 153, 6, 2, '#d0817f');
-  stroke(beet + 8, 158, beet + 13, 146, 2, '#282032');
-  face(beet + 7, 157, D);
+  for (let leg = 0; leg < 6; leg++) {
+    const root = beet - 9 + (leg % 3) * 8;
+    const stride = active('beetle') && !D ? Math.sin(t * 21 + leg * Math.PI) * 4 : 0;
+    const knee = root + (leg % 3 - 1) * 4 + stride;
+    stroke(root,160,knee,165,2,'#43283e');
+    stroke(knee,165,knee-3,170,2,'#252137');
+    r(knee-1,165,2,1,'#a46b83');
+  }
+  oval(beet-3,157,14,10,'#262037');
+  oval(beet-4,156,12,8,'#764568');
+  oval(beet-6,153,9,4,'#a85e7b');
+  stroke(beet-15,159,beet+6,155,1,'#4c304e');
+  for (let i=0;i<5;i++) r(beet-13+i*3,153-i%2,1,3,'#d58b98');
+  oval(beet+8,158,7,7,'#3f2a4a');
+  stroke(beet+10,154,beet+13,148,2,'#272139');
+  stroke(beet+13,148,beet+17,149,1,'#ba8198');
+  stroke(beet+12,160,beet+19,158,2,'#4c304e');
+  face(beet+9,156,D);
   if (active('beetle')) spark(beet, 148);
   if (!v.gate) {
-    for (let i = 0; i < 6; i++) {
-      let x = 637 - cam + i * 3;
-      r(x, 84 + i * 3, 4, 87 - i * 3, '#503733');
-      for (let j = 0; j < 4; j++)
-        stroke(x, 109 + j * 15, x + (i % 2 ? 7 : -7), 100 + j * 15, 2, '#a04c3a');
+    const gateX = 643-cam;
+    const tips = [105,94,83,79,91,102];
+    for (let i=0;i<tips.length;i++) {
+      const x = gateX-15+i*5, y = tips[i];
+      r(x,y+5,6,171-y,'#382923');
+      r(x+1,y+3,4,167-y,i%2 ? '#85513a' : '#9b6244');
+      r(x+2,y,2,6,'#bc8051');
+      r(x+1,y+9,1,153-y,'#c38b5b');
+      for (let j=0;j<4;j++) {
+        const knot = y+14+j*15;
+        r(x+3,knot,2,5,'#583328');
+        r(x+2,knot+4,2,1,'#c09b66');
+      }
     }
-    oval(643 - cam, 78, 13, 13, '#6a362d');
-    oval(643 - cam, 78, 9, 9, '#dc623a');
-    stroke(644 - cam, 68, 639 - cam, 78, 2, dark);
-    stroke(639 - cam, 78, 645 - cam, 83, 2, dark);
+    for (const y of [114,147]) {
+      r(gateX-18,y,35,10,'#332621');
+      r(gateX-17,y+1,33,6,'#795038');
+      r(gateX-16,y+1,31,1,'#b78050');
+      for (const side of [-1,1]) {
+        const x = gateX+side*12;
+        r(x-1,y+2,3,4,'#352926');
+        r(x-1,y+2,2,1,'#bf985f');
+      }
+    }
+    stroke(gateX-13,153,gateX+11,116,7,'#3b2923');
+    stroke(gateX-12,152,gateX+12,115,4,'#9b6343');
+    stroke(gateX-11,150,gateX+13,113,1,'#c28b56');
+    for (let i=0;i<8;i++) {
+      const x = gateX-19+i*5;
+      r(x,168-i%3,6,3,i%2 ? '#477847' : '#5c8b4b');
+      r(x+1,166-i%3,3,2,'#83a659');
+    }
   }
   // Moored under the fruit, the shell is a floating basket.
   let branch = buoy - cam;
@@ -457,13 +483,13 @@ function drawForest(g, t, preview = false) {
     stroke(branch - 56, -2, branch - 21, 24, 7, '#553c32');
     stroke(branch - 21, 24, branch + 26, 18, 5, '#553c32');
     for (let j = -2; j < 3; j++) leaves(branch + j * 12, 18, 12, 7, '#34774d', lime);
-    r(branch - 1, 21, 3, 25, '#83522c');
+    r(branch - 1, 21, 3, fruitHeight - 26, '#83522c');
     if (!v.cargo) {
       let [X, Y] = fruitStage(v);
       if (Y < 174) spark(X - cam, Y);
       else for (let j = -3; j <= 3; j++) r(branch + j * 5, 170 + Math.sin(7 * j) * 5, 3, 2, '#c7faf8');
       if (!v.flight)
-        for (let j = 0; j < 6; j++) r(branch, 64 + ((t * 22 + j * 16) % 94), 1, 3, '#ffe899');
+        for (let j = 0; j < 6; j++) r(branch, fruitHeight + 12 + ((t * 22 + j * 16) % 94), 1, 3, '#ffe899');
     }
   }
   r(branch - 5, 167, 11, 4, '#ba543f');
@@ -471,17 +497,25 @@ function drawForest(g, t, preview = false) {
   if (v.moored || v.mooring) stroke(v.snail - cam, 145, branch, 165, 2, '#ffc561');
   let snail = v.snail - cam,
     dir = v.sailing || (v.snail < 760 ? 1 : -1);
-  oval(snail, 169, 27, 6, '#eaa44e');
+  oval(snail,168,28,5,'#54392e');
+  oval(snail,167,26,4,'#d99853');
+  oval(snail+dir*20,165,8,5,'#f3bf73');
+  for (let j=-21;j<22;j+=5) r(snail+j,167+Math.round(Math.sin(t*5+j*.7)),3,1,'#fce29b');
   for (let i of [15, 22]) {
     let x = snail + dir * i;
     stroke(x, 168, x + dir * 3, 154, 3, '#ecad61');
     face(x + dir * 3, 154, D);
   }
   oval(snail, 156, 16, 13, '#553431');
-  oval(snail, 156, 14, 11, '#cc6634');
+  oval(snail,156,14,11,'#aa4e37');
+  oval(snail-2,154,12,9,'#d5793e');
+  oval(snail-5,151,7,4,'#e7a255');
   for (let j = 0; j < 40; j++) {
     let a = j * 0.32;
-    r(snail + Math.cos(a) * j * 0.3, 156 + Math.sin(a) * j * 0.23, 2, 2, '#ffcd72');
+    const x = snail + Math.cos(a) * j * .3;
+    const y = 156 + Math.sin(a) * j * .23;
+    r(x,y+1,2,2,'#8e3f36');
+    r(x,y,2,1,'#ffcd72');
   }
   r(snail - 22, 144, 45, 3, '#703b2c');
   r(snail - 20, 143, 41, 2, '#ffa35e');
@@ -504,20 +538,41 @@ function drawForest(g, t, preview = false) {
     u = Math.sin(Math.PI * f);
   let bx = 921 - cam + (v.delivery ? 110 : -149) * u,
     by = 133 - (v.delivery ? 141-baitHeight : 91) * u - 28 * Math.sin(f * 2 * Math.PI) ** 2 - Math.sin(t * 5) * 1.5;
-  oval(bx, by, 10, 8, '#452c3c');
-  oval(bx, by + 2, 7, 5, '#e56b3f');
-  let wing = v.flight ? Math.sin(t * 24) * 9 : 2;
-  stroke(bx - 1, by - 2, bx + 10, by + wing, 4, '#73354f');
-  face(bx - 5, by - 2, D);
-  r(bx - 13, by, 6, 3, '#f4af44');
+  const birdDir = v.flight ? (v.delivery ? 1 : -1) * (f < .5 ? 1 : -1) : -1;
+  const wingLift = v.flight ? Math.sin(t * 25) * 10 : 2;
+  for (let j=0;j<3;j++)
+    stroke(bx-birdDir*5,by+2,bx-birdDir*(14+j*2),by-5+j*3,3,j%2?'#39676b':'#254a56');
+  oval(bx,by,11,8,'#28374a');
+  oval(bx+birdDir*3,by+2,8,6,'#cf663c');
+  oval(bx+birdDir*4,by+3,5,4,'#eeaa5c');
+  for (let j=0;j<4;j++) {
+    const tip = bx-birdDir*(8+j*2);
+    stroke(bx-birdDir,by-2+j,tip,by+wingLift+j*2,3,j%2?'#448286':'#2b5665');
+    r(tip,by+wingLift+j*2,2,1,'#8ab89c');
+  }
+  oval(bx+birdDir*7,by-5,6,6,'#30555d');
+  r(bx+birdDir*6-2,by-11,4,2,'#e1a751');
+  face(bx+birdDir*9,by-5,D);
+  r(bx+birdDir*14-3,by-4,6,2,'#e1aa51');
+  if (!v.flight) for (const foot of [-3,4]) {
+    stroke(bx+foot,by+5,bx+foot-1,by+10,1,'#e6a762');
+    r(bx+foot-2,by+10,4,1,'#ffe099');
+  }
   if (v.flight && (!v.delivery || f < 0.5)) spark(bx, by + 8);
   if (D) sleepMark(bx + 9, by - 12);
   if (v.bait || (v.flight && v.delivery && f >= 0.5)) {
     spark(1031 - cam, baitHeight);
   }
   let frog = 1064 - cam;
-  oval(frog, 165, 15, 7, '#224538');
-  oval(frog, 160, 11, 8, '#77bb4e');
+  for (const side of [-1,1]) {
+    oval(frog+side*11,165,8,5,'#234534');
+    oval(frog+side*12,164,6,3,'#51803d');
+    for (let j=0;j<3;j++) r(frog+side*(9+j*3),169,3,1,'#a6bd6d');
+  }
+  oval(frog,161,13,9,'#2c5736');
+  oval(frog,159,11,7,'#739b47');
+  oval(frog,165,8,4,'#b3bb67');
+  for (let i=0;i<6;i++) r(frog-9+i*3,158+i%3,2,1,'#456e3b');
   for (let a of [-6, 6]) {
     oval(frog + a, 154, 5, 5, '#99c847');
     face(frog + a, 154, !D);
@@ -533,8 +588,14 @@ function drawForest(g, t, preview = false) {
       let x = swarm + Math.sin(t * 3 + i * 8) * (12 + 17 * Math.sin(near * Math.PI)),
         y = Y + Math.sin(t * 7 + i) * (45 - 32 * near);
       if (v.feast && i < 12 * v.feast) continue;
-      oval(x, y, 4, 4, '#292234');
-      r(x - 2, y - 2, 4, 2, D ? '#ffd84a' : '#d18b4d');
+      const wings = Math.sin(t*39+i*2) > 0;
+      const wingColor = D ? '#ffd681' : '#d7e2a2';
+      for (const side of [-1,1]) {
+        stroke(x,y,x+side*4,y-(wings ? 3 : 1),2,'#353444');
+        r(x+side*3-1,y-(wings ? 4 : 2),2,2,wingColor);
+      }
+      oval(x,y+1,2,3,'#272333');
+      r(x-1,y,2,1,D ? '#ffc259' : '#b97352');
     }
 
     if (v.feast) stroke(frog - 5, 161, swarm, Y + Math.sin(t * 27) * 10, 2, '#ff7388');
@@ -544,16 +605,40 @@ function drawForest(g, t, preview = false) {
   let trunk = 1255 - cam;
   for (let k = 0; k < 6; k++)
     stroke(trunk - 7 + k * 3, 71, trunk - 18 + k * 7, 170, 7, k % 2 ? '#9b683c' : '#583729');
-  for (let i = 0; i < 3; i++) {
-    let [a, b, y] = [
-      [1180, 1241, 137],
-      [1268, 1332, 102],
-      [1218, 1285, 66],
-    ][i];
+  const branches = limbsOfTree({tree: 3});
+  for (const [i, [a,b,y]] of branches.entries()) {
     if (i < v.tree) {
-      stroke(trunk, y + 21, (a + b) / 2 - cam, y, 6, '#70442d');
-      r(a - cam, y, b - a, 7, '#593828');
-      r(a - cam, y, b - a, 3, lime);
+      const join = Math.abs(a-1255) < Math.abs(b-1255) ? a : b;
+      const tip = join === a ? b : a;
+      const graft = y + (i === 2 ? 10 : 24);
+      const side = Math.sign(tip-join);
+      const age = v.branchGrowth?.[i] ?? 1;
+      const stem = smoothHull(age/.35);
+      const stemX = trunk + (join-cam-trunk)*stem;
+      const stemY = graft + (y+9-graft)*stem;
+      stroke(trunk,graft+3,stemX,stemY,Math.max(1,Math.round(13*stem)),'#483027');
+      stroke(trunk,graft,stemX,stemY-2*stem,Math.max(1,Math.round(9*stem)),'#895737');
+      stroke(trunk+side*2,graft-3,stemX,stemY-4*stem,Math.max(1,Math.round(3*stem)),'#b7834e');
+      const [left,right] = treeBranchSpan(v,i,a,b);
+      for (let u=Math.ceil(left);u<right;u++) {
+        const progress = Math.abs(u-join)/(b-a);
+        const depth = Math.round(3 + 10*(1-progress)**1.5 + 2*Math.sin(progress*8)**2);
+        const x = u-cam;
+        r(x,y,1,depth,'#55352b');
+        r(x,y+2,1,Math.max(1,depth-4),'#99633b');
+        if (depth>7 && Math.sin(u*.24)>.25) r(x,y+5,1,1,'#c0854d');
+        r(x,y,1,progress>.8 ? 2 : 1,'#83a34e');
+        if (Math.sin(u*1.1)>.55) r(x,y,1,2,'#b0c264');
+      }
+      if (age > .72) {
+        const forkGrowth = smoothHull((age-.72)/.28);
+        const fork = tip-side*13-cam;
+        stroke(fork,y+4,fork+side*10*forkGrowth,y+4+9*forkGrowth,3,'#794830');
+        stroke(fork+side*9*forkGrowth,y+4+9*forkGrowth,fork+side*17*forkGrowth,y+4+10*forkGrowth,2,'#9b683c');
+        for (let j=0;j<3;j++)
+          if (forkGrowth > .16+j*.19)
+            oval(fork+side*(12+j*4)*forkGrowth,y+13+j%2*3,4,2,j%2 ? '#829d4b' : '#557745');
+      }
     }
     let tx = trunk + [0, -45, 45][i],
       ty = [153, 122, 87][i];
@@ -592,6 +677,12 @@ function drawForest(g, t, preview = false) {
     oval(a, b, 20, eh - 2, sun);
     oval(a + Math.round(4 * Math.tanh((h.x - 1334) / 70)), b, 5, eh, '#351f29');
     r(a - 4, b - 6, 3, 3, '#fffada');
+  }
+  for (const gem of v.droppedGems ?? []) {
+    const [x,y] = droppedGemPosition(gem);
+    if (x - cam < -12 || x - cam > 332) continue;
+    oval(x-cam,169,6,2,'#183b31');
+    spark(x-cam,y);
   }
   spores.slice(0, 2).forEach(([x, y], i) => {
     if (s.seeds & (1 << i)) return;
@@ -709,7 +800,7 @@ function drawForest(g, t, preview = false) {
       for (let n of [-4, 0, 4]) r(a + 4, b + n, 6, 1, sun);
     }
   }
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; !v.awake && i < 3; i++) {
     let X = 144 + i * 16;
     if (i < freeLights()) spark(X, 12);
     else {
@@ -725,15 +816,13 @@ function drawForest(g, t, preview = false) {
     g.globalAlpha = 1;
   }
   if (h.roar > 0) {
-    for (let i = 0; i < 3; i++) {
-      let k = smoothHull((4 - h.roar - i * 0.33) / 1.8);
-      if (k < 1)
-        spark(
-          (1255 + [0, -45, 45][i] - cam) * (1 - k) + (144 + i * 16) * k,
-          [153, 122, 87][i] * (1 - k) + 12 * k,
-        );
-    }
     const age = 4-h.roar;
+    for (const [i,y] of [153,122,87].entries()) {
+      const fade = 1 - smoothHull((age-i*.13)/.68);
+      if (fade <= 0) continue;
+      g.globalAlpha = fade;
+      spark(trunk+[0,-45,45][i],y-(1-fade)*9);
+    }
     const glow = g.createRadialGradient(trunk,66,2,trunk,66,134);
     glow.addColorStop(0,'#fffaaf');
     glow.addColorStop(.4,'#e8ee597f');
