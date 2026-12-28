@@ -942,7 +942,7 @@ function drawHull(dt) {
   if (!net.awakening?.walk) pupilPath(o, paused ? 0 : dt);
   if (o.mode === 'inside') innerRoom(pen, roomTime, o);
   else {
-    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.pupilGrip || (o.touch && o.tool?.ring != null) ? hullProject(o,[624,275,528]) : o.lightPointer);
+    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.lightPointer);
     drawPupil(o);
     if (o.touchSwitch != null) {
       const [x,y] = hullProject(o,searchPositions()[o.touchSwitch].at);
@@ -1049,8 +1049,6 @@ function hullInput(e) {
     if (e.type === 'pointerdown' || e.type === 'pointermove') o.lightPointer = [x, y];
     if (e.type === 'pointerleave' || e.type === 'pointercancel' ||
         (e.type === 'pointerup' && e.pointerType !== 'mouse')) {
-      o.lastLight = o.lightPointer;
-      o.afterglow = roomTime + .95;
       o.lightPointer = null;
     }
     if (e.type === 'pointerleave') return;
@@ -1082,22 +1080,14 @@ function hullInput(e) {
       o.tool = null;
     }
     o.tool = null;
-    o.pupilGrip = !o.drag && !net.awakening?.walk && !retina().entered &&
-      eyePose(o).open && eyePose(o).back > .72 && opticalPath(o).aligned &&
-      (o.touch || Math.hypot(...pupilPoint(o,x,y)) < 46);
     if (o.touch && !o.drag && !net.awakening?.walk) o.touchSwitch = touchSearch(o,x,y);
-    if (!net.awakening?.walk && !o.drag && !o.pupilGrip &&
+    if (!net.awakening?.walk && !o.drag &&
         !(o.touch ? o.touchSwitch != null : catchSearchSwitch(o,x,y)) &&
         eyePose(o).back > -.12 && !catchMirror(o,x,y)) catchTendon(o,x,y);
     world.style.cursor = 'grabbing';
     return;
   }
   if (!pts.has(id)) {
-    if (e.type === 'pointermove' && e.pointerType === 'mouse') {
-      const canGrab = !retina().entered && eyePose(o).open && eyePose(o).back > .72 &&
-        opticalPath(o).aligned && Math.hypot(...pupilPoint(o,x,y)) < 46;
-      world.style.cursor = canGrab ? 'grab' : '';
-    }
     return;
   }
   if (e.type === 'pointermove') {
@@ -1111,7 +1101,7 @@ function hullInput(e) {
       else if (o.tool?.ring != null) turnMirror(o,x,y);
       else if (o.tool) pullTendon(o, x, y);
       else if (o.drag) {
-        const speed = o.pupilGrip ? (o.touch ? -.0027 : -.0035) : .006;
+        const speed = .006;
         o.a += (x - a) * speed;
         o.b = Math.max(-1.48, Math.min(1.48, o.b - (y - b) * speed));
       }
@@ -1134,7 +1124,6 @@ function hullInput(e) {
       o.touchSwitch = null;
       o.drag = true;
     }
-    o.pupilGrip = false;
     world.style.cursor = 'grab';
     if (!o.drag && !o.tool && e.type === 'pointerup') {
       const panel = hullPanel(x, y);

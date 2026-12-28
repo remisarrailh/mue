@@ -91,7 +91,6 @@ function interruptTouch() {
   orbit?.points.clear();
   if (orbit) {
     orbit.tool = orbit.touchSwitch = orbit.lightPointer = null;
-    orbit.pupilGrip = false;
   }
   clearHands();
   forgetFirst();

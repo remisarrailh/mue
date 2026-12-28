@@ -310,8 +310,6 @@ function pupilOptics() {
     state.optics = {
       sockets,
       angles: sockets.map(a => a + .8 + Math.random() * 4.6),
-      yaw: (Math.random() < .5 ? -1 : 1) * (.17 + Math.random() * .15),
-      pitch: Math.random() * .38 - .19,
       solved: false,
     };
   }
@@ -349,7 +347,7 @@ function turnMirror(o,x,y) {
   const angle = Math.atan2(v,u);
   lens.angles[i] += mirrorError(angle,o.tool.angle);
   o.tool.angle = angle;
-  const powered = lens.angles.slice(0,i).every((a,j) => a === lens.sockets[j]) && opticalPath(o).light > .1;
+  const powered = lens.angles.slice(0,i).every((a,j) => a === lens.sockets[j]);
   if (Math.abs(mirrorError(lens.angles[i],lens.sockets[i])) < (o.touch ? .23 : .14)) {
     if (!powered) {
       lens.angles[i] = lens.sockets[i] + .38;
@@ -357,23 +355,12 @@ function turnMirror(o,x,y) {
     }
     lens.angles[i] = lens.sockets[i];
     haptic(32);
-    if (lens.angles.every((a,j) => a === lens.sockets[j])) o.pupilReveal = roomTime;
     if (sound && fxAudio) workshopVoice(soundOutput(fxAudio),'latch',.82+i*.16,.13);
     write();
   }
 }
-function opticalPath(o) {
-  const lens = pupilOptics(), pose = eyePose(o);
-  const ray = o.pupilGrip || o.tool?.ring != null && o.touch ? hullProject(o,[624,275,528]) :
-    o.lightPointer || (roomTime < o.afterglow ? o.lastLight : null);
-  const [u,v] = ray ? pupilPoint(o,...ray) : [999,999];
-  const dx = pose.dx-lens.yaw, dy = pose.dy-lens.pitch;
-  const aligned = lens.angles.every((a,i) => a === lens.sockets[i]);
-  return {ray,dx,dy,aligned,light:hullUnit((145-Math.hypot(u,v))/65),
-    focused:!!(o.pupilGrip || o.lightPointer) && Math.hypot(u,v)<52 && Math.hypot(dx,dy)<(o.touch ? .135 : .10)};
-}
 function drawMirrors(o,p,project) {
-  const lens = pupilOptics(), beam = opticalPath(o);
+  const lens = pupilOptics();
   const scale = o.z*1.22;
   const polar = (r,a) => project(r*Math.cos(a),r*Math.sin(a),0);
   function stroke(points,color,width) {
@@ -389,13 +376,11 @@ function drawMirrors(o,p,project) {
     p.fillStyle=color;
     p.fill();
   }
-  let incoming = beam.aligned ? 0 : beam.light;
+  let incoming = true;
   const center=project(0,0,0);
-  const proximity = 1 - smoothHull((Math.hypot(beam.dx,beam.dy) - .035) / .64);
-  const reaction = beam.aligned ? proximity * beam.light : 0;
   dot(center,18,'#451d19');
   dot(center,14,'#dc8046');
-  dot(center,10-6*reaction-2*(o.align||0),'#0a080c');
+  dot(center,10,'#0a080c');
   for (const [i,r] of mirrorRadii.entries()) {
     const a=lens.angles[i], target=lens.sockets[i], locked=a===target;
     const ring=Array.from({length:65},(_,j)=>polar(r,j*Math.PI/32));
@@ -414,9 +399,8 @@ function drawMirrors(o,p,project) {
     dot(socket,9,'#171015');
     dot(socket,6,'#eb9d45');
     dot(socket,4,'#291618');
-    if(incoming && !beam.aligned){
+    if (incoming) {
       p.save();
-      p.globalAlpha*=incoming;
       p.shadowColor='#ffad43';
       p.shadowBlur=10;
       const miss=mirrorError(a,target);
@@ -432,97 +416,6 @@ function drawMirrors(o,p,project) {
     stroke([polar(r-4,a+.06),polar(r+4,a-.06)],incoming?'#ffffff':'#cfe8df',3);
     if(!locked) incoming=0;
   }
-  // Le dessin est déjà masqué par l'iris. Le spot reprend son rayon WebGL.
-  if (beam.ray) {
-    const shadow = p.createRadialGradient(...beam.ray, 28, ...beam.ray, 146);
-    shadow.addColorStop(0, 'rgba(0,0,0,.03)');
-    shadow.addColorStop(.58, 'rgba(0,0,0,.48)');
-    shadow.addColorStop(1, 'rgba(0,0,0,.86)');
-    p.fillStyle = shadow;
-  } else p.fillStyle = o.touch || mobileScreen.matches ? 'rgba(0,0,0,.38)' : 'rgba(0,0,0,.78)';
-  p.fillRect(0,0,960,594);
-
-  if (beam.aligned) {
-    p.fillStyle = 'rgba(0,0,0,.60)';
-    p.fillRect(480-world.width/2,297-world.height/2,world.width,world.height);
-    // Une fois les miroirs verrouillés, la vitre centrale prend le relais.
-    const pulse = .74 + .26*Math.sin(roomTime*(5+reaction*16));
-    const rim = Array.from({length:49},(_,j)=>polar(17,j*Math.PI/24));
-    const reveal = Math.max(0, 1 - (roomTime - (o.pupilReveal ?? -10)) / 1.15);
-    stroke(rim,'rgba(255,181,96,'+(.57 + .22*reaction*pulse + .21*reveal)+')',4);
-    if (reveal > 0) {
-      const sweep = Array.from({length:49},(_,j)=>polar(17 + 53*reveal,j*Math.PI/24));
-      stroke(sweep,'rgba(255,216,147,'+Math.sin(Math.PI*reveal)*.85+')',3);
-    }
-  }
-  if (reaction > 0) {
-    const pulse = .9 + .1*Math.sin(roomTime*(5+reaction*16));
-    const r = (7 + reaction*24)*scale;
-    const glow = p.createRadialGradient(...center,0,...center,r);
-    glow.addColorStop(0,'rgba(255,244,197,'+reaction*pulse+')');
-    glow.addColorStop(.42,'rgba(255,137,41,'+reaction*.8+')');
-    glow.addColorStop(1,'rgba(255,100,16,0)');
-    p.fillStyle = glow;
-    p.fillRect(center[0]-r,center[1]-r,r*2,r*2);
-  }
-
-  if (beam.aligned) {
-    // Conserver la distance au centre, avec une limite au bord de la vitre.
-    const error = Math.hypot(beam.dx, beam.dy);
-    const travel = 30 / Math.sqrt(.12 + error * error);
-    const reflection = project(beam.dx * travel, beam.dy * travel, 0);
-    const intensity = .65 + beam.light * (.1 + .25 * proximity);
-    stroke([center,reflection],'rgba(255,194,88,.75)',2);
-    if (o.align > 0) {
-      const arc = Array.from({length:49},(_,j)=>polar(17,j*Math.PI/24*o.align-Math.PI/2));
-      stroke(arc,'#89ffe1',5);
-    }
-    p.save();
-    p.globalAlpha *= intensity;
-    p.shadowColor = '#ffc66e';
-    p.shadowBlur = 9 + reaction * 8;
-    const handle = 1 + .14*Math.sin(roomTime*7);
-    dot(reflection, (6 + reaction * 2)*handle, '#5e361f');
-    dot(reflection, (4 + reaction * 2)*handle, '#f8ae55');
-    dot(reflection, 3 + reaction * 2, '#fff5ce');
-    p.restore();
-  }
-}
-
-let pupilResonance;
-function updatePupilResonance() {
-  const a = fxAudio, o = orbit;
-  if (!a || a.state !== 'running') return;
-  let intensity = 0;
-  if (sound && !paused && !document.hidden && o?.mode === 'free' && !retina().entered) {
-    const pose = eyePose(o);
-    if (pose.open && pose.back >= .72 && !pupilOptics().solved) {
-      const beam = opticalPath(o);
-      const proximity = 1 - smoothHull((Math.hypot(beam.dx, beam.dy) - .035) / .64);
-      if (beam.aligned) intensity = proximity * beam.light;
-    }
-  }
-  if (!pupilResonance && intensity > 0) {
-    const fundamental = a.createOscillator(), overtone = a.createOscillator();
-    const filter = a.createBiquadFilter(), gain = a.createGain();
-    fundamental.type = 'triangle';
-    filter.type = 'lowpass';
-    gain.gain.value = 0;
-    fundamental.connect(filter);
-    overtone.connect(filter);
-    filter.connect(gain).connect(soundOutput(a));
-    fundamental.start();
-    overtone.start();
-    pupilResonance = {fundamental, overtone, filter, gain, intensity: -1};
-  }
-  const cue = pupilResonance;
-  if (!cue || Math.abs(cue.intensity - intensity) < .001) return;
-  cue.intensity = intensity;
-  const t = a.currentTime, pitch = 92 * 2 ** (2.65 * intensity);
-  cue.gain.gain.setTargetAtTime(.11 * intensity ** 1.5, t, .055);
-  cue.fundamental.frequency.setTargetAtTime(pitch, t, .07);
-  cue.overtone.frequency.setTargetAtTime(pitch * 2.013, t, .07);
-  cue.filter.frequency.setTargetAtTime(240 + intensity * 3100, t, .07);
 }
 
 function pupilPath(o, dt) {
@@ -536,27 +429,21 @@ function pupilPath(o, dt) {
     if (o.z < 1.15 && !o.reduced) o.z += Math.min(1.15-o.z,dt*.8);
     else o.opticsClose = true;
   }
-  if (!retina().entered && !pupilOptics().solved) {
-    const beam = opticalPath(o);
-    o.align = hullUnit((o.align || 0) + dt*(beam.aligned && beam.focused && !o.tool ? 1.65 : -3));
-    if (o.align < 1) return;
-    haptic([60,60,130]);
+  const optics = pupilOptics();
+  if (!optics.angles.every((angle, i) => angle === optics.sockets[i])) return;
+  if (!optics.solved) {
+    optics.solved = true;
     o.points.clear();
-    o.pupilGrip = false;
-    pupilOptics().solved = true;
-    if (sound && fxAudio) workshopVoice(soundOutput(fxAudio),'press',.73,.23);
+    haptic([60,60,130]);
     write();
   }
-  let error = pupilOptics().solved ? 0 : Math.hypot(pose.dx, pose.dy),
-    a = o.align || 0;
-  if (error < 0.068 && (!o.points.size || pupilOptics().solved)) {
-    o.align = Math.min(1, a + dt * 1.12);
-    const targetB = Math.asin(22 / 1490),
-      targetA = Math.PI - Math.asin(144 / 1490 / Math.cos(targetB));
-    o.a += Math.atan2(Math.sin(targetA - o.a), Math.cos(targetA - o.a)) * Math.min(1, dt * 4);
-    o.b += (targetB - o.b) * Math.min(1, dt * 4);
-  } else o.align = Math.max(0, a - dt * 3);
-  if (a < 0.3 && o.align >= 0.3) clank(336, 0.7);
+  const previous = o.align || 0;
+  o.align = Math.min(1, previous + dt * 1.12);
+  const targetB = Math.asin(22 / 1490);
+  const targetA = Math.PI - Math.asin(144 / 1490 / Math.cos(targetB));
+  o.a += mirrorError(targetA, o.a) * Math.min(1, dt * 4);
+  o.b += (targetB - o.b) * Math.min(1, dt * 4);
+  if (previous < 0.3 && o.align >= 0.3) clank(336, 0.7);
   if (o.align === 1) {
     o.mode = 'pass';
     o.t = 0;

@@ -43,7 +43,6 @@ function wakeMusic() {
 for (let event of ['pointerdown', 'keydown'])
   window.addEventListener(event, wakeMusic, { capture: true });
 function updateMusic() {
-  updatePupilResonance();
   updateInnerHeartbeat();
   updateInnerPads();
   if (!chamber) return;
