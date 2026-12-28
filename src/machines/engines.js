@@ -1377,12 +1377,22 @@ function build(id) {
       }
       x.globalAlpha = 1;
     } else {
-      B(36, 103, 66, 27, lit ? '#72604c' : '#493932');
-      for (let j of [40, 97]) bolt(j, 109);
-      R(47, 112, 44, 10, black);
-      B(49, 113, 40, 6, lit ? gold : rim, ivory);
-      R(52, 119, 3, 3, rim);
-      R(83, 119, 3, 3, rim);
+      // Façade en retrait dans ses glissières, avec une poignée en saillie.
+      B(35,102,68,29,'#312a2b','#84705d');
+      R(38,105,4,22,'#171519');
+      R(96,105,4,22,'#171519');
+      for (const rail of [39,97]) {
+        R(rail,107,2,17,'#a89377');
+        R(rail,108,1,16,'#55483c');
+      }
+      B(42,105,54,24,lit ? '#88705b' : '#654e3d','#ab8c6b');
+      R(45,109,48,1,'#c1a183');
+      R(44,125,50,2,'#352923');
+      for (const side of [46,91]) bolt(side,115);
+      R(50,114,38,10,'#2d221d');
+      for (const foot of [51,83]) B(foot,112,5,10,'#937046',gold);
+      B(51,118,37,5,lit ? gold : '#bd9357',ivory);
+      R(55,120,29,1,lit ? ivory : '#d6ad70');
     }
     if (!s.found[0]) {
       let off = drag?.k === 44 ? drag.off : 0;
@@ -1436,7 +1446,11 @@ function build(id) {
     R(0, 0, 320, 198, '#05050bc4');
     x.save();
     x.translate(0, Math.round(-180 * Math.max(0, 1 - (handTime - drawerAt) / 200) ** 3));
-    B(14, 11, 292, 169, '#614939');
+    B(14, 11, 292, 169, '#614939','#ab8c6b');
+    for (const rail of [16,302]) {
+      R(rail,25,2,134,'#aa8e73');
+      R(rail+1,26,1,132,'#544338');
+    }
     B(19, 16, 282, 145, shadow);
     R(23, 21, 274, 135, '#211b1d');
     for (let j = 0; j < 65; j++)
@@ -1462,8 +1476,10 @@ function build(id) {
       poker(260, 48, 1.8);
     }
     B(14, 157, 292, 28, '#584235');
-    B(116, 164, 88, 11, hover === 42 ? gold : rim, ivory);
-    for (let i of [24, 296, 123, 196]) bolt(i, 169);
+    R(115,163,90,17,'#2d221d');
+    for (const foot of [118,191]) B(foot,162,11,15,'#937046',gold);
+    B(118,171,84,7,hover === 42 ? gold : '#bd9357',ivory);
+    for (const screw of [24,296]) bolt(screw,169);
     x.restore();
   }
 
