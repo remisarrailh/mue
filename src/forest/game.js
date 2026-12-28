@@ -49,7 +49,7 @@ function forestCombo(v) {
   if (v.gate && v.rock < 603) v.rock = 603;
   return v;
 }
-const buoy = 772;
+const buoy = 772, baitHeight = 71;
 function fruitStage(v) {
   let u = v.flight || 0;
   if (!u) return [buoy, 52];
@@ -84,6 +84,7 @@ function groveMechanisms(dt, v, s, h) {
       v.spring = false;
       v.loan = '';
       h.barrierImpact = worldClock;
+      haptic([115,60,90]);
       forestFoley('forestCollapse', 1, .84);
       write();
     }
@@ -229,6 +230,8 @@ function useGrove() {
   if (id === 'crown') {
     v.awake = true;
     h.roar = 4;
+    forestAwakening();
+    haptic([85,95,170,70,230]);
     write();
     return;
   }
@@ -414,6 +417,7 @@ function forestStep(dt) {
         h.vy = -306;
         h.ground = false;
         h.coyote = 0;
+        haptic(32);
         forestJumpSound(true);
       }
       h.ride = kind === 'shell';
@@ -430,16 +434,25 @@ function forestStep(dt) {
       forestFoley(h.surfaceSound || 'forestStep', h.stepSide ? .96 : 1.08, .27);
     }
   }
-  if (!h.ground && h.x > 690 && h.x < 854 && last <= 171 && h.y > 171)
-    forestFoley('forestSplash', 1, .61);
+  if (!h.ground && h.x > 690 && h.x < 854 && last <= 171 && h.y > 171) {
+    h.splash = {x:h.x,t:worldClock};
+    forestFoley('forestSplash', .86, .86);
+    haptic(48);
+  }
   if (h.y > 201) {
     if (v.sailing) {
       v.snail = v.sailing > 0 ? 677 : 869;
       v.sailing = 0;
       v.docked = v.mooring = false;
     }
-    h.x = v.moored ? (s.x < buoy ? 652 : 893) : v.snail < 772 ? 652 : 893;
-    h.y = 130;
+    // La dernière berge sûre reste la référence même si le radeau se déplace.
+    h.x = s.x < buoy ? 893 : 652;
+    h.y = 155;
+    h.wetAt = worldClock;
+    s.x = h.x;
+    s.y = 171;
+    h.face = h.x > buoy ? 1 : -1;
+    forestFoley('forestSplash',1.45,.29);
     h.vx = h.vy = 0;
   }
   for (let i = 0; i < 2; i++) {

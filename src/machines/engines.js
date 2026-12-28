@@ -159,6 +159,7 @@ function build(id) {
   let haloTime;
   function ignite() {
     ignitionAt = s.time;
+    haptic([36,70,95]);
     if (!ac || active !== 0 || !sound || paused) return;
     const t = ac.currentTime;
     workshopVoice(master, 'press', .64, 2.8, false, t+.09);
@@ -215,6 +216,7 @@ function build(id) {
     s.off = true;
     s.trip = i + 1;
     tripFlash = tripDuration;
+    haptic([85,50,175]);
     if (tray) closeTray();
     startCoast();
     s.steamUnlocked = false;
@@ -369,9 +371,9 @@ function build(id) {
   // The spring retracts in the last quarter-second. The same geometry
   // controls both the drawing and whether the hook can seat in the eye.
   function alignment() {
-    if (!s.coast) return 0;
+    if (!s.coast) return s.off && s.trip ? 1 : 0;
     const age = (s.coastDuration ?? s.inertia) - s.coast;
-    return min(1, max(0, age / 0.7), s.coast / 0.25);
+    return min(1, max(0, age / 0.7), s.trip ? 1 : s.coast / 0.25);
   }
   function swing() {
     if (s.off && !s.coast) return 0;
@@ -386,12 +388,12 @@ function build(id) {
     s.phase += s.speed * elapsed * (1 - elapsed / (2 * s.coast));
     s.speed *= 1 - elapsed / s.coast;
     s.coast -= elapsed;
-    if (!aligned && alignment() === 1 && active === 0 && part(2) && !s.hook && ratio(2) >= 1)
+    if (!aligned && alignment() === 1 && active === 0 && part(2) && !s.hook && (s.trip || ratio(2) >= 1))
       signalAuto(2);
     if (active === 0 && Math.floor(old * 2) !== Math.floor(s.phase * 2))
       clank(65 + s.speed * 38, 0.18);
     if (!s.coast) {
-      if (drag?.k === 12) release();
+      if (!s.trip && drag?.k === 12) release();
       if (active === 0) clank(82, 0.35);
     }
   }
@@ -577,7 +579,7 @@ function build(id) {
       !auto(i) &&
       (i === 2 || s.tested[i]) &&
       !Object.entries(s.faults).some(([kind, fault]) => incidentParts[kind] === i && fault.impacted) &&
-      (i === 0 ? !s.wax && s.cooled : i === 1 ? s.blown && s.vented : s.off && !s.hook && alignment() === 1 && ratio(2) >= 1)
+      (i === 0 ? !s.wax && s.cooled : i === 1 ? s.blown && s.vented : s.off && !s.hook && alignment() === 1 && (s.trip || ratio(2) >= 1))
     );
   }
   function linkStart(e, i, a, b) {
@@ -742,7 +744,7 @@ function build(id) {
       const offset = s.hook ? 0 : Math.round(swing() * (1 - pull * 0.8) +
         rebound * 10 * (kick?.side ?? 1));
       const rest = 97 + alignment() * min(13, y - 101);
-      const end = s.hook ? eye - 3 : Math.round(rest + pull * (min(y - 4, 112) - rest)
+      const end = s.hook ? eye - 3 : Math.round(rest + pull * ((s.trip ? y - 4 : min(y - 4, 112)) - rest)
         - max(0, rebound) * 6);
       B(184, 82, 18, 10, steel);
       O(193, 87, 4, auto(2) ? mint : rim);
@@ -775,8 +777,14 @@ function build(id) {
       O(193, eye, 2, black);
       const u = 192 + offset;
       B(u - 5, end - 5, 13, 6, s.hook ? mint : steel);
-      L(u, end, u, end + 4, ivory, 2);
-      L(u, end + 4, u + 4, end + 4, ivory, 2);
+      for (const [w,c] of [[4,black],[2,s.hook ? mint : '#ffcc73']]) {
+        const left = u-w/2;
+        L(left,end-2,left,end+3,c,w);
+        L(left,end+3,left+3,end+5,c,w);
+        L(left+3,end+5,left+6,end+3,c,w);
+        L(left+6,end+3,left+6,end,c,w);
+      }
+      R(u-1,end,1,4,ivory);
     }
   }
   // The drive slips against the seized wheel. Its load and the overload
@@ -807,9 +815,10 @@ function build(id) {
   }
   function freeWheel() {
     const gap = s.phase * pi - wheelAngle();
-    s.wheelLaunch = { at: s.time, distance: 2 * pi + Math.atan2(sin(gap), cos(gap)) };
+    s.wheelLaunch = s.off ? null : { at: s.time, distance: 2 * pi + Math.atan2(sin(gap), cos(gap)) };
     release();
     repaired('jam');
+    haptic(52);
     thud(142, 0.44);
     soundAt(0, 1330, 0.48, 0.85, 'triangle');
   }
@@ -1286,9 +1295,15 @@ function build(id) {
     x.fillRect(-1,-1,2,2);
     x.restore();
   }
+  const drawerEmpty = () => net.tools.driver && net.tools.tape && net.tools.poker;
   function collectTool(kind, a, b) {
     net.tools[kind] = true;
     collectIcon(kind, cv, a, b);
+    haptic(26);
+    if (drawerEmpty()) {
+      s.brokenAt = net.age;
+      clank(66,.57);
+    }
     closeTray();
     soundAt(0, 620, 0.26, 0.7, 'triangle');
     write();
@@ -1345,12 +1360,29 @@ function build(id) {
     let d = junk(),
       lit = hover === 40;
     B(34, 101, 70, 31, black);
-    B(36, 103, 66, 27, lit ? '#72604c' : '#493932');
-    for (let j of [40, 97]) bolt(j, 109);
-    R(47, 112, 44, 10, black);
-    B(49, 113, 40, 6, lit ? gold : rim, ivory);
-    R(52, 119, 3, 3, rim);
-    R(83, 119, 3, 3, rim);
+    if (drawerEmpty()) {
+      R(38,105,61,23,'#151215');
+      for (const y of [106,122]) B(38,y,61,5,'#433732','#806956');
+      for (const u of [41,94]) {
+        bolt(u,108);
+        L(u-2,111,u+1,116,'#79523a',2);
+        L(u,116,u-2,120,'#ba8144');
+      }
+      const age = net.age - (s.brokenAt ?? -10);
+      if (age < .85) for (let j=0;j<18;j++) {
+        const p = age * 1.25;
+        x.globalAlpha = max(0,1-p*p);
+        B(40+j*3+sin(j*3)*p*24,109+j%9+p*p*93-p*(j%5)*7,4+j%9,4+j%4,'#604536',rim);
+      }
+      x.globalAlpha = 1;
+    } else {
+      B(36, 103, 66, 27, lit ? '#72604c' : '#493932');
+      for (let j of [40, 97]) bolt(j, 109);
+      R(47, 112, 44, 10, black);
+      B(49, 113, 40, 6, lit ? gold : rim, ivory);
+      R(52, 119, 3, 3, rim);
+      R(83, 119, 3, 3, rim);
+    }
     if (!s.found[0]) {
       let off = drag?.k === 44 ? drag.off : 0;
       if (off) {
@@ -1439,7 +1471,7 @@ function build(id) {
     if (tray && !net.tools.poker && Math.abs(a - 260) <= 35 && Math.abs(b - 48 + (a - 260) * .36) <= 13) return 48;
     if (tray && !net.tools.tape && Math.abs(a - 53) <= 26 && Math.abs(b - 47) <= 25) return 47;
     if (tray) return b >= 157 || b < 11 || a < 14 || a > 306 ? 42 : itemAt(a, b) >= 0 ? 45 : 46;
-    if (a >= 34 && a <= 104 && b >= 101 && b <= 132) return 40;
+    if (!drawerEmpty() && a >= 34 && a <= 104 && b >= 101 && b <= 132) return 40;
     if (s.found[0]) return -1;
     if (a >= 18 && a <= 98 && b >= 135 && b <= 194) {
       if (d.mask === 15) return 44;
@@ -1729,14 +1761,15 @@ function build(id) {
         dy = Math.sign(v - b);
       while (a !== u || b !== v) {
         let f = flow(n * 0.21),
-          width = Math.round(5 * Math.sqrt(f)),
-          k = (n - t * 4.76 + 1e6) % 27;
+          width = Math.round(5 * Math.sqrt(f));
         if (width) {
-          let X = a + (dy ? 2 - width : 0),
-            Y = b + (dx ? 2 - width : 0);
-          R(X, Y, dy ? width : 1, dx ? width : 1, k < 4 ? sky : k < 18 ? sea : deep);
-          R(X, Y, 1, 1, k < 3 ? foam : sky);
-          if (k > 9 && k < 11 && width >= 3) R(X + 2 * Math.abs(dy), Y + 2 * Math.abs(dx), 1, 1, foam);
+          const p=n*.45-t*1.8;
+          const drift=Math.round(sin(p*.37)+.6*cos(p*.86));
+          const edge=min(3-width,max(-3,1-width+drift));
+          const X=a+Math.abs(dy)*edge, Y=b+Math.abs(dx)*edge;
+          R(X,Y,dy ? width : 1,dx ? width : 1,sea);
+          if (width>1 && sin(p)>.25) R(X,Y,1,1,sky);
+          if (width>2 && cos(p*.69)>.86) R(X+Math.abs(dy),Y+Math.abs(dx),1,1,foam);
         }
         n++;
         a += dx;
@@ -1834,6 +1867,34 @@ function build(id) {
     }
   }
 
+  function handWheel(a,b,f,blue,lit) {
+    const [dark,mid,edge,glint] = blue
+      ? ['#174355','#267e90','#55c6ce','#bbfff1']
+      : ['#6c2225','#ae3531','#ee5a41','#ffb089'];
+    O(a,b+1,22,black);
+    O(a,b+1,20,dark);
+    O(a,b-1,20,lit ? ivory : edge);
+    O(a,b,19,mid);
+    O(a,b+1,16,dark);
+    O(a,b,15,'#18161b');
+    for (let j=0;j<6;j++) {
+      const g = f + j*pi/3, u=a+16*cos(g), v=b+16*sin(g);
+      L(a-2,b-2,u-2,v-2,dark,5);
+      L(a-1,b-2,u-1,v-2,edge,3);
+      O(u,v,3,mid);
+      R(u-2,v-2,4,1,glint);
+    }
+    O(a,b,9,black);
+    O(a,b-1,8,rim);
+    O(a,b,7,steel);
+    if (blue) icon(a,b,0,glint);
+    else { O(a,b,5,black); bolt(a,b); }
+    const u=a+18*cos(f), v=b+18*sin(f);
+    O(u,v,6,black);
+    O(u,v,5,'#89512f');
+    O(u,v-1,4,gold);
+    O(u-1,v-2,2,ivory);
+  }
   function controls(t) {
     B(0, 134, 320, 63, shadow);
     R(3, 137, 313, 55, '#151417');
@@ -1859,18 +1920,7 @@ function build(id) {
       if (i == 0) {
         B(16, 158, 81, 12);
         coolant();
-        O(a, 164, 23, black);
-        O(a, 164, 21, k);
-        O(a, 164, 18, rust);
-        O(a, 164, 16, black);
-        for (let j = 0; j < 4; j++) {
-          let f = (j * pi) / 2 + v * 2.7;
-          L(a - 1, 163, a - 1 + 17 * cos(f), 163 + 17 * sin(f), rust, 3);
-        }
-        O(a, 164, 8, steel);
-        icon(a, 164, 0, lightBlue);
-        O(a + 19 * cos(v * 2.7 - pi / 2), 164 + 19 * sin(v * 2.7 - pi / 2), 4, black);
-        O(a + 19 * cos(v * 2.7 - pi / 2), 164 + 19 * sin(v * 2.7 - pi / 2), 3, ivory);
+        handWheel(a,164,v*2.7-pi/2,true,active);
         if (!auto(i) && !v) {
           for (let j = 0; j < 15; j++)
             R(a + 26 * cos(j / 14 - 1.2), 164 + 26 * sin(j / 14 - 1.2), 2, 2, k);
@@ -1890,9 +1940,16 @@ function build(id) {
           R(a - 1, yy + 1, 3, 5, black);
           R(a, yy - 2, 1, 5, ivory);
         }
-        O(a, b, 11, black);
-        O(a, b, 10, k);
-        O(a, b, 7, black);
+        B(a-6,b-15,13,7,'#78502f',gold);
+        O(a,b,13,black);
+        O(a,b,12,'#8e5529');
+        O(a,b-1,11,k);
+        O(a,b,9,shadow);
+        R(a-5,b-11,9,1,ivory);
+        for (const dir of [-1,1]) {
+          B(a+dir*11-2,b-4,5,9,'#744232',rim);
+          R(a+dir*11-1,b-2,2,4,gold);
+        }
         icon(a, b, 1, ivory);
         for (let side of [-1, 1]) {
           let xx = a + side * 16;
@@ -1929,6 +1986,11 @@ function build(id) {
         for (let j = 0; j < 5; j++) R(xx + 6 + j * 7, 152, 3, 21, shadow);
         B(xx + 13, 148, 20, 30, k);
         B(xx + 16, 151, 14, 24, shadow);
+        for (const side of [-1,1]) {
+          const u = xx+23+side*12;
+          B(u-2,152,5,22,'#73422a',rim);
+          for (let j=0;j<4;j++) R(u-1,154+5*j,3,2,'#d19454');
+        }
         icon(xx + 23, 163, 2, '#ff8b4e');
         if (v < 0.5 && !auto(i)) {
           L(171, 162, 193, 162, k, 2);
@@ -2228,7 +2290,7 @@ function build(id) {
     const d = junk();
     if (tray) return [];
     const marks = [];
-    if (!net.tools.driver || !net.tools.tape || !net.tools.poker) marks.push([40,48,111,42,10]);
+    if (!drawerEmpty()) marks.push([40,48,111,42,10]);
     if (!tripFlash) marks.push([3,2,leverY-8,23,18]);
     if (!s.found[0] && d.mask === 15) marks.push([44,22,138,72,52]);
     if (!s.found[1] && s.blown) marks.push([60,225,137,71,54]);
@@ -2237,11 +2299,11 @@ function build(id) {
       if (s.found[0] && !auto(0)) marks.push([0,36,142,44,44]);
       if (s.found[1] && !auto(1)) marks.push([1,249,148+21*pos(1),22,22]);
       if (s.found[2] && !auto(2)) marks.push([2,129+40*pos(2),148,20,30]);
-      if (incidentActive('jam')) marks.push([20,28,29,58,58]);
-      else if (freeLink(0)) marks.push([10,33,49,48,18]);
+      if (freeLink(0) && !incidentActive('jam')) marks.push([10,33,49,48,18]);
       if (freeLink(1)) marks.push([11,246,102,36,26]);
     }
-    if ((s.coast || mode === 'run') && freeLink(2)) marks.push([12,174,83,37,26]);
+    if (incidentActive('jam')) marks.push([20,28,29,58,58]);
+    if (freeLink(2)) marks.push([12,174,83,37,26]);
     return marks;
   }
   function drawPressureAffordances(y) {
@@ -2528,7 +2590,7 @@ function build(id) {
   const processPipes = [
     {points:[[79,152],[101,152],[101,86]], wall:'#475d62', colors:['#28798e','#52cbd6','#befff0'], speed:105},
     {points:[[101,86],[101,20],[212,20],[212,56],[226,56]], wall:'#60636b', colors:['#637e89','#a4c5cc','#e2f6ef'], speed:142},
-    {points:[[229,119],[220,119],[220,105],[199,105]], wall:'#725342', colors:['#713a26','#b57846','#e5ad68'], speed:66},
+    {points:[[231,119],[217,119],[217,96],[209,96],[209,108]], wall:'#725342', colors:['#713a26','#b57846','#e5ad68'], speed:66},
   ];
   function drawProcessPipes(t, mudLevel) {
     const flows = s.off ? [0,0,0] : [s.coolantFlow, s.steamFlow, s.residueFlow];
@@ -2543,15 +2605,14 @@ function build(id) {
         L(a-2,b-2,u-2,v-2,'#202830',5);
         if (flow > .015) {
           x.globalAlpha = min(1, .45 + flow * 1.4);
-          L(a-1,b-1,u-1,v-1,colors[0],3);
-          for (let n=0; n<length; n++) {
-            const wave = ((n+distance-t*speed)%16+16)%16;
-            if (wave < 6) {
-              const xx = a+(u-a)*n/length, yy = b+(v-b)*n/length;
-              R(xx-1, yy-1, 2, 2, colors[wave<2 ? 2 : 1]);
-            }
-          }
+          fluidRun(R,a,b,Math.sign(u-a),Math.sign(v-b),length,2,t*speed-distance+500,colors);
           x.globalAlpha = 1;
+        }
+        if (j < points.length - 1) {
+          O(u,v,5,black);
+          O(u,v,4,wall);
+          O(u,v,2,flow>.015 ? colors[1] : '#202830');
+          R(u-2,v-3,3,1,rim);
         }
         distance += length;
       }
@@ -2568,14 +2629,14 @@ function build(id) {
     }
     if (flows[2] > .015) {
       const surface = 129 - Math.round(mudLevel * 21);
-      const fall = max(3, surface-105);
+      const fall = max(2, surface-108);
       for (let j=0; j<9; j++) {
         const p = (t*3+j/9)%1;
-        O(198+sin(j*7)*p*2,106+p*p*fall,1+j%2,j%2 ? '#c0844f' : '#9a5734',1+p*2);
+        O(208+sin(j*7)*p*2,108+p*p*fall,1+j%2,j%2 ? '#c0844f' : '#9a5734',1+p*2);
       }
       const ripple = (t*4)%1;
       x.globalAlpha = 1-ripple;
-      O(198,surface,3+ripple*9,'#e1a168',1);
+      O(206,surface,2+ripple*4,'#e1a168',1);
       x.globalAlpha = 1;
     }
   }
@@ -2587,14 +2648,29 @@ function build(id) {
     x.rect(0, 0, 320, 198);
     x.clip();
     if (s.trip === 1) {
-      x.globalAlpha = .25 * fade;
-      O(56, 149, 56, '#ff631f', 43);
-      for (let j = 0; j < 65; j++) {
-        const p = (age * (1.3 + j % 3 * .16) + j * .137) % 1;
-        const a = 28 + j * 17 % 67 + sin(j * 3 + p * 5) * p * 10;
-        const b = 174 - p * (36 + j * 13 % 75);
-        x.globalAlpha = fade * (1 - p * .9);
-        O(a, b, 2 + (j % 4) * (1-p), ['#f74317','#ff9332','#fff19b'][j%3], 2 + (j%6)*(1-p));
+      for (const [cx,base,w,height] of [[58,79,26,52],[151,80,31,57],[58,179,20,35]]) {
+        const light = x.createRadialGradient(cx,base-12,1,cx,base-12,height);
+        light.addColorStop(0,'#ff8b1eac');
+        light.addColorStop(1,'#ff331000');
+        x.globalAlpha = fade;
+        R(cx-height,base-height-12,height*2,height*2,light);
+        for (let j=0;j<12;j++) {
+          const u=j/11*2-1;
+          const root=base+Math.round(4*sin(j*9+age*7)-u*u*5);
+          const size=height*(.45+.36*(1-u*u)+.18*sin(age*15+j*9));
+          for (let row=0; row<size; row+=2) {
+            const p=row/size;
+            const a=cx+w*u+sin(j*4+age*10-p*6)*p*7;
+            const r=Math.ceil((1-p)*(5+j%4));
+            R(a-r,root-row,r*2,2,p>.6 ? '#dc381b' : '#fa6921');
+            if (p<.55) R(a-r/2,root-row,r,2,p<.26 ? '#fff59e' : '#ffbf32');
+          }
+        }
+        for (let j=0;j<25;j++) {
+          const p=(age*1.36+j*.174)%1;
+          x.globalAlpha = fade*(1-p);
+          R(cx+sin(j*4+p*3)*w,base-p*height*1.4,1+j%2,2+j%3,gold);
+        }
       }
     } else if (s.trip === 2) {
       const vents = [[242,114,-1],[290,117,1],[259,60,-.45],[304,136,1],[239,154,-1]];
@@ -2628,13 +2704,10 @@ function build(id) {
     if (a >= 320) return -1;
     let extra = drawerHit(a, b);
     if (extra >= 0) return extra;
-    if (mode === 'run') {
-      if (incidentActive('jam') && a >= 27 && Math.hypot(a - 57, b - 58) <= 34) return 20;
-
-    }
+    if (incidentActive('jam') && a >= 27 && Math.hypot(a - 57, b - 58) <= 34) return 20;
     let lid = coverHit(a, b);
     if (lid >= 0) return lid;
-    if ((s.coast || mode === 'run') && part(2) && !auto(2) &&
+    if ((s.trip || s.coast || mode === 'run') && part(2) && !auto(2) &&
         a >= 174 && a <= 212 && b >= 82 && b <= 111) return 12;
     if (mode == 'run') {
       if (part(1) && !auto(1) && a >= 221 && a <= 296 && b >= 99 && b <= 133) return 11;
@@ -3276,7 +3349,7 @@ function build(id) {
       stream.supply--;
       stream.drops.push({
         distance: 0, offset: rnd(width - 1), drift: rnd(30) - 15,
-        speed: speed * (.8 + rnd(.4)), radius: width * (.16 + rnd(.23)),
+        speed: speed * (.8 + Math.random()*.4), radius: width * (.16 + Math.random()*.23),
       });
     }
     x.save();
@@ -3321,21 +3394,12 @@ function build(id) {
     pipeWater(7, 28, 93, 4, 0, rates[0], t);
     symbol(0, 12, 12, palette[0]);
     let f = pi + s.turn * 0.82 + (s.bell ? sin(t * 60) * 0.08 : 0);
-    O(42, 30, 22, black);
-    O(42, 30, 20, glints[0]);
-    O(42, 30, 18, depth[0]);
-    O(42, 30, 14, black);
-    for (let j = 0; j < 4; j++) {
-      let g = f + (j * pi) / 2;
-      L(41, 29, 41 + cos(g) * 16, 29 + sin(g) * 16, palette[0], 3);
+    handWheel(42,30,f,false,drag?.type === 'wheel');
+    for (let j=0;j<=4;j++) {
+      const g=pi+j*.82, u=42+24*cos(g), v=30+24*sin(g);
+      O(u,v,2,black);
+      O(u,v,1,Math.round(s.turn) === j ? gold : ivory);
     }
-    for (let j = 0; j < 5; j++) {
-      let g = pi + j * 0.82;
-      O(42 + 23 * cos(g), 30 + 23 * sin(g), 1, ivory);
-    }
-    O(42, 30, 6, steel);
-    bolt(42, 30);
-    O(42 + 17 * cos(f), 30 + 17 * sin(f), 4, ivory);
     let u = Math.round(s.pin * 21);
     B(64, 7, 32, 49, shadow);
     for (let j = 0; j < 3; j++) {
@@ -3438,11 +3502,27 @@ function build(id) {
     }
   }
   function brass(a, b, angle = 0) {
-    artwork('laiton', Math.round(a) - 10, Math.round(b) - 10);
-    for (let j = 0; j < 3; j++) {
-      let f = angle + (j * pi * 2) / 3;
-      O(a + cos(f) * 6, b + sin(f) * 6, 1, j ? gold : ivory);
+    // Fonte lestée, anse en laiton et socle biseauté.
+    x.save();
+    x.translate(Math.round(a),Math.round(b));
+    x.rotate(angle);
+    O(0,-6,5,black);
+    O(0,-6,4,gold);
+    O(0,-6,2,black);
+    R(-2,-10,4,1,ivory);
+    for (let j=0;j<12;j++) {
+      const w=5+Math.floor(j/3);
+      R(-w-1,j-4,2*w+3,1,black);
+      R(-w,j-4,2*w+1,1,'#935022');
+      R(-w,j-4,w+3,1,'#e29438');
+      R(1-w,j-4,2,1,'#ffe58f');
     }
+    B(-6,-5,13,3,gold,ivory);
+    B(-10,6,21,5,'#84532e',gold);
+    R(-6,8,11,1,'#e5a450');
+    R(-2,0,5,4,'#653419');
+    R(-1,0,3,3,gold);
+    x.restore();
   }
   function conveyor(t) {
     let belt = s.crank * c.g[10],
@@ -4120,7 +4200,7 @@ function build(id) {
       if (s.chain > 0 && net.autonomous) {
         let payout = net.digest * 2 ** net.moult;
         net.h.sent = payout;
-        net.h.waves.push({ x: 0, route: null, amount: payout });
+        net.h.waves.push({ x: 0, route: null, amount: payout, restarted: !!net.h.restarted });
       }
       net.digest = 0;
     }
@@ -4423,7 +4503,8 @@ function build(id) {
     R(311, 17, 5, 72, black);
     let height = Math.round((net.stock / buffer()) * 71);
     R(311, 89 - height, 5, height, breath);
-    if (net.use > 0) R(312, 17 + ((s.fly * 14) % 69), 2, 4, ivory);
+    if (net.serum > 0) fluidRun(R,313,17,0,1,72-height,2,s.time*64,['#165356','#398d89',breath]);
+    if (height > 0) R(311,89-height,5,1,ivory);
     O(313, 100, 4, black);
     O(313, 100, 2, net.use > 0 ? mint : net.stock > 0 ? gold : blood);
     if (net.flash > 0 && net.autonomous) {
@@ -4549,7 +4630,11 @@ function build(id) {
       // Restoring supply can restart a stalled automatic bellows.
       if (s.selector && s.air <= 0 && net.stock > 0 && s.kick <= 0) s.kick = 1;
       let live = s.air > 0 || s.kick > 0 || s.speed > 0.01 || s.hand > 0;
-      let dose = live ? min(net.stock, limit(2) * dt) : 0;
+      // Le flotteur régule le débit sortant pour conserver une demi-cuve en régime partagé.
+      const draw = net.h.ready && net.serum > 0
+        ? min(limit(2), max(net.serum * .4, net.serum + (net.stock - buffer() / 2) * .85))
+        : limit(2);
+      let dose = live ? min(net.stock, draw * dt) : 0;
       net.use = dose / dt;
       net.stock = max(0, net.stock - dose);
       if (dose > 0) {
@@ -4638,8 +4723,7 @@ function build(id) {
       for (const [r, color] of [[6, black], [4, rim], [3, steel], [2, pal[0]]])
         R(Math.min(x,xx)-r, Math.min(y,yy)-r, w+2*r+1, h+2*r+1, color);
       const length = w + h;
-      if (flow) for (let k = (t * 54) % 26; k < length; k += 26)
-        R(x + Math.sign(xx-x)*k-1, y + Math.sign(yy-y)*k-1, 3, 3, pal[2]);
+      if (flow) fluidRun(R,x,y,Math.sign(xx-x),Math.sign(yy-y),length,2,t*54,pal);
       for (let k = 17; k < length - 8; k += 33) {
         const u = x + Math.sign(xx-x)*k, v = y + Math.sign(yy-y)*k;
         B(u - (w ? 2 : 6), v - (w ? 6 : 2), w ? 5 : 13, w ? 13 : 5, steel);

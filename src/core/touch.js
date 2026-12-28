@@ -89,6 +89,10 @@ field.addEventListener(
 );
 function interruptTouch() {
   orbit?.points.clear();
+  if (orbit) {
+    orbit.tool = orbit.touchSwitch = orbit.lightPointer = null;
+    orbit.pupilGrip = false;
+  }
   clearHands();
   forgetFirst();
   fingers.clear();
@@ -104,10 +108,45 @@ window.addEventListener('resize', () => {
 function fullState() {
   return document.fullscreenElement || document.webkitFullscreenElement;
 }
+const mobileScreen = matchMedia('(any-pointer: coarse)');
+const installedGame = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
+const immersive = () => !!fullState() || installedGame.matches || !!navigator.standalone;
+let wakeToken, requestingWake = false;
+async function syncWake() {
+  const needed = () => mobileScreen.matches && immersive() && !document.hidden;
+  if (!needed()) {
+    const old = wakeToken;
+    wakeToken = null;
+    await old?.release().catch(() => {});
+  } else if (navigator.wakeLock && !wakeToken && !requestingWake) {
+    requestingWake = true;
+    try {
+      const token = await navigator.wakeLock.request('screen');
+      token.addEventListener('release', () => { if (wakeToken === token) wakeToken = null; });
+      if (needed()) wakeToken = token;
+      else await token.release();
+    } catch {} finally { requestingWake = false; }
+  }
+}
+function haptic(pattern = 18) {
+  if (mobileScreen.matches && !document.hidden && !booting && navigator.vibrate)
+    navigator.vibrate(pattern);
+}
+document.addEventListener('visibilitychange', syncWake);
+installedGame.addEventListener('change', fullLabel);
+$('fullTip').hidden = !mobileScreen.matches || immersive();
+setTimeout(() => { $('fullTip').hidden = true; }, 7000);
+document.addEventListener('pointerdown', e => {
+  if (!$('fullTip').contains(e.target)) $('fullTip').hidden = true;
+}, true);
+syncWake();
 function fullLabel() {
+  if (immersive()) $('fullTip').hidden = true;
+  syncWake();
   $('full').textContent = fullState() ? '↙ Quitter' : '⛶ Plein écran';
 }
 async function fullGame() {
+  $('fullTip').hidden = true;
   const root = document.documentElement;
   try {
     if (fullState()) {

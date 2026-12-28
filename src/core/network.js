@@ -288,6 +288,7 @@ function openMenu() {
   if (fly || devMode || booting) return;
   clearHands();
   current().release();
+  if (woodsAudio) breeze(0);
   $('gameMenu').showModal();
 }
 function closeMenu() {
@@ -365,6 +366,7 @@ function step(dt) {
   }
   let was = net.autonomous;
   if (net.unlocked[2]) d.run(dt);
+  lungSupply(dt);
   pulseTravel(dt);
   const h = net.h;
   if (net.autonomous && h.ready && h.bolted && h.valves.every(Boolean) &&

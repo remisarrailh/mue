@@ -662,7 +662,7 @@ body.grove header button {
 
 /* Floating controls keep the playfield independent of menu dimensions. */
 #menuKey {
-  position: fixed;
+  position: absolute;
   top: max(8px, env(safe-area-inset-top));
   right: max(8px, env(safe-area-inset-right));
   width: 40px;
@@ -680,6 +680,62 @@ body.grove header button {
   height: 2px;
   box-shadow: 0 -6px, 0 6px;
 }
+#fullTip {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  white-space: nowrap;
+  box-shadow: 0 3px 14px #000b;
+  z-index: 6;
+}
+#fullTip button { color: #ffe4ab; border-color: #ba8c51; min-height: 42px; }
+#fullTip button:last-child { width: 42px; font-size: 19px; }
+@media (any-pointer: coarse) {
+  #menuKey {
+    right: 0;
+    top: 0;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #menuKey span {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 26px;
+    height: 25px;
+    background: #221c19;
+    border: 2px solid #e8ad61;
+    border-radius: 0 0 0 9px;
+    box-shadow: -2px 2px 5px #0009;
+  }
+  #menuKey span::after {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 8px;
+    width: 7px;
+    height: 7px;
+    border: solid #ffe4ae;
+    border-width: 0 0 3px 3px;
+    transform: rotate(45deg);
+  }
+  body.hull #menuKey { right: env(safe-area-inset-right,0px); top: env(safe-area-inset-top,0px); }
+}
+body.hull main, body.hull.wide main {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  max-width: none;
+}
+body.hull #game { width: 100%; height: 100dvh; border: 0; outline: none; }
+body.hull #world { width: 100%; height: 100%; }
 #menuKey:hover, #menuKey:focus-visible { color: #fff3cc; border-color: currentColor; }
 body.closing #menuKey, body.moving #menuKey { visibility: hidden; }
 #gameMenu, #dev {
@@ -801,8 +857,9 @@ body:has(#carriedBag:not([hidden])) main {
     --dock: calc(var(--slot) + 4px + env(safe-area-inset-bottom, 0px));
     padding-bottom: 0;
   }
+  #game:has(#machine0:not([hidden])) { --aspect: 1.979798; }
   #game {
-    width: min(100%, calc((var(--h) - 2px) * 1.61616 + 2px));
+    width: min(100%, calc((var(--h) - 2px) * var(--aspect, 1.61616) + 2px));
     border-width: 1px;
   }
 }

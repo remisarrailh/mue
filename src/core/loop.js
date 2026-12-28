@@ -93,7 +93,8 @@ function endFrame(dt) {
     }
   }
   pen.imageSmoothingEnabled = false;
-  const impactAge = worldClock - (hero?.barrierImpact ?? -99);
+  const treeShake = hero?.roar > 0 ? (4-hero.roar)*.39 : Infinity;
+  const impactAge = Math.min(treeShake, worldClock - (hero?.barrierImpact ?? -99));
   const shaking = s.walk && !orbit?.reduced && impactAge >= 0 && impactAge < .88;
   if (shaking) {
     const shake = (1-smoothHull(impactAge/.88))*18;
@@ -215,7 +216,7 @@ for (const type of ['pointerup','pointercancel','lostpointercapture'])
   world.addEventListener(type, finishSponge);
 function updateCarriedBag() {
   const bar = $('carriedBag');
-  bar.hidden = inEye() && ending().walk;
+  bar.hidden = !!orbit;
   if (bar.hidden) return;
   const panel = $('carriedTools');
   const sponge = !!net.forge?.nerve?.clothTaken;
@@ -242,6 +243,7 @@ function frame(t) {
     requestAnimationFrame(frame);
     return;
   }
+  fitHull();
   updateCarriedBag();
   rebuildPanel();
   if (paused || !inEye() || underground()) forestRockRoll(0);
@@ -279,17 +281,19 @@ function frame(t) {
   const overview = wide && lens.target <= 0 && mag <= 1.035 && !orbit;
   const busy = paused || fly || grip || orbit || devMode || lens.anim || lens.spongeFollow ||
     fingers.size > 0 || group.some(machine => machine.dragging);
-  if (!overview) overviewTime = 0;
+  const centralPuzzle = wide && lens.target === 0 && net.autonomous && !net.h.controlsSolved;
+  if (!overview || centralPuzzle || busy) overviewTime = 0;
   else if (!busy) overviewTime += elapsed;
-  const remindZoomIn = overview && overviewTime >= 7 && overviewTime < 10.8;
   const solved = canLeaveSolvedPuzzle();
-  const viewKey = solved && !overview ? (wide ? 'room' + lens.target : 'machine' + active) : null;
+  const remindZoomIn = overview && !solved && overviewTime >= 7 && overviewTime < 10.8;
+  const viewKey = solved ? (wide ? 'room' + lens.target : 'machine' + active) : null;
   if (viewKey !== solvedView || busy) {
     solvedView = viewKey;
     solvedViewTime = 0;
   }
   if (viewKey && !busy) solvedViewTime += elapsed;
-  const showZoomOut = !busy && solved && (overview || (solvedViewTime >= 5 && solvedViewTime < 8.8));
+  const showZoomOut = !busy && solved && (overview ? solvedViewTime >= 1.5 && solvedViewTime % 12 < 5.3 :
+    solvedViewTime >= 5 && solvedViewTime < 8.8);
   const direction = remindZoomIn && !showZoomOut ? 'in' : 'out';
   if (zoomHint.dataset.direction !== direction) {
     zoomHint.dataset.direction = direction;
@@ -303,17 +307,28 @@ function frame(t) {
   if (orbit || net.awakening?.walk) {
     $('zoom').hidden = true;
   }
+  const exterior = orbit && orbit.mode !== 'pull';
+  // La caméra et les gestes restent à la fréquence de l'écran. Ne repeindre
+  // les machines que pour rafraîchir la texture de la façade visible.
+  const frontFrame = !exterior || (Math.cos(orbit.a) > -.2 &&
+    t - (orbit.frontAt ?? -Infinity) >= (mobileScreen.matches ? 150 : 66));
   let refresh = dirty || t - painted >= 100;
   for (let i = 0; i < 3; i++) {
     let o = group[i];
-    if (dirty || (!paused && (refresh || wide || fly || i == active))) o.paint(t);
+    if (frontFrame && (dirty || (!paused && (refresh || wide || fly || i == active)))) o.paint(t);
     if (refresh) {
       let p = $('mini' + i).getContext('2d');
       p.imageSmoothingEnabled = false;
       p.drawImage(o.cv, 0, 0, 112, 70);
     }
   }
-  if ((wide || fly) && (!paused || dirty || fly) && !(fly?.route >= 3)) drawHall(elapsed);
+  if (exterior && !paused) {
+    if (frontFrame) {
+      drawHall(elapsed,hullFrontPen);
+      orbit.frontDirty = true;
+      orbit.frontAt = t;
+    } else roomTime += elapsed;
+  } else if (!exterior && (wide || fly) && (!paused || dirty || fly) && !(fly?.route >= 3)) drawHall(elapsed);
   if (orbit && (!paused || dirty)) drawHull(elapsed);
   if (fly) moveCamera(t);
   if (refresh) {

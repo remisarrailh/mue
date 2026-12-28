@@ -290,6 +290,7 @@ function canLeaveSolvedPuzzle() {
     return !grown() || active === 2 || limbs().feed[active];
   }
   if (!net.h.ready) return false;
+  if (lens.target === 0) return !!net.h.controlsSolved;
   if (lens.target === -1) return exteriorReady() && !net.exterior;
   if (lens.target === 1) return net.forge?.locks === 3 && net.forge?.boneImpactAt == null;
   if (lens.target === 2) {

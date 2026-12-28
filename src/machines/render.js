@@ -200,7 +200,6 @@ function drawHall(dt, p = pen, view = lens) {
     p.textAlign = align;
     p.fillText(t, a, b);
   }
-  const mod = (a, b) => ((a % b) + b) % b;
   if (!paused) {
     roomTime += dt;
     let rates = [net.input, net.serum, net.use, net.h.raw, net.h.filtered, net.h.shunt];
@@ -269,10 +268,12 @@ function drawHall(dt, p = pen, view = lens) {
         );
       }
     for (let { x, y, dx, dy, n, at } of path) {
+      if (on && !echo) {
+        fluidRun(rect,x,y,dx,dy,n,5,clock-at+len*2,pal);
+      }
       for (let i = 0; i < n; i++) {
         let a = x + dx * i,
           b = y + dy * i,
-          k = mod(at + i - clock, 32),
           head = echo ? beats.find((v) => v >= at + i && v < at + i + 54) : undefined;
         let color = echo
           ? head != null
@@ -280,20 +281,13 @@ function drawHall(dt, p = pen, view = lens) {
               ? pal[2]
               : pal[1]
             : pal[0]
-          : on
-            ? k < 5
-              ? pal[2]
-              : k < 25
-                ? pal[1]
-                : pal[0]
-            : '#222428';
-        rect(a - 4 * Math.abs(dy), b - 4 * Math.abs(dx), dy ? 9 : 1, dx ? 9 : 1, color);
+          : on ? pal[1] : '#222428';
+        if (echo || !on) rect(a - 4 * Math.abs(dy), b - 4 * Math.abs(dx), dy ? 9 : 1, dx ? 9 : 1, color);
         const joint = i >= 19 && i < n - 14 && (i - 19) % 78 < 11 && i - (i - 19) % 78 + 5 < n - 20;
         if (lightFlow && !joint && (echo ? head != null && on : on))
           litPipes.push([a - 3*Math.abs(dy), b - 3*Math.abs(dx), dy ? 7 : 1, dx ? 7 : 1,
             color === pal[2] ? pal[2] : pal[1]]);
         rect(a - 5 * Math.abs(dy), b - 5 * Math.abs(dx), 1, 1, on ? pal[2] : '#404247');
-        if (on && !echo && mod(i + at - clock * 1.36, 23) < 1) dot(a - 2 * dy, b - 2 * dx, 1, '#fffacf');
       }
       for (let i = 24; i < n - 20; i += 78) {
         let a = x + dx * i,
@@ -469,12 +463,7 @@ function drawHall(dt, p = pen, view = lens) {
     // The lung can consume the whole incoming stream before a reserve builds.
     const bottom = 437 - nh;
     const length = Math.max(1, bottom - 372);
-    rect(786, 372, 5, length, green[0]);
-    rect(788, 372, 2, length, green[1]);
-    for (let j = 0; j < 9; j++) {
-      const travel = (t * 54 + j * 13) % length;
-      rect(787 + (j % 2), 372 + travel, 2, 4, green[2]);
-    }
+    fluidRun(rect,788,372,0,1,length,4,t*88,green);
     if (nh < 55) {
       const surface = Math.min(436, bottom);
       const spread = 4 + Math.round(3 * Math.sin(t * 14));
@@ -663,12 +652,21 @@ function drawHall(dt, p = pen, view = lens) {
       on = net.unlocked[i],
       lit = focus == i && on,
       k = [amber, green, red][i];
+    if (i === 2 && h.stallTime > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      a += Math.round(Math.sin(t*91)*h.stallTime*6);
+      b += Math.round(Math.cos(t*63)*h.stallTime*3);
+    }
     panel(a - 9, b - 8, 338, 217, lit ? k[2] : '#544b43');
     rect(a - 2, b - 2, 324, 202, ink);
     p.drawImage(group[i].cv, 0, 0, 320, 198, a, b, 320, 198);
     if (i === 0) {
       // The service bay fits between the collector and the central piston.
       p.drawImage(group[i].cv, 320, 62, 72, 136, a + 327, b + 130, 28, 68);
+    }
+    if (i === 2 && h.starved) {
+      rect(a,b,320,198,'#0e0716a8');
+      rect(a+302,b+9,17,100,'#e134233d');
+      dot(a+313,b+100,6,Math.sin(t*8)>0 ? '#ff4a24' : '#872c1c');
     }
     if (!on) {
       rect(a, b, 320, 198, '#08091299');
@@ -941,17 +939,15 @@ function drawHall(dt, p = pen, view = lens) {
           [11, edge],
           [9, steel],
           [7, '#211c21'],
-          [5, on ? pal[1] : pal[0]],
+          [5, pal[0]],
         ])
           rect(Math.min(a, u) - r, Math.min(b, v) - r, w + r * 2, h + r * 2, c);
         const length = w + h;
+        if (on) fluidRun(rect,a,b,Math.sign(u-a),Math.sign(v-b),length,4,t*116,pal);
         for (let k = 36; k < length - 18; k += 90) {
           const x = a + Math.sign(u - a) * k, y = b + Math.sign(v - b) * k;
           panel(x - (w ? 5 : 17), y - (w ? 17 : 5), w ? 11 : 35, w ? 35 : 11, steel);
         }
-        if (on)
-          for (let k = (t * 134) % 48; k < w + h; k += 48)
-            rect(a + Math.sign(u - a) * k - 3, b + Math.sign(v - b) * k - 3, 6, 6, pal[2]);
         if (j < path.length - 1) {
           dot(u, v, 13, ink);
           dot(u, v, 10, iron);
@@ -2095,6 +2091,22 @@ function drawHall(dt, p = pen, view = lens) {
       for (const [a,b,w,h,color] of litPipes) rect(a,b,w,h,color);
       p.restore();
 
+      if (h.starved) {
+        const alarm = p.createRadialGradient(479,458,28,479,458,184);
+        alarm.addColorStop(0,'#ff43213e');
+        alarm.addColorStop(1,'#ec371800');
+        p.globalAlpha = .68+.32*Math.sin(t*7);
+        rect(295,312,368,280,alarm);
+        p.globalAlpha = 1;
+        const warning = p.createRadialGradient(788,403,12,788,403,128);
+        warning.addColorStop(0,'#ff401e57');
+        warning.addColorStop(1,'#ff291000');
+        rect(660,275,256,256,warning);
+        for (const y of [362,443]) {
+          dot(788,y,8,ink);
+          dot(788,y,5,Math.sin(t*7)>0 ? '#ff6138' : '#932423');
+        }
+      }
       const lamps = [
         ['#fff0a5','#ffc04d','#ffac2748'],
         ['#d3fbff','#56cbfa','#3db6ff45'],

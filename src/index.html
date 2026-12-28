@@ -6,7 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="4a344d4e2a5d67a57c1f" />
+    <meta name="mue-build" content="5b5ecd51a7e322a43bde" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -34,7 +34,10 @@
       <canvas id="carriedTools" onpointerdown="selectTool(event)" width="132" height="44" role="img" aria-label="Inventaire"></canvas>
     </div>
     <canvas id="camera" width="960" height="594" hidden></canvas>
-    <button id="menuKey" aria-label="Menu" aria-haspopup="dialog" aria-controls="gameMenu" onclick="openMenu()"><span></span></button>
+    <div id="fullTip" hidden>
+      <button onclick="fullGame()">⛶ Jouer en plein écran</button>
+      <button aria-label="Ignorer" onclick="$('fullTip').hidden = true">×</button>
+    </div>
     <dialog id="gameMenu" aria-label="Menu">
       <header>
         <h1>LA MUE</h1>
@@ -62,6 +65,7 @@
     <main>
       <div id="layout">
         <div id="game">
+          <button id="menuKey" aria-label="Menu" aria-haspopup="dialog" aria-controls="gameMenu" onclick="openMenu()"><span></span></button>
           <div id="zoomGesture" aria-label="Dézoomer avec la molette ou en rapprochant deux doigts" hidden>
             <div class="zoomGestureMouse" aria-hidden="true"><i></i><b></b></div>
             <div class="zoomGestureTouch" aria-hidden="true"><i></i><i></i><b></b><b></b></div>

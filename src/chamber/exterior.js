@@ -3,6 +3,7 @@ function makeHull() {
   const surface = document.createElement('canvas');
   surface.width = 960;
   surface.height = 594;
+  const mobile = mobileScreen.matches;
   const gl = surface.getContext('webgl', { alpha: true, antialias: false });
   if (!gl) return null;
   surface.addEventListener('webglcontextlost', (e) => {
@@ -27,6 +28,7 @@ function makeHull() {
  attribute vec2 uv;
  attribute float light;
  uniform mat3 view;
+ uniform vec2 projection;
  uniform vec3 cam;
  varying vec2 tex;
  varying float shade;
@@ -35,7 +37,7 @@ function makeHull() {
  void main(){
  vec3 v=view*(pos-vec3(480.,297.,cam.x));
  float w=1.+v.z*cam.y;
- gl_Position=vec4(v.xy*vec2(1./480.,-1./297.)*cam.z,v.z*.00065,w);
+ gl_Position=vec4(v.xy*projection*cam.z,v.z*.00065,w);
  worldPos=pos/960.;
  viewPos=v;
  tex=uv;shade=light<0.?light:light*(1.-max(v.z,0.)*.00034);
@@ -53,6 +55,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
  uniform sampler2D front, metal;
  uniform vec2 lighting;
  uniform vec3 spotlight;
+ uniform float spotRadius;
  uniform float searchFlash;
  uniform vec3 mechanismLights[4];
  varying vec2 tex;
@@ -72,7 +75,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
  vec3 cyanOffset=(worldPos-vec3(.83,.39,.39))*vec3(1.,1.3,1.);
  float amber=lighting.y/(1.+12.*dot(amberOffset,amberOffset));
  float cyan=1./(1.+23.*dot(cyanOffset,cyanOffset));
- vec2 spotOffset=(gl_FragCoord.xy-spotlight.xy)/146.;
+ vec2 spotOffset=(gl_FragCoord.xy-spotlight.xy)/spotRadius;
  float radius=length(spotOffset);
  float spot=spotlight.z*(1.-smoothstep(.26,1.,radius))/(1.+.8*radius*radius);
  // Les lampes éclairent les commandes sur le modèle, indépendamment du halo du joueur.
@@ -146,6 +149,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
   const uniform = (n) => gl.getUniformLocation(program, n);
+  const projection = uniform('projection'), spotRadius = uniform('spotRadius');
   const view = uniform('view'),
     cam = uniform('cam'), lighting = uniform('lighting'), spotlight = uniform('spotlight'), searchLight = uniform('searchFlash');
   gl.uniform3fv(uniform('mechanismLights[0]'),
@@ -164,7 +168,8 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
   const { atlas, paint, data, fixed, tendons } = makeHullModel();
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, (fixed + 4 * 16 * 2 * 36 + searchSwitches.length * 36 * 50) * 4, gl.DYNAMIC_DRAW);
+  const movingData = new Float32Array(4 * 16 * 2 * 36 + searchSwitches.length * 36 * 50);
+  gl.bufferData(gl.ARRAY_BUFFER, (fixed + movingData.length) * 4, gl.DYNAMIC_DRAW);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(data));
   for (let [n, size, offset] of [
     ['pos', 3, 0],
@@ -180,7 +185,17 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
     spotLevel += ((pointer ? 1 : 0) - spotLevel) * .22;
     if (pointer) [spotX, spotY] = pointer;
     gl.uniform1f(searchLight, 1-smoothHull((t-(orbit?.searchFlash ?? -10))/2.1));
-    gl.uniform3f(spotlight, spotX, 594 - spotY, spotLevel);
+    const w = world.width, height = world.height;
+    const density = mobile ? Math.min(.8, 1030 / Math.max(w,height)) : 1;
+    const rw = Math.round(w*density), rh = Math.round(height*density);
+    if (surface.width !== rw || surface.height !== rh) {
+      surface.width = rw;
+      surface.height = rh;
+      gl.viewport(0,0,rw,rh);
+    }
+    gl.uniform2f(projection,2/w,-2/height);
+    gl.uniform1f(spotRadius,146*density);
+    gl.uniform3f(spotlight, rw/2 + (spotX-480)*density, rh/2 + (297-spotY)*density, spotLevel);
     const c = Math.cos(a),
       s = Math.sin(a),
       h = Math.cos(b),
@@ -190,10 +205,12 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
     const lightFade = Math.max(0, Math.min(1, (f - .12) / .75));
     const amberPulse = .94 + .06 * Math.sin(t * 1.7);
     gl.uniform2f(lighting, lightFade, amberPulse);
-    if (last < 0 || Math.abs(t - last) > 0.064) {
+    if (last < 0 || Math.abs(t - last) > (mobile ? .10 : .064)) {
       paint(t);
       last = t;
-      for (let [i, img] of [world, atlas].entries()) {
+      for (let [i, img] of [hullFront, atlas].entries()) {
+        if (i === 0 && !orbit.frontDirty) continue;
+        if (i === 0) orbit.frontDirty = false;
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       }
@@ -202,18 +219,21 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     data.length = fixed;
     tendons();
-    gl.bufferSubData(gl.ARRAY_BUFFER, fixed * 4, new Float32Array(data.slice(fixed)));
+    for (let i=fixed; i<data.length; i++) movingData[i-fixed] = data[i];
+    gl.bufferSubData(gl.ARRAY_BUFFER, fixed*4, movingData.subarray(0,data.length-fixed));
     gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
     // Slow parallax in the shaft behind the hull.
     pen.fillStyle = '#08090e';
-    pen.fillRect(0, 0, 960, 594);
-    for (let j = 0; j < 12; j++) {
-      let x = Math.round((((j * 111 - a * 212) % 1332) + 1332) % 1332) - 193;
+    pen.save();
+    pen.translate(480-w/2,297-height/2);
+    pen.fillRect(0,0,w,height);
+    for (let j = 0; j < Math.ceil(w/111)+3; j++) {
+      let x = j*111 - ((a*212 % 111)+111)%111;
       pen.fillStyle = '#09090d';
-      pen.fillRect(x, 0, 43, 594);
+      pen.fillRect(x, 0, 43, height);
       pen.fillStyle = '#110e13';
-      pen.fillRect(x, 0, 3, 594);
-      for (let y = -180; y < 740; y += 154) {
+      pen.fillRect(x, 0, 3, height);
+      for (let y = -180; y < height+150; y += 154) {
         let u = y + Math.round(b * 88);
         pen.fillStyle = '#130f14';
         pen.fillRect(x - 4, u, 51, 7);
@@ -234,12 +254,13 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
       }
     }
     for (let j = 0; j < 118; j++) {
-      let x = Math.floor((((j * 337 - a * 319 + 12 * Math.sin(t * 0.5 + j)) % 960) + 960) % 960);
-      let y = Math.floor((((j * 83 - t * (5 + (j % 21)) + b * 137) % 594) + 594) % 594);
+      let x = Math.floor((((j * 337 - a * 319 + 12 * Math.sin(t * 0.5 + j)) % w) + w) % w);
+      let y = Math.floor((((j * 83 - t * (5 + (j % 21)) + b * 137) % height) + height) % height);
       pen.fillStyle = j % 5 ? '#41302a' : '#95533b';
       pen.fillRect(x, y, 2, 2);
     }
-    pen.drawImage(surface, 0, 0);
+    pen.drawImage(surface, 0, 0, w, height);
+    pen.restore();
   };
 }
 // The reveal and the escape use the same vertices, material atlas and tendons.
@@ -667,6 +688,50 @@ const smoothHull = (x) => {
   x = hullUnit(x);
   return x * x * (3 - 2 * x);
 };
+// La façade reste au format d'origine. Le champ 3D s'étend sur les côtés.
+const hullFront = document.createElement('canvas');
+hullFront.width = 960;
+hullFront.height = 594;
+const hullFrontPen = hullFront.getContext('2d',{alpha:false});
+function fitHull() {
+  const full = !!orbit && !['inside','pull'].includes(orbit.mode);
+  const was = document.body.classList.contains('hull');
+  if (!full && !was) return;
+  if (full !== was) document.body.classList.toggle('hull',full);
+  const ratio = full ? innerWidth / Math.max(1,innerHeight) : 960/594;
+  const w = Math.round(Math.max(960,594*ratio));
+  const h = Math.round(Math.max(594,960/ratio));
+  if (world.width !== w || world.height !== h) {
+    world.width = w;
+    world.height = h;
+    pen.imageSmoothingEnabled = false;
+  }
+}
+function drawHullQuake(o) {
+  const t = o.t;
+  if (t >= o.nextFall) {
+    o.nextFall += 1.17;
+    haptic([82,42,128,64,75]);
+    if (sound && fxAudio?.state === 'running') {
+      workshopVoice(soundOutput(fxAudio),'forestCollapse',.62+.07*t,.38);
+      workshopVoice(soundOutput(fxAudio),'press',.5+.06*t,.32);
+    }
+  }
+  const shake = (4 + 7*Math.sin(t*5)**2) * Math.min(1,t*5);
+  pen.drawImage(world,Math.round(shake*Math.sin(t*88))-12,Math.round(shake*Math.cos(t*57))-12,984,618);
+  for (let i=0;i<130;i++) {
+    const age = (t*(.68+i%7*.07)+i*.419)%1;
+    const x = Math.round((i*137+age*Math.sin(i)*66+960)%960);
+    const y = Math.round(age*age*640);
+    const r = 2+i%8;
+    pen.fillStyle = i%3 ? '#211e23' : '#655044';
+    pen.fillRect(x,y,r,r+2);
+    pen.fillStyle = i%4 ? '#ba885f' : '#ffe4a8';
+    pen.fillRect(x,y,r,1);
+  }
+  pen.fillStyle = 'rgba(255,244,207,'+smoothHull((t-4.77)/.23)+')';
+  pen.fillRect(0,0,960,594);
+}
 function openHull() {
   if (paused || devMode || fly || grip || !wide || !unlockedHull()) return;
   if (orbit) {
@@ -690,7 +755,12 @@ function openHull() {
   if (!reduced) lens.anim.d = lens.z > 0.34 ? (net.exterior ? 0.54 : 1.65) : 0.01;
   orbit = { a: 0, b: 0, z: 1, t: 0, mode: 'pull', points: new Map(), reduced, firstReveal: !net.exterior };
   if (net.exterior) clank(127, 0.32);
-  else clank(83, 2.1);
+  else if (!reduced) {
+    orbit.quake = lens.anim;
+    orbit.nextFall = 0;
+    lens.anim = null;
+    hullRumble();
+  }
 }
 function closeHull(id) {
   const o = orbit;
@@ -745,7 +815,23 @@ function drawHull(dt) {
   if (!sound || paused) o.rumble?.disconnect();
   o.t += paused ? 0 : dt;
   if (o.mode === 'pull') {
-    if (lens.anim) return;
+    if (o.quake) {
+      drawHullQuake(o);
+      if (o.t >= 5) {
+        lens.anim = o.quake;
+        o.quake = null;
+        o.t = 0;
+        haptic(165);
+      }
+      return;
+    }
+    if (o.firstReveal && o.t < .65) {
+      pen.fillStyle = 'rgba(255,244,207,'+(1-smoothHull(o.t/.65))+')';
+      pen.fillRect(0,0,960,594);
+    }
+    if (lens.anim || (o.firstReveal && !o.reduced && o.t < .65)) return;
+    hullFrontPen.drawImage(world,0,0);
+    o.frontDirty = true;
     o.t = 0;
     if (net.exterior) o.mode = 'resume';
     else {
@@ -815,7 +901,14 @@ function drawHull(dt) {
       }
     }
   }
+  fitHull();
   pen.save();
+  pen.translate((world.width-960)/2,(world.height-594)/2);
+  if (o.f < .25) {
+    pen.fillStyle = '#08090e';
+    pen.fillRect(480-world.width/2,297-world.height/2,world.width,world.height);
+    pen.drawImage(hullFront,0,0);
+  }
   pen.globalAlpha = smoothHull(o.f * 4);
   if (!paused && o.mode === 'free') {
     resetSearchLocks(o);
@@ -849,8 +942,17 @@ function drawHull(dt) {
   if (!net.awakening?.walk) pupilPath(o, paused ? 0 : dt);
   if (o.mode === 'inside') innerRoom(pen, roomTime, o);
   else {
-    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.pupilGrip ? hullProject(o,[624,275,528]) : o.lightPointer);
+    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.pupilGrip || (o.touch && o.tool?.ring != null) ? hullProject(o,[624,275,528]) : o.lightPointer);
     drawPupil(o);
+    if (o.touchSwitch != null) {
+      const [x,y] = hullProject(o,searchPositions()[o.touchSwitch].at);
+      const r = 30*world.width/world.clientWidth;
+      pen.beginPath();
+      pen.arc(x,y,r+3*Math.sin(roomTime*9),0,Math.PI*2);
+      pen.lineWidth = 3;
+      pen.strokeStyle = '#baffc4';
+      pen.stroke();
+    }
     if (!o.reduced) drawHatchBurst(o,pen);
   }
   pen.restore();
@@ -921,6 +1023,19 @@ function screenGesture(e, o, x, y) {
   } else if (e.type === 'pointercancel' || e.type === 'pointerup') pts.delete(e.pointerId);
   return false;
 }
+function touchSearch(o,x,y) {
+  if (searchReady() || o.searchReject != null || o.pinchActive) return null;
+  let index = null, best = (o.touchSwitch != null ? 28 : 19)*world.width/world.clientWidth;
+  for (const [i,part] of searchPositions().entries()) {
+    if (searchState()[i]) continue;
+    const center = hullProject(o,part.at);
+    if (!switchUV(o,part,...center)) continue;
+    const distance = Math.hypot(center[0]-x,center[1]-y);
+    if (distance < best) { best=distance; index=i; }
+  }
+  if (index != null && o.touchSwitch !== index) haptic(23);
+  return index;
+}
 function hullInput(e) {
   let o = orbit;
   if (!o || e.target !== world) return;
@@ -928,8 +1043,8 @@ function hullInput(e) {
   e.stopImmediatePropagation();
   if (paused || devMode || !['free', 'inside'].includes(o.mode)) return;
   let r = world.getBoundingClientRect(),
-    x = ((e.clientX - r.left) * 960) / r.width,
-    y = ((e.clientY - r.top) * 594) / r.height;
+    x = 480 + ((e.clientX-r.left)/r.width-.5) * (inEye() ? 960 : world.width),
+    y = 297 + ((e.clientY-r.top)/r.height-.5) * (inEye() ? 594 : world.height);
   if (o.mode === 'free') {
     if (e.type === 'pointerdown' || e.type === 'pointermove') o.lightPointer = [x, y];
     if (e.type === 'pointerleave' || e.type === 'pointercancel' ||
@@ -958,6 +1073,9 @@ function hullInput(e) {
     world.setPointerCapture(id);
     pts.set(id, [x, y]);
     o.start = [x, y];
+    o.touch = e.pointerType === 'touch';
+    o.pinchActive = pts.size > 1;
+    o.touchSwitch = null;
     o.drag = pts.size > 1;
     if (pts.size === 2) {
       o.pinchStart = o.z;
@@ -966,8 +1084,10 @@ function hullInput(e) {
     o.tool = null;
     o.pupilGrip = !o.drag && !net.awakening?.walk && !retina().entered &&
       eyePose(o).open && eyePose(o).back > .72 && opticalPath(o).aligned &&
-      Math.hypot(...pupilPoint(o,x,y)) < 46;
-    if (!net.awakening?.walk && !o.drag && !catchSearchSwitch(o,x,y) &&
+      (o.touch || Math.hypot(...pupilPoint(o,x,y)) < 46);
+    if (o.touch && !o.drag && !net.awakening?.walk) o.touchSwitch = touchSearch(o,x,y);
+    if (!net.awakening?.walk && !o.drag && !o.pupilGrip &&
+        !(o.touch ? o.touchSwitch != null : catchSearchSwitch(o,x,y)) &&
         eyePose(o).back > -.12 && !catchMirror(o,x,y)) catchTendon(o,x,y);
     world.style.cursor = 'grabbing';
     return;
@@ -984,11 +1104,14 @@ function hullInput(e) {
     let [a, b] = pts.get(id);
     if (pts.size === 1) {
       if (Math.hypot(x - o.start[0], y - o.start[1]) > 6) o.drag = true;
-      if (o.tool?.switchIndex != null) slideSearchSwitch(o,x,y);
+      if (o.touch && !o.tool && !net.awakening?.walk)
+        o.touchSwitch = touchSearch(o,x,y);
+      if (o.touchSwitch != null) o.lightPointer = hullProject(o,searchPositions()[o.touchSwitch].at);
+      else if (o.tool?.switchIndex != null) slideSearchSwitch(o,x,y);
       else if (o.tool?.ring != null) turnMirror(o,x,y);
       else if (o.tool) pullTendon(o, x, y);
       else if (o.drag) {
-        const speed = o.pupilGrip ? -.0035 : .006;
+        const speed = o.pupilGrip ? (o.touch ? -.0027 : -.0035) : .006;
         o.a += (x - a) * speed;
         o.b = Math.max(-1.48, Math.min(1.48, o.b - (y - b) * speed));
       }
@@ -1005,6 +1128,12 @@ function hullInput(e) {
     pts.set(id, [x, y]);
   } else {
     pts.delete(id);
+    if (o.touchSwitch != null) {
+      if (e.type === 'pointerup' && touchSearch(o,x,y) === o.touchSwitch)
+        activateSearchSwitch(o,o.touchSwitch);
+      o.touchSwitch = null;
+      o.drag = true;
+    }
     o.pupilGrip = false;
     world.style.cursor = 'grab';
     if (!o.drag && !o.tool && e.type === 'pointerup') {

@@ -29,7 +29,7 @@ SOFTWARE.
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="4a344d4e2a5d67a57c1f" />
+    <meta name="mue-build" content="5b5ecd51a7e322a43bde" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -712,7 +712,7 @@ body.grove header button {
 
 /* Floating controls keep the playfield independent of menu dimensions. */
 #menuKey {
-  position: fixed;
+  position: absolute;
   top: max(8px, env(safe-area-inset-top));
   right: max(8px, env(safe-area-inset-right));
   width: 40px;
@@ -730,6 +730,62 @@ body.grove header button {
   height: 2px;
   box-shadow: 0 -6px, 0 6px;
 }
+#fullTip {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  white-space: nowrap;
+  box-shadow: 0 3px 14px #000b;
+  z-index: 6;
+}
+#fullTip button { color: #ffe4ab; border-color: #ba8c51; min-height: 42px; }
+#fullTip button:last-child { width: 42px; font-size: 19px; }
+@media (any-pointer: coarse) {
+  #menuKey {
+    right: 0;
+    top: 0;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #menuKey span {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 26px;
+    height: 25px;
+    background: #221c19;
+    border: 2px solid #e8ad61;
+    border-radius: 0 0 0 9px;
+    box-shadow: -2px 2px 5px #0009;
+  }
+  #menuKey span::after {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 8px;
+    width: 7px;
+    height: 7px;
+    border: solid #ffe4ae;
+    border-width: 0 0 3px 3px;
+    transform: rotate(45deg);
+  }
+  body.hull #menuKey { right: env(safe-area-inset-right,0px); top: env(safe-area-inset-top,0px); }
+}
+body.hull main, body.hull.wide main {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  max-width: none;
+}
+body.hull #game { width: 100%; height: 100dvh; border: 0; outline: none; }
+body.hull #world { width: 100%; height: 100%; }
 #menuKey:hover, #menuKey:focus-visible { color: #fff3cc; border-color: currentColor; }
 body.closing #menuKey, body.moving #menuKey { visibility: hidden; }
 #gameMenu, #dev {
@@ -851,8 +907,9 @@ body:has(#carriedBag:not([hidden])) main {
     --dock: calc(var(--slot) + 4px + env(safe-area-inset-bottom, 0px));
     padding-bottom: 0;
   }
+  #game:has(#machine0:not([hidden])) { --aspect: 1.979798; }
   #game {
-    width: min(100%, calc((var(--h) - 2px) * 1.61616 + 2px));
+    width: min(100%, calc((var(--h) - 2px) * var(--aspect, 1.61616) + 2px));
     border-width: 1px;
   }
 }
@@ -1019,7 +1076,10 @@ body:has(#carriedBag:not([hidden])) main {
       <canvas id="carriedTools" onpointerdown="selectTool(event)" width="132" height="44" role="img" aria-label="Inventaire"></canvas>
     </div>
     <canvas id="camera" width="960" height="594" hidden></canvas>
-    <button id="menuKey" aria-label="Menu" aria-haspopup="dialog" aria-controls="gameMenu" onclick="openMenu()"><span></span></button>
+    <div id="fullTip" hidden>
+      <button onclick="fullGame()">⛶ Jouer en plein écran</button>
+      <button aria-label="Ignorer" onclick="$('fullTip').hidden = true">×</button>
+    </div>
     <dialog id="gameMenu" aria-label="Menu">
       <header>
         <h1>LA MUE</h1>
@@ -1047,6 +1107,7 @@ body:has(#carriedBag:not([hidden])) main {
     <main>
       <div id="layout">
         <div id="game">
+          <button id="menuKey" aria-label="Menu" aria-haspopup="dialog" aria-controls="gameMenu" onclick="openMenu()"><span></span></button>
           <div id="zoomGesture" aria-label="Dézoomer avec la molette ou en rapprochant deux doigts" hidden>
             <div class="zoomGestureMouse" aria-hidden="true"><i></i><b></b></div>
             <div class="zoomGestureTouch" aria-hidden="true"><i></i><i></i><b></b><b></b></div>
@@ -1406,6 +1467,7 @@ function build(id) {
   let haloTime;
   function ignite() {
     ignitionAt = s.time;
+    haptic([36,70,95]);
     if (!ac || active !== 0 || !sound || paused) return;
     const t = ac.currentTime;
     workshopVoice(master, 'press', .64, 2.8, false, t+.09);
@@ -1462,6 +1524,7 @@ function build(id) {
     s.off = true;
     s.trip = i + 1;
     tripFlash = tripDuration;
+    haptic([85,50,175]);
     if (tray) closeTray();
     startCoast();
     s.steamUnlocked = false;
@@ -1616,9 +1679,9 @@ function build(id) {
   // The spring retracts in the last quarter-second. The same geometry
   // controls both the drawing and whether the hook can seat in the eye.
   function alignment() {
-    if (!s.coast) return 0;
+    if (!s.coast) return s.off && s.trip ? 1 : 0;
     const age = (s.coastDuration ?? s.inertia) - s.coast;
-    return min(1, max(0, age / 0.7), s.coast / 0.25);
+    return min(1, max(0, age / 0.7), s.trip ? 1 : s.coast / 0.25);
   }
   function swing() {
     if (s.off && !s.coast) return 0;
@@ -1633,12 +1696,12 @@ function build(id) {
     s.phase += s.speed * elapsed * (1 - elapsed / (2 * s.coast));
     s.speed *= 1 - elapsed / s.coast;
     s.coast -= elapsed;
-    if (!aligned && alignment() === 1 && active === 0 && part(2) && !s.hook && ratio(2) >= 1)
+    if (!aligned && alignment() === 1 && active === 0 && part(2) && !s.hook && (s.trip || ratio(2) >= 1))
       signalAuto(2);
     if (active === 0 && Math.floor(old * 2) !== Math.floor(s.phase * 2))
       clank(65 + s.speed * 38, 0.18);
     if (!s.coast) {
-      if (drag?.k === 12) release();
+      if (!s.trip && drag?.k === 12) release();
       if (active === 0) clank(82, 0.35);
     }
   }
@@ -1824,7 +1887,7 @@ function build(id) {
       !auto(i) &&
       (i === 2 || s.tested[i]) &&
       !Object.entries(s.faults).some(([kind, fault]) => incidentParts[kind] === i && fault.impacted) &&
-      (i === 0 ? !s.wax && s.cooled : i === 1 ? s.blown && s.vented : s.off && !s.hook && alignment() === 1 && ratio(2) >= 1)
+      (i === 0 ? !s.wax && s.cooled : i === 1 ? s.blown && s.vented : s.off && !s.hook && alignment() === 1 && (s.trip || ratio(2) >= 1))
     );
   }
   function linkStart(e, i, a, b) {
@@ -1989,7 +2052,7 @@ function build(id) {
       const offset = s.hook ? 0 : Math.round(swing() * (1 - pull * 0.8) +
         rebound * 10 * (kick?.side ?? 1));
       const rest = 97 + alignment() * min(13, y - 101);
-      const end = s.hook ? eye - 3 : Math.round(rest + pull * (min(y - 4, 112) - rest)
+      const end = s.hook ? eye - 3 : Math.round(rest + pull * ((s.trip ? y - 4 : min(y - 4, 112)) - rest)
         - max(0, rebound) * 6);
       B(184, 82, 18, 10, steel);
       O(193, 87, 4, auto(2) ? mint : rim);
@@ -2022,8 +2085,14 @@ function build(id) {
       O(193, eye, 2, black);
       const u = 192 + offset;
       B(u - 5, end - 5, 13, 6, s.hook ? mint : steel);
-      L(u, end, u, end + 4, ivory, 2);
-      L(u, end + 4, u + 4, end + 4, ivory, 2);
+      for (const [w,c] of [[4,black],[2,s.hook ? mint : '#ffcc73']]) {
+        const left = u-w/2;
+        L(left,end-2,left,end+3,c,w);
+        L(left,end+3,left+3,end+5,c,w);
+        L(left+3,end+5,left+6,end+3,c,w);
+        L(left+6,end+3,left+6,end,c,w);
+      }
+      R(u-1,end,1,4,ivory);
     }
   }
   // The drive slips against the seized wheel. Its load and the overload
@@ -2054,9 +2123,10 @@ function build(id) {
   }
   function freeWheel() {
     const gap = s.phase * pi - wheelAngle();
-    s.wheelLaunch = { at: s.time, distance: 2 * pi + Math.atan2(sin(gap), cos(gap)) };
+    s.wheelLaunch = s.off ? null : { at: s.time, distance: 2 * pi + Math.atan2(sin(gap), cos(gap)) };
     release();
     repaired('jam');
+    haptic(52);
     thud(142, 0.44);
     soundAt(0, 1330, 0.48, 0.85, 'triangle');
   }
@@ -2533,9 +2603,15 @@ function build(id) {
     x.fillRect(-1,-1,2,2);
     x.restore();
   }
+  const drawerEmpty = () => net.tools.driver && net.tools.tape && net.tools.poker;
   function collectTool(kind, a, b) {
     net.tools[kind] = true;
     collectIcon(kind, cv, a, b);
+    haptic(26);
+    if (drawerEmpty()) {
+      s.brokenAt = net.age;
+      clank(66,.57);
+    }
     closeTray();
     soundAt(0, 620, 0.26, 0.7, 'triangle');
     write();
@@ -2592,12 +2668,29 @@ function build(id) {
     let d = junk(),
       lit = hover === 40;
     B(34, 101, 70, 31, black);
-    B(36, 103, 66, 27, lit ? '#72604c' : '#493932');
-    for (let j of [40, 97]) bolt(j, 109);
-    R(47, 112, 44, 10, black);
-    B(49, 113, 40, 6, lit ? gold : rim, ivory);
-    R(52, 119, 3, 3, rim);
-    R(83, 119, 3, 3, rim);
+    if (drawerEmpty()) {
+      R(38,105,61,23,'#151215');
+      for (const y of [106,122]) B(38,y,61,5,'#433732','#806956');
+      for (const u of [41,94]) {
+        bolt(u,108);
+        L(u-2,111,u+1,116,'#79523a',2);
+        L(u,116,u-2,120,'#ba8144');
+      }
+      const age = net.age - (s.brokenAt ?? -10);
+      if (age < .85) for (let j=0;j<18;j++) {
+        const p = age * 1.25;
+        x.globalAlpha = max(0,1-p*p);
+        B(40+j*3+sin(j*3)*p*24,109+j%9+p*p*93-p*(j%5)*7,4+j%9,4+j%4,'#604536',rim);
+      }
+      x.globalAlpha = 1;
+    } else {
+      B(36, 103, 66, 27, lit ? '#72604c' : '#493932');
+      for (let j of [40, 97]) bolt(j, 109);
+      R(47, 112, 44, 10, black);
+      B(49, 113, 40, 6, lit ? gold : rim, ivory);
+      R(52, 119, 3, 3, rim);
+      R(83, 119, 3, 3, rim);
+    }
     if (!s.found[0]) {
       let off = drag?.k === 44 ? drag.off : 0;
       if (off) {
@@ -2686,7 +2779,7 @@ function build(id) {
     if (tray && !net.tools.poker && Math.abs(a - 260) <= 35 && Math.abs(b - 48 + (a - 260) * .36) <= 13) return 48;
     if (tray && !net.tools.tape && Math.abs(a - 53) <= 26 && Math.abs(b - 47) <= 25) return 47;
     if (tray) return b >= 157 || b < 11 || a < 14 || a > 306 ? 42 : itemAt(a, b) >= 0 ? 45 : 46;
-    if (a >= 34 && a <= 104 && b >= 101 && b <= 132) return 40;
+    if (!drawerEmpty() && a >= 34 && a <= 104 && b >= 101 && b <= 132) return 40;
     if (s.found[0]) return -1;
     if (a >= 18 && a <= 98 && b >= 135 && b <= 194) {
       if (d.mask === 15) return 44;
@@ -2976,14 +3069,15 @@ function build(id) {
         dy = Math.sign(v - b);
       while (a !== u || b !== v) {
         let f = flow(n * 0.21),
-          width = Math.round(5 * Math.sqrt(f)),
-          k = (n - t * 4.76 + 1e6) % 27;
+          width = Math.round(5 * Math.sqrt(f));
         if (width) {
-          let X = a + (dy ? 2 - width : 0),
-            Y = b + (dx ? 2 - width : 0);
-          R(X, Y, dy ? width : 1, dx ? width : 1, k < 4 ? sky : k < 18 ? sea : deep);
-          R(X, Y, 1, 1, k < 3 ? foam : sky);
-          if (k > 9 && k < 11 && width >= 3) R(X + 2 * Math.abs(dy), Y + 2 * Math.abs(dx), 1, 1, foam);
+          const p=n*.45-t*1.8;
+          const drift=Math.round(sin(p*.37)+.6*cos(p*.86));
+          const edge=min(3-width,max(-3,1-width+drift));
+          const X=a+Math.abs(dy)*edge, Y=b+Math.abs(dx)*edge;
+          R(X,Y,dy ? width : 1,dx ? width : 1,sea);
+          if (width>1 && sin(p)>.25) R(X,Y,1,1,sky);
+          if (width>2 && cos(p*.69)>.86) R(X+Math.abs(dy),Y+Math.abs(dx),1,1,foam);
         }
         n++;
         a += dx;
@@ -3081,6 +3175,34 @@ function build(id) {
     }
   }
 
+  function handWheel(a,b,f,blue,lit) {
+    const [dark,mid,edge,glint] = blue
+      ? ['#174355','#267e90','#55c6ce','#bbfff1']
+      : ['#6c2225','#ae3531','#ee5a41','#ffb089'];
+    O(a,b+1,22,black);
+    O(a,b+1,20,dark);
+    O(a,b-1,20,lit ? ivory : edge);
+    O(a,b,19,mid);
+    O(a,b+1,16,dark);
+    O(a,b,15,'#18161b');
+    for (let j=0;j<6;j++) {
+      const g = f + j*pi/3, u=a+16*cos(g), v=b+16*sin(g);
+      L(a-2,b-2,u-2,v-2,dark,5);
+      L(a-1,b-2,u-1,v-2,edge,3);
+      O(u,v,3,mid);
+      R(u-2,v-2,4,1,glint);
+    }
+    O(a,b,9,black);
+    O(a,b-1,8,rim);
+    O(a,b,7,steel);
+    if (blue) icon(a,b,0,glint);
+    else { O(a,b,5,black); bolt(a,b); }
+    const u=a+18*cos(f), v=b+18*sin(f);
+    O(u,v,6,black);
+    O(u,v,5,'#89512f');
+    O(u,v-1,4,gold);
+    O(u-1,v-2,2,ivory);
+  }
   function controls(t) {
     B(0, 134, 320, 63, shadow);
     R(3, 137, 313, 55, '#151417');
@@ -3106,18 +3228,7 @@ function build(id) {
       if (i == 0) {
         B(16, 158, 81, 12);
         coolant();
-        O(a, 164, 23, black);
-        O(a, 164, 21, k);
-        O(a, 164, 18, rust);
-        O(a, 164, 16, black);
-        for (let j = 0; j < 4; j++) {
-          let f = (j * pi) / 2 + v * 2.7;
-          L(a - 1, 163, a - 1 + 17 * cos(f), 163 + 17 * sin(f), rust, 3);
-        }
-        O(a, 164, 8, steel);
-        icon(a, 164, 0, lightBlue);
-        O(a + 19 * cos(v * 2.7 - pi / 2), 164 + 19 * sin(v * 2.7 - pi / 2), 4, black);
-        O(a + 19 * cos(v * 2.7 - pi / 2), 164 + 19 * sin(v * 2.7 - pi / 2), 3, ivory);
+        handWheel(a,164,v*2.7-pi/2,true,active);
         if (!auto(i) && !v) {
           for (let j = 0; j < 15; j++)
             R(a + 26 * cos(j / 14 - 1.2), 164 + 26 * sin(j / 14 - 1.2), 2, 2, k);
@@ -3137,9 +3248,16 @@ function build(id) {
           R(a - 1, yy + 1, 3, 5, black);
           R(a, yy - 2, 1, 5, ivory);
         }
-        O(a, b, 11, black);
-        O(a, b, 10, k);
-        O(a, b, 7, black);
+        B(a-6,b-15,13,7,'#78502f',gold);
+        O(a,b,13,black);
+        O(a,b,12,'#8e5529');
+        O(a,b-1,11,k);
+        O(a,b,9,shadow);
+        R(a-5,b-11,9,1,ivory);
+        for (const dir of [-1,1]) {
+          B(a+dir*11-2,b-4,5,9,'#744232',rim);
+          R(a+dir*11-1,b-2,2,4,gold);
+        }
         icon(a, b, 1, ivory);
         for (let side of [-1, 1]) {
           let xx = a + side * 16;
@@ -3176,6 +3294,11 @@ function build(id) {
         for (let j = 0; j < 5; j++) R(xx + 6 + j * 7, 152, 3, 21, shadow);
         B(xx + 13, 148, 20, 30, k);
         B(xx + 16, 151, 14, 24, shadow);
+        for (const side of [-1,1]) {
+          const u = xx+23+side*12;
+          B(u-2,152,5,22,'#73422a',rim);
+          for (let j=0;j<4;j++) R(u-1,154+5*j,3,2,'#d19454');
+        }
         icon(xx + 23, 163, 2, '#ff8b4e');
         if (v < 0.5 && !auto(i)) {
           L(171, 162, 193, 162, k, 2);
@@ -3475,7 +3598,7 @@ function build(id) {
     const d = junk();
     if (tray) return [];
     const marks = [];
-    if (!net.tools.driver || !net.tools.tape || !net.tools.poker) marks.push([40,48,111,42,10]);
+    if (!drawerEmpty()) marks.push([40,48,111,42,10]);
     if (!tripFlash) marks.push([3,2,leverY-8,23,18]);
     if (!s.found[0] && d.mask === 15) marks.push([44,22,138,72,52]);
     if (!s.found[1] && s.blown) marks.push([60,225,137,71,54]);
@@ -3484,11 +3607,11 @@ function build(id) {
       if (s.found[0] && !auto(0)) marks.push([0,36,142,44,44]);
       if (s.found[1] && !auto(1)) marks.push([1,249,148+21*pos(1),22,22]);
       if (s.found[2] && !auto(2)) marks.push([2,129+40*pos(2),148,20,30]);
-      if (incidentActive('jam')) marks.push([20,28,29,58,58]);
-      else if (freeLink(0)) marks.push([10,33,49,48,18]);
+      if (freeLink(0) && !incidentActive('jam')) marks.push([10,33,49,48,18]);
       if (freeLink(1)) marks.push([11,246,102,36,26]);
     }
-    if ((s.coast || mode === 'run') && freeLink(2)) marks.push([12,174,83,37,26]);
+    if (incidentActive('jam')) marks.push([20,28,29,58,58]);
+    if (freeLink(2)) marks.push([12,174,83,37,26]);
     return marks;
   }
   function drawPressureAffordances(y) {
@@ -3775,7 +3898,7 @@ function build(id) {
   const processPipes = [
     {points:[[79,152],[101,152],[101,86]], wall:'#475d62', colors:['#28798e','#52cbd6','#befff0'], speed:105},
     {points:[[101,86],[101,20],[212,20],[212,56],[226,56]], wall:'#60636b', colors:['#637e89','#a4c5cc','#e2f6ef'], speed:142},
-    {points:[[229,119],[220,119],[220,105],[199,105]], wall:'#725342', colors:['#713a26','#b57846','#e5ad68'], speed:66},
+    {points:[[231,119],[217,119],[217,96],[209,96],[209,108]], wall:'#725342', colors:['#713a26','#b57846','#e5ad68'], speed:66},
   ];
   function drawProcessPipes(t, mudLevel) {
     const flows = s.off ? [0,0,0] : [s.coolantFlow, s.steamFlow, s.residueFlow];
@@ -3790,15 +3913,14 @@ function build(id) {
         L(a-2,b-2,u-2,v-2,'#202830',5);
         if (flow > .015) {
           x.globalAlpha = min(1, .45 + flow * 1.4);
-          L(a-1,b-1,u-1,v-1,colors[0],3);
-          for (let n=0; n<length; n++) {
-            const wave = ((n+distance-t*speed)%16+16)%16;
-            if (wave < 6) {
-              const xx = a+(u-a)*n/length, yy = b+(v-b)*n/length;
-              R(xx-1, yy-1, 2, 2, colors[wave<2 ? 2 : 1]);
-            }
-          }
+          fluidRun(R,a,b,Math.sign(u-a),Math.sign(v-b),length,2,t*speed-distance+500,colors);
           x.globalAlpha = 1;
+        }
+        if (j < points.length - 1) {
+          O(u,v,5,black);
+          O(u,v,4,wall);
+          O(u,v,2,flow>.015 ? colors[1] : '#202830');
+          R(u-2,v-3,3,1,rim);
         }
         distance += length;
       }
@@ -3815,14 +3937,14 @@ function build(id) {
     }
     if (flows[2] > .015) {
       const surface = 129 - Math.round(mudLevel * 21);
-      const fall = max(3, surface-105);
+      const fall = max(2, surface-108);
       for (let j=0; j<9; j++) {
         const p = (t*3+j/9)%1;
-        O(198+sin(j*7)*p*2,106+p*p*fall,1+j%2,j%2 ? '#c0844f' : '#9a5734',1+p*2);
+        O(208+sin(j*7)*p*2,108+p*p*fall,1+j%2,j%2 ? '#c0844f' : '#9a5734',1+p*2);
       }
       const ripple = (t*4)%1;
       x.globalAlpha = 1-ripple;
-      O(198,surface,3+ripple*9,'#e1a168',1);
+      O(206,surface,2+ripple*4,'#e1a168',1);
       x.globalAlpha = 1;
     }
   }
@@ -3834,14 +3956,29 @@ function build(id) {
     x.rect(0, 0, 320, 198);
     x.clip();
     if (s.trip === 1) {
-      x.globalAlpha = .25 * fade;
-      O(56, 149, 56, '#ff631f', 43);
-      for (let j = 0; j < 65; j++) {
-        const p = (age * (1.3 + j % 3 * .16) + j * .137) % 1;
-        const a = 28 + j * 17 % 67 + sin(j * 3 + p * 5) * p * 10;
-        const b = 174 - p * (36 + j * 13 % 75);
-        x.globalAlpha = fade * (1 - p * .9);
-        O(a, b, 2 + (j % 4) * (1-p), ['#f74317','#ff9332','#fff19b'][j%3], 2 + (j%6)*(1-p));
+      for (const [cx,base,w,height] of [[58,79,26,52],[151,80,31,57],[58,179,20,35]]) {
+        const light = x.createRadialGradient(cx,base-12,1,cx,base-12,height);
+        light.addColorStop(0,'#ff8b1eac');
+        light.addColorStop(1,'#ff331000');
+        x.globalAlpha = fade;
+        R(cx-height,base-height-12,height*2,height*2,light);
+        for (let j=0;j<12;j++) {
+          const u=j/11*2-1;
+          const root=base+Math.round(4*sin(j*9+age*7)-u*u*5);
+          const size=height*(.45+.36*(1-u*u)+.18*sin(age*15+j*9));
+          for (let row=0; row<size; row+=2) {
+            const p=row/size;
+            const a=cx+w*u+sin(j*4+age*10-p*6)*p*7;
+            const r=Math.ceil((1-p)*(5+j%4));
+            R(a-r,root-row,r*2,2,p>.6 ? '#dc381b' : '#fa6921');
+            if (p<.55) R(a-r/2,root-row,r,2,p<.26 ? '#fff59e' : '#ffbf32');
+          }
+        }
+        for (let j=0;j<25;j++) {
+          const p=(age*1.36+j*.174)%1;
+          x.globalAlpha = fade*(1-p);
+          R(cx+sin(j*4+p*3)*w,base-p*height*1.4,1+j%2,2+j%3,gold);
+        }
       }
     } else if (s.trip === 2) {
       const vents = [[242,114,-1],[290,117,1],[259,60,-.45],[304,136,1],[239,154,-1]];
@@ -3875,13 +4012,10 @@ function build(id) {
     if (a >= 320) return -1;
     let extra = drawerHit(a, b);
     if (extra >= 0) return extra;
-    if (mode === 'run') {
-      if (incidentActive('jam') && a >= 27 && Math.hypot(a - 57, b - 58) <= 34) return 20;
-
-    }
+    if (incidentActive('jam') && a >= 27 && Math.hypot(a - 57, b - 58) <= 34) return 20;
     let lid = coverHit(a, b);
     if (lid >= 0) return lid;
-    if ((s.coast || mode === 'run') && part(2) && !auto(2) &&
+    if ((s.trip || s.coast || mode === 'run') && part(2) && !auto(2) &&
         a >= 174 && a <= 212 && b >= 82 && b <= 111) return 12;
     if (mode == 'run') {
       if (part(1) && !auto(1) && a >= 221 && a <= 296 && b >= 99 && b <= 133) return 11;
@@ -4523,7 +4657,7 @@ function build(id) {
       stream.supply--;
       stream.drops.push({
         distance: 0, offset: rnd(width - 1), drift: rnd(30) - 15,
-        speed: speed * (.8 + rnd(.4)), radius: width * (.16 + rnd(.23)),
+        speed: speed * (.8 + Math.random()*.4), radius: width * (.16 + Math.random()*.23),
       });
     }
     x.save();
@@ -4568,21 +4702,12 @@ function build(id) {
     pipeWater(7, 28, 93, 4, 0, rates[0], t);
     symbol(0, 12, 12, palette[0]);
     let f = pi + s.turn * 0.82 + (s.bell ? sin(t * 60) * 0.08 : 0);
-    O(42, 30, 22, black);
-    O(42, 30, 20, glints[0]);
-    O(42, 30, 18, depth[0]);
-    O(42, 30, 14, black);
-    for (let j = 0; j < 4; j++) {
-      let g = f + (j * pi) / 2;
-      L(41, 29, 41 + cos(g) * 16, 29 + sin(g) * 16, palette[0], 3);
+    handWheel(42,30,f,false,drag?.type === 'wheel');
+    for (let j=0;j<=4;j++) {
+      const g=pi+j*.82, u=42+24*cos(g), v=30+24*sin(g);
+      O(u,v,2,black);
+      O(u,v,1,Math.round(s.turn) === j ? gold : ivory);
     }
-    for (let j = 0; j < 5; j++) {
-      let g = pi + j * 0.82;
-      O(42 + 23 * cos(g), 30 + 23 * sin(g), 1, ivory);
-    }
-    O(42, 30, 6, steel);
-    bolt(42, 30);
-    O(42 + 17 * cos(f), 30 + 17 * sin(f), 4, ivory);
     let u = Math.round(s.pin * 21);
     B(64, 7, 32, 49, shadow);
     for (let j = 0; j < 3; j++) {
@@ -4685,11 +4810,27 @@ function build(id) {
     }
   }
   function brass(a, b, angle = 0) {
-    artwork('laiton', Math.round(a) - 10, Math.round(b) - 10);
-    for (let j = 0; j < 3; j++) {
-      let f = angle + (j * pi * 2) / 3;
-      O(a + cos(f) * 6, b + sin(f) * 6, 1, j ? gold : ivory);
+    // Fonte lestée, anse en laiton et socle biseauté.
+    x.save();
+    x.translate(Math.round(a),Math.round(b));
+    x.rotate(angle);
+    O(0,-6,5,black);
+    O(0,-6,4,gold);
+    O(0,-6,2,black);
+    R(-2,-10,4,1,ivory);
+    for (let j=0;j<12;j++) {
+      const w=5+Math.floor(j/3);
+      R(-w-1,j-4,2*w+3,1,black);
+      R(-w,j-4,2*w+1,1,'#935022');
+      R(-w,j-4,w+3,1,'#e29438');
+      R(1-w,j-4,2,1,'#ffe58f');
     }
+    B(-6,-5,13,3,gold,ivory);
+    B(-10,6,21,5,'#84532e',gold);
+    R(-6,8,11,1,'#e5a450');
+    R(-2,0,5,4,'#653419');
+    R(-1,0,3,3,gold);
+    x.restore();
   }
   function conveyor(t) {
     let belt = s.crank * c.g[10],
@@ -5367,7 +5508,7 @@ function build(id) {
       if (s.chain > 0 && net.autonomous) {
         let payout = net.digest * 2 ** net.moult;
         net.h.sent = payout;
-        net.h.waves.push({ x: 0, route: null, amount: payout });
+        net.h.waves.push({ x: 0, route: null, amount: payout, restarted: !!net.h.restarted });
       }
       net.digest = 0;
     }
@@ -5670,7 +5811,8 @@ function build(id) {
     R(311, 17, 5, 72, black);
     let height = Math.round((net.stock / buffer()) * 71);
     R(311, 89 - height, 5, height, breath);
-    if (net.use > 0) R(312, 17 + ((s.fly * 14) % 69), 2, 4, ivory);
+    if (net.serum > 0) fluidRun(R,313,17,0,1,72-height,2,s.time*64,['#165356','#398d89',breath]);
+    if (height > 0) R(311,89-height,5,1,ivory);
     O(313, 100, 4, black);
     O(313, 100, 2, net.use > 0 ? mint : net.stock > 0 ? gold : blood);
     if (net.flash > 0 && net.autonomous) {
@@ -5796,7 +5938,11 @@ function build(id) {
       // Restoring supply can restart a stalled automatic bellows.
       if (s.selector && s.air <= 0 && net.stock > 0 && s.kick <= 0) s.kick = 1;
       let live = s.air > 0 || s.kick > 0 || s.speed > 0.01 || s.hand > 0;
-      let dose = live ? min(net.stock, limit(2) * dt) : 0;
+      // Le flotteur régule le débit sortant pour conserver une demi-cuve en régime partagé.
+      const draw = net.h.ready && net.serum > 0
+        ? min(limit(2), max(net.serum * .4, net.serum + (net.stock - buffer() / 2) * .85))
+        : limit(2);
+      let dose = live ? min(net.stock, draw * dt) : 0;
       net.use = dose / dt;
       net.stock = max(0, net.stock - dose);
       if (dose > 0) {
@@ -5885,8 +6031,7 @@ function build(id) {
       for (const [r, color] of [[6, black], [4, rim], [3, steel], [2, pal[0]]])
         R(Math.min(x,xx)-r, Math.min(y,yy)-r, w+2*r+1, h+2*r+1, color);
       const length = w + h;
-      if (flow) for (let k = (t * 54) % 26; k < length; k += 26)
-        R(x + Math.sign(xx-x)*k-1, y + Math.sign(yy-y)*k-1, 3, 3, pal[2]);
+      if (flow) fluidRun(R,x,y,Math.sign(xx-x),Math.sign(yy-y),length,2,t*54,pal);
       for (let k = 17; k < length - 8; k += 33) {
         const u = x + Math.sign(xx-x)*k, v = y + Math.sign(yy-y)*k;
         B(u - (w ? 2 : 6), v - (w ? 6 : 2), w ? 5 : 13, w ? 13 : 5, steel);
@@ -6639,6 +6784,7 @@ function openMenu() {
   if (fly || devMode || booting) return;
   clearHands();
   current().release();
+  if (woodsAudio) breeze(0);
   $('gameMenu').showModal();
 }
 function closeMenu() {
@@ -6716,6 +6862,7 @@ function step(dt) {
   }
   let was = net.autonomous;
   if (net.unlocked[2]) d.run(dt);
+  lungSupply(dt);
   pulseTravel(dt);
   const h = net.h;
   if (net.autonomous && h.ready && h.bolted && h.valves.every(Boolean) &&
@@ -7000,9 +7147,10 @@ const liveMachineMotifs = [...machineMotifs];
 
 function hullMusicBlend() {
   if (!orbit || !['pull', 'turn', 'resume', 'return', 'free'].includes(orbit.mode)) return 0;
-  if (orbit.firstReveal && orbit.mode === 'pull') return .18;
+  if (orbit.firstReveal && orbit.mode === 'pull')
+    return orbit.quake ? .18 + .62*smoothHull(orbit.t/5) : .8;
   if (orbit.firstReveal && orbit.mode === 'turn')
-    return .18 + .82 * Math.min(1, orbit.t / 4.5);
+    return .8 + .2 * Math.min(1, orbit.t / 4.5);
   return Math.max(0, Math.min(1, orbit.f || 0));
 }
 
@@ -7275,6 +7423,32 @@ function playMachineNote(id, midi, index, steps, t = fxAudio.currentTime) {
 </script>
     <script>
 // src/machines/transmission.js
+// Deux courants de gouttes irrégulières dans le verre, en pixels entiers.
+function fluidRun(rect, x, y, dx, dy, length, radius, phase, colors) {
+  if (length <= 0) return;
+  const horizontal = !!dx;
+  const span = (i, offset, width, color) => {
+    const a = x + dx*i, b = y + dy*i;
+    rect(horizontal ? a : a+offset, horizontal ? b+offset : b,
+      horizontal ? 1 : width, horizontal ? width : 1, color);
+  };
+  for (let i=0; i<length; i++) {
+    const q = (i-phase)/radius;
+    const wave = Math.sin(q*.67) + .57*Math.sin(q*1.73+.5) + .36*Math.cos(q*2.85);
+    const crest = Math.round(radius * (.45*wave + (horizontal ? .14 : 0)));
+    const lo = Math.max(-radius, crest-Math.round(radius*.73));
+    const hi = Math.min(radius, crest+Math.round(radius*.85));
+    span(i,lo,hi-lo+1,colors[1]);
+    if (wave < -.35) span(i,lo,1,colors[2]);
+    if (Math.cos(q*2.6+phase*.048) > .84) span(i,Math.min(hi,lo+1),1,colors[2]);
+  }
+  for (let j=0;j<length/(radius*4);j++) {
+    const at = Math.floor((phase*(1.14+.09*Math.sin(j))+j*radius*7.31)%length);
+    const cross = Math.round(Math.sin(j*3.8+phase*.065)*(radius-1));
+    span(at,cross,1,colors[2]);
+    if (radius>2 && at+1<length) span(at+1,cross-1,2,colors[2]);
+  }
+}
 function clank(freq, duration = 0.16) {
   if (!sound || !window.AudioContext || hullMusicBlend() > 0) return;
   if (inEye() && ending().walk && !underground()) return;
@@ -7345,6 +7519,33 @@ function serumRoute(dt, v) {
   }
   return v - h.shunt;
 }
+// Le poumon doit caler une fois le cylindre chargé, puis reprendre sur le retour bleu.
+function lungSupply(dt) {
+  const h = net.h;
+  h.stallTime = Math.max(0, (h.stallTime || 0) - dt);
+  if (!net.autonomous || h.ready) return;
+  if (h.valves[1] && h.shunt > 0 && net.stock < .001) {
+    if (!h.starved) {
+      h.starved = true;
+      h.stallTime = 1.4;
+      net.digest = 0;
+      haptic([100,55,180]);
+      clank(59,.96);
+      if (sound && fxAudio) {
+        const a = fxAudio, t = a.currentTime;
+        const stop = workshopVoice(soundOutput(a),'motor',1.18,.24,false,t);
+        stop.rate.exponentialRampToValueAtTime(.17,t+1.25);
+        stop.volume.exponentialRampToValueAtTime(.001,t+1.42);
+        workshopVoice(soundOutput(a),'air',.76,.18,false,t+.18);
+      }
+    }
+  } else if (h.starved && !h.valves[1] && net.serum > 0) {
+    h.starved = false;
+    h.restarted = h.bolted && h.cell >= net.params[10];
+    clank(185,.35);
+    haptic(42);
+  }
+}
 function pulseTravel(dt) {
   let h = net.h;
   for (let w of h.waves) {
@@ -7354,7 +7555,8 @@ function pulseTravel(dt) {
       w.done = true;
       let paid = w.route ? 0 : w.amount;
       if (w.route) {
-        if (h.cell + 1e-9 >= net.params[11] && h.bolted) {
+        if (h.cell + 1e-9 >= net.params[11] && h.bolted &&
+            (h.ready || (w.restarted && !h.valves[1] && net.serum > 0))) {
           h.cell = Math.max(0, h.cell - net.params[11]);
           h.stroke = 1;
           if (h.teeth < net.params[12]) {
@@ -7362,6 +7564,8 @@ function pulseTravel(dt) {
             clank(230 + h.teeth * 112, 0.54);
             if (h.teeth === net.params[12]) {
               h.ready = true;
+              h.valves[1] = true;
+              haptic([60,60,130]);
               message('IV · Un second cœur bat sous la tôle.', 4);
             }
           }
@@ -7908,7 +8112,8 @@ function projectionTick(o, dt) {
     o.projected = true;
     clank(318, .55);
     score(4, 3);
-    if (lens.target === -1) look(4);
+    if (!net.exterior) openHull();
+    else if (lens.target === -1) look(4);
     dirty = true;
     write();
   }
@@ -8840,7 +9045,6 @@ function drawHall(dt, p = pen, view = lens) {
     p.textAlign = align;
     p.fillText(t, a, b);
   }
-  const mod = (a, b) => ((a % b) + b) % b;
   if (!paused) {
     roomTime += dt;
     let rates = [net.input, net.serum, net.use, net.h.raw, net.h.filtered, net.h.shunt];
@@ -8909,10 +9113,12 @@ function drawHall(dt, p = pen, view = lens) {
         );
       }
     for (let { x, y, dx, dy, n, at } of path) {
+      if (on && !echo) {
+        fluidRun(rect,x,y,dx,dy,n,5,clock-at+len*2,pal);
+      }
       for (let i = 0; i < n; i++) {
         let a = x + dx * i,
           b = y + dy * i,
-          k = mod(at + i - clock, 32),
           head = echo ? beats.find((v) => v >= at + i && v < at + i + 54) : undefined;
         let color = echo
           ? head != null
@@ -8920,20 +9126,13 @@ function drawHall(dt, p = pen, view = lens) {
               ? pal[2]
               : pal[1]
             : pal[0]
-          : on
-            ? k < 5
-              ? pal[2]
-              : k < 25
-                ? pal[1]
-                : pal[0]
-            : '#222428';
-        rect(a - 4 * Math.abs(dy), b - 4 * Math.abs(dx), dy ? 9 : 1, dx ? 9 : 1, color);
+          : on ? pal[1] : '#222428';
+        if (echo || !on) rect(a - 4 * Math.abs(dy), b - 4 * Math.abs(dx), dy ? 9 : 1, dx ? 9 : 1, color);
         const joint = i >= 19 && i < n - 14 && (i - 19) % 78 < 11 && i - (i - 19) % 78 + 5 < n - 20;
         if (lightFlow && !joint && (echo ? head != null && on : on))
           litPipes.push([a - 3*Math.abs(dy), b - 3*Math.abs(dx), dy ? 7 : 1, dx ? 7 : 1,
             color === pal[2] ? pal[2] : pal[1]]);
         rect(a - 5 * Math.abs(dy), b - 5 * Math.abs(dx), 1, 1, on ? pal[2] : '#404247');
-        if (on && !echo && mod(i + at - clock * 1.36, 23) < 1) dot(a - 2 * dy, b - 2 * dx, 1, '#fffacf');
       }
       for (let i = 24; i < n - 20; i += 78) {
         let a = x + dx * i,
@@ -9109,12 +9308,7 @@ function drawHall(dt, p = pen, view = lens) {
     // The lung can consume the whole incoming stream before a reserve builds.
     const bottom = 437 - nh;
     const length = Math.max(1, bottom - 372);
-    rect(786, 372, 5, length, green[0]);
-    rect(788, 372, 2, length, green[1]);
-    for (let j = 0; j < 9; j++) {
-      const travel = (t * 54 + j * 13) % length;
-      rect(787 + (j % 2), 372 + travel, 2, 4, green[2]);
-    }
+    fluidRun(rect,788,372,0,1,length,4,t*88,green);
     if (nh < 55) {
       const surface = Math.min(436, bottom);
       const spread = 4 + Math.round(3 * Math.sin(t * 14));
@@ -9303,12 +9497,21 @@ function drawHall(dt, p = pen, view = lens) {
       on = net.unlocked[i],
       lit = focus == i && on,
       k = [amber, green, red][i];
+    if (i === 2 && h.stallTime > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      a += Math.round(Math.sin(t*91)*h.stallTime*6);
+      b += Math.round(Math.cos(t*63)*h.stallTime*3);
+    }
     panel(a - 9, b - 8, 338, 217, lit ? k[2] : '#544b43');
     rect(a - 2, b - 2, 324, 202, ink);
     p.drawImage(group[i].cv, 0, 0, 320, 198, a, b, 320, 198);
     if (i === 0) {
       // The service bay fits between the collector and the central piston.
       p.drawImage(group[i].cv, 320, 62, 72, 136, a + 327, b + 130, 28, 68);
+    }
+    if (i === 2 && h.starved) {
+      rect(a,b,320,198,'#0e0716a8');
+      rect(a+302,b+9,17,100,'#e134233d');
+      dot(a+313,b+100,6,Math.sin(t*8)>0 ? '#ff4a24' : '#872c1c');
     }
     if (!on) {
       rect(a, b, 320, 198, '#08091299');
@@ -9581,17 +9784,15 @@ function drawHall(dt, p = pen, view = lens) {
           [11, edge],
           [9, steel],
           [7, '#211c21'],
-          [5, on ? pal[1] : pal[0]],
+          [5, pal[0]],
         ])
           rect(Math.min(a, u) - r, Math.min(b, v) - r, w + r * 2, h + r * 2, c);
         const length = w + h;
+        if (on) fluidRun(rect,a,b,Math.sign(u-a),Math.sign(v-b),length,4,t*116,pal);
         for (let k = 36; k < length - 18; k += 90) {
           const x = a + Math.sign(u - a) * k, y = b + Math.sign(v - b) * k;
           panel(x - (w ? 5 : 17), y - (w ? 17 : 5), w ? 11 : 35, w ? 35 : 11, steel);
         }
-        if (on)
-          for (let k = (t * 134) % 48; k < w + h; k += 48)
-            rect(a + Math.sign(u - a) * k - 3, b + Math.sign(v - b) * k - 3, 6, 6, pal[2]);
         if (j < path.length - 1) {
           dot(u, v, 13, ink);
           dot(u, v, 10, iron);
@@ -10735,6 +10936,22 @@ function drawHall(dt, p = pen, view = lens) {
       for (const [a,b,w,h,color] of litPipes) rect(a,b,w,h,color);
       p.restore();
 
+      if (h.starved) {
+        const alarm = p.createRadialGradient(479,458,28,479,458,184);
+        alarm.addColorStop(0,'#ff43213e');
+        alarm.addColorStop(1,'#ec371800');
+        p.globalAlpha = .68+.32*Math.sin(t*7);
+        rect(295,312,368,280,alarm);
+        p.globalAlpha = 1;
+        const warning = p.createRadialGradient(788,403,12,788,403,128);
+        warning.addColorStop(0,'#ff401e57');
+        warning.addColorStop(1,'#ff291000');
+        rect(660,275,256,256,warning);
+        for (const y of [362,443]) {
+          dot(788,y,8,ink);
+          dot(788,y,5,Math.sin(t*7)>0 ? '#ff6138' : '#932423');
+        }
+      }
       const lamps = [
         ['#fff0a5','#ffc04d','#ffac2748'],
         ['#d3fbff','#56cbfa','#3db6ff45'],
@@ -11064,6 +11281,7 @@ function canLeaveSolvedPuzzle() {
     return !grown() || active === 2 || limbs().feed[active];
   }
   if (!net.h.ready) return false;
+  if (lens.target === 0) return !!net.h.controlsSolved;
   if (lens.target === -1) return exteriorReady() && !net.exterior;
   if (lens.target === 1) return net.forge?.locks === 3 && net.forge?.boneImpactAt == null;
   if (lens.target === 2) {
@@ -11522,6 +11740,73 @@ function harness(g, t) {
     <script>
 // src/audio/forest.js
 let woodsAudio;
+// Petits groupes de grillons désynchronisés et battements d'ailes modulés.
+// Deux boucles calculées une seule fois, chacune avec sa propre enveloppe.
+function insectLoop(a, nightField) {
+  const hz = 16000, frames = hz*(nightField ? 8 : 3);
+  const buffer = a.createBuffer(1,frames,hz), data = buffer.getChannelData(0);
+  const tau = 2*Math.PI;
+  if (nightField) {
+    for (let j=0;j<3;j++) {
+      for (let at=.13+j*.37;at<7.5;at+=.75+Math.random()*1.28) {
+        const pitch = [3220,4210,2670][j]+Math.random()*75;
+        for (let k=0;k<3+j;k++) {
+          const start = Math.round((at+k*(.066+.006*j))*hz);
+          for (let n=0;n<640;n++) {
+            const u=n/640;
+            data[start+n] += .23*Math.sin(Math.PI*u)**2*
+              Math.sin(tau*(pitch+46*u)*n/hz);
+          }
+        }
+      }
+    }
+  } else {
+    for (let j=0;j<5;j++) {
+      let phase=j;
+      for(let n=0;n<frames;n++) {
+        const t=n/hz;
+        const freq=154+17*j+14*Math.sin(t*(8+j)+j)+4*Math.sin(74*t+j);
+        phase+=tau*freq/hz;
+        data[n] += (.11+.054*Math.sin(t*(17-j)+j))*
+          (Math.sin(phase)+.63*Math.sin(2*phase)+.31*Math.sin(3*phase));
+      }
+    }
+  }
+  for(let i=0;i<320;i++) { data[i]*=i/320; data[frames-i-1]*=i/320; }
+  const src=a.createBufferSource(), gain=a.createGain();
+  src.buffer=buffer;
+  src.loop=true;
+  gain.gain.value=0;
+  src.connect(gain).connect(soundOutputs.get(a) || soundOutput(a));
+  src.start();
+  return gain.gain;
+}
+function forestAwakening() {
+  const a=fxAudio;
+  if (!sound || a?.state !== 'running') return;
+  const bus=soundOutputs.get(a) || soundOutput(a), t=a.currentTime;
+  const filter=a.createBiquadFilter();
+  filter.type='lowpass';
+  filter.frequency.setValueAtTime(165,t);
+  filter.frequency.linearRampToValueAtTime(790,t+1.6);
+  filter.frequency.exponentialRampToValueAtTime(140,t+3.9);
+  filter.connect(bus);
+  for(const [i,hz] of [46,69,92.6,138,184.4].entries()) {
+    const hum=a.createOscillator(), gain=a.createGain();
+    hum.type='triangle';
+    hum.frequency.setValueAtTime(hz*.65,t);
+    hum.frequency.exponentialRampToValueAtTime(hz,t+1.4);
+    hum.frequency.linearRampToValueAtTime(hz*.92,t+3.9);
+    gain.gain.value=0;
+    gain.gain.linearRampToValueAtTime(.14/(1+.38*i),t+.4+.23*i);
+    gain.gain.linearRampToValueAtTime(0,t+3.95);
+    hum.connect(gain).connect(filter);
+    hum.start(t);
+    hum.stop(t+4);
+  }
+  workshopVoice(filter,'forestCollapse',.49,.46);
+  for (let j=0;j<3;j++) workshopVoice(bus,'forestStep',.48+.09*j,.4,false,t+.43*j);
+}
 function breeze(amount) {
   const a = fxAudio;
   if (!a || a.state !== 'running' || !sound || paused || document.hidden) amount = 0;
@@ -11540,7 +11825,15 @@ function breeze(amount) {
   }
   const cue = woodsAudio, t = a.currentTime;
   cue.active = amount > 0;
-  cue.bus.gain.setTargetAtTime(amount*.55,t,.20);
+  const groveState = net.awakening?.grove;
+  const dark = groveState?.dark;
+  const distance = Math.abs((hero?.x ?? 0)-(groveState?.swarm ?? 1131));
+  const buzz = groveState?.cleared ? 0 : amount * hullUnit(1-distance/175);
+  if (amount && dark) cue.crickets ??= insectLoop(a,true);
+  if (buzz) cue.flies ??= insectLoop(a,false);
+  cue.crickets?.setTargetAtTime(dark ? amount*.16 : 0,t,.26);
+  cue.flies?.setTargetAtTime(buzz*.18,t,.14);
+  cue.bus.gain.setTargetAtTime(dark ? 0 : amount*.55,t,.13);
   cue.filter.frequency.setTargetAtTime(ending().grove?.dark ? 640 : 14000,t,.45);
   cue.riverGain.gain.setTargetAtTime(amount*.19,t,.27);
   if (!cue.active || cue.starting || t < cue.retryAt || (!cue.track.paused && !cue.river.paused)) return;
@@ -12455,7 +12748,7 @@ function forestCombo(v) {
   if (v.gate && v.rock < 603) v.rock = 603;
   return v;
 }
-const buoy = 772;
+const buoy = 772, baitHeight = 71;
 function fruitStage(v) {
   let u = v.flight || 0;
   if (!u) return [buoy, 52];
@@ -12490,6 +12783,7 @@ function groveMechanisms(dt, v, s, h) {
       v.spring = false;
       v.loan = '';
       h.barrierImpact = worldClock;
+      haptic([115,60,90]);
       forestFoley('forestCollapse', 1, .84);
       write();
     }
@@ -12635,6 +12929,8 @@ function useGrove() {
   if (id === 'crown') {
     v.awake = true;
     h.roar = 4;
+    forestAwakening();
+    haptic([85,95,170,70,230]);
     write();
     return;
   }
@@ -12820,6 +13116,7 @@ function forestStep(dt) {
         h.vy = -306;
         h.ground = false;
         h.coyote = 0;
+        haptic(32);
         forestJumpSound(true);
       }
       h.ride = kind === 'shell';
@@ -12836,16 +13133,25 @@ function forestStep(dt) {
       forestFoley(h.surfaceSound || 'forestStep', h.stepSide ? .96 : 1.08, .27);
     }
   }
-  if (!h.ground && h.x > 690 && h.x < 854 && last <= 171 && h.y > 171)
-    forestFoley('forestSplash', 1, .61);
+  if (!h.ground && h.x > 690 && h.x < 854 && last <= 171 && h.y > 171) {
+    h.splash = {x:h.x,t:worldClock};
+    forestFoley('forestSplash', .86, .86);
+    haptic(48);
+  }
   if (h.y > 201) {
     if (v.sailing) {
       v.snail = v.sailing > 0 ? 677 : 869;
       v.sailing = 0;
       v.docked = v.mooring = false;
     }
-    h.x = v.moored ? (s.x < buoy ? 652 : 893) : v.snail < 772 ? 652 : 893;
-    h.y = 130;
+    // La dernière berge sûre reste la référence même si le radeau se déplace.
+    h.x = s.x < buoy ? 893 : 652;
+    h.y = 155;
+    h.wetAt = worldClock;
+    s.x = h.x;
+    s.y = 171;
+    h.face = h.x > buoy ? 1 : -1;
+    forestFoley('forestSplash',1.45,.29);
     h.vx = h.vy = 0;
   }
   for (let i = 0; i < 2; i++) {
@@ -12909,20 +13215,24 @@ function drawGroveStone(g,x,y,roll) {
     const light=Math.max(0,(-.42*normal[0]-.67*normal[1]+.58*normal[2])/Math.hypot(...normal));
     facets.push({a,b,d,depth:center[2],light,index});
   }
-  const color=(shade)=>'rgb('+[shade+7,shade+9,shade+3].map(Math.round).join(',')+')';
+  // Rasterisation par lignes entières pour garder des arêtes nettes en rotation.
+  if (x < -22 || x > 342) return;
+  const rockPalette = ['#263334','#3b4441','#515952','#6c7163','#8c8f76','#aeb093','#d9cf9f'];
+  const color = shade => rockPalette[Math.max(0,Math.min(6,Math.floor((shade-20)/24)))];
+  x = Math.round(x);
+  y = Math.round(y);
   for(const {a,b,d,light,index} of facets.sort((p,q)=>p.depth-q.depth)){
     const mineral=Math.sin(index*12.69)*9;
     const shade=51+93*light+mineral;
-    g.beginPath();
-    g.moveTo(x+a[0]*14,y+a[1]*14);
-    g.lineTo(x+b[0]*14,y+b[1]*14);
-    g.lineTo(x+d[0]*14,y+d[1]*14);
-    g.closePath();
+    const triangle=[a,b,d].map(([u,v])=>[Math.round(u*14),Math.round(v*14)]);
+    const [top,mid,base]=triangle.sort((a,b)=>a[1]-b[1]);
+    const edge=(u,v,j)=>u[0]+(v[0]-u[0])*(j-u[1])/(v[1]-u[1] || 1);
     g.fillStyle=color(shade);
-    g.fill();
-    g.strokeStyle=g.fillStyle;
-    g.lineWidth=.55;
-    g.stroke();
+    for(let row=top[1];row<=base[1];row++){
+      const left=Math.round(edge(top,base,row));
+      const right=Math.round(row<mid[1] ? edge(top,mid,row) : edge(mid,base,row));
+      g.fillRect(x+Math.min(left,right),y+row,Math.abs(right-left)+1,1);
+    }
     if(index%3) {
       const u=.18+(.76+.18*Math.sin(index*3.61))*.28;
       const v=.21+.13*Math.cos(index*6.37);
@@ -13011,6 +13321,12 @@ function drawForest(g, t, preview = false) {
   if (!grove().dark) {
     oval(203, 63, 29, 29, '#e1f4bd');
     oval(203, 63, 24, 24, sun);
+  } else {
+    for (let i=0;i<48;i++) r((i*71)%320,(i*73)%105,1,1,'#e0f6ff');
+    const mx = Math.round(213-cam*.027);
+    oval(mx,59,19,19,'#c3efdc');
+    oval(mx,59,16,16,'#fff6bb');
+    oval(mx+7,53,14,14,'#72c7bf');
   }
   for (let j = 0; j < 3; j++) {
     let col = ['#9ed8b2', '#67b9a2', '#368d81'][j];
@@ -13068,15 +13384,24 @@ function drawForest(g, t, preview = false) {
     D = v.dark,
     active = (id) => (id === 'cap' ? v.cap : v.loan === id);
   let water = 690 - cam;
-  r(water, 168, 164, 30, '#165266');
-  for (let j = 0; j < 20; j++)
-    r(
-      water + ((j * 33 + t * 10) % 148),
-      169 + ((j * 7) % 27),
-      8 + (j % 8),
-      1,
-      j % 3 ? '#388e95' : '#83d1be',
-    );
+  if (water < 320 && water > -164) {
+    for (let j=0;j<164;j++) {
+      const w = Math.sin(j*.14-t*3)+.58*Math.sin(j*.37+t*4);
+      const top = 168+Math.round(w);
+      const swell = Math.round(4+Math.sin(j*.21-t*4)*1.6);
+      r(water+j,top,1,199-top,'#143e58');
+      r(water+j,top,1,16+swell+w*2,'#19596a');
+      r(water+j,top,1,swell+2,'#288493');
+      r(water+j,top,1,w<-.6?2:1,w<-.6?'#c2ffdf':'#62cfc0');
+    }
+    for (let j=0;j<39;j++) {
+      const p=(j*.618+t*(.21+j%4*.04))%1;
+      const a=water+3+(j*19+Math.sin(j*6+p*4)*2+158)%158;
+      const b=195-p*23;
+      oval(a,b,j%3===0?2:1,1,'#227286');
+      r(a-1,b-1,1,1,p>.75?'#a1edda':'#429baf');
+    }
+  }
   if (cam > 690) {
     let a = 1300 - cam,
       y = 107 + (v.awake ? Math.sin(t * 1.7) * 3 : 0);
@@ -13332,15 +13657,21 @@ function drawForest(g, t, preview = false) {
   if (D) sleepMark(snail + 17, 137);
   if (v.cargo) spark(snail, 134);
   for (let X of [921, 1031]) {
-    let x = X - cam;
-    r(x - 2, 145, 4, 26, '#664734');
-    oval(x, 144, 15, 5, '#633730');
-    for (let j = -2; j < 3; j++) stroke(x + j * 5, 145, x + j * 5 + 5, 141, 2, '#d99b59');
+    const perch = X===921 ? 144 : baitHeight+8;
+    const px = X-cam;
+    stroke(px,171,px,perch,5,'#47342b');
+    stroke(px-1,168,px-1,perch,2,'#986637');
+    for (const dir of [-1,1]) {
+      stroke(px,perch+15,px+dir*11,perch+2,3,'#664734');
+      if (X!==921) oval(px+dir*5,perch+29+dir*6,5,2,'#77ae51');
+    }
+    oval(px,perch,15,5,'#633730');
+    for (let j=-2;j<3;j++) stroke(px+j*5,perch+1,px+j*5+5,perch-3,2,'#d99b59');
   }
   let f = (v.flight || 0) / 3.2,
     u = Math.sin(Math.PI * f);
   let bx = 921 - cam + (v.delivery ? 110 : -149) * u,
-    by = 133 - (v.delivery ? 0 : 91) * u - 28 * Math.sin(f * 2 * Math.PI) ** 2 - Math.sin(t * 5) * 1.5;
+    by = 133 - (v.delivery ? 141-baitHeight : 91) * u - 28 * Math.sin(f * 2 * Math.PI) ** 2 - Math.sin(t * 5) * 1.5;
   oval(bx, by, 10, 8, '#452c3c');
   oval(bx, by + 2, 7, 5, '#e56b3f');
   let wing = v.flight ? Math.sin(t * 24) * 9 : 2;
@@ -13350,7 +13681,7 @@ function drawForest(g, t, preview = false) {
   if (v.flight && (!v.delivery || f < 0.5)) spark(bx, by + 8);
   if (D) sleepMark(bx + 9, by - 12);
   if (v.bait || (v.flight && v.delivery && f >= 0.5)) {
-    spark(1031 - cam, 136);
+    spark(1031 - cam, baitHeight);
   }
   let frog = 1064 - cam;
   oval(frog, 165, 15, 7, '#224538');
@@ -13365,7 +13696,7 @@ function drawForest(g, t, preview = false) {
   if (!v.cleared) {
     let swarm = v.swarm - cam,
       near = hullUnit((1131 - v.swarm) / 100),
-      Y = 117 + 18 * near;
+      Y = 117 + (baitHeight-117)*near;
     for (let i = 0; i < 23; i++) {
       let x = swarm + Math.sin(t * 3 + i * 8) * (12 + 17 * Math.sin(near * Math.PI)),
         y = Y + Math.sin(t * 7 + i) * (45 - 32 * near);
@@ -13374,7 +13705,7 @@ function drawForest(g, t, preview = false) {
       r(x - 2, y - 2, 4, 2, D ? '#ffd84a' : '#d18b4d');
     }
 
-    if (v.feast) stroke(frog - 5, 161, swarm, 133 + Math.sin(t * 27) * 10, 2, '#ff7388');
+    if (v.feast) stroke(frog - 5, 161, swarm, Y + Math.sin(t * 27) * 10, 2, '#ff7388');
     else if (v.frog && Math.sin(t * 4) > 0.4)
       stroke(frog, 162, frog + Math.sign(swarm - frog) * 23, 143, 2, '#f25875');
   }
@@ -13410,17 +13741,12 @@ function drawForest(g, t, preview = false) {
   if (D) {
     g.fillStyle = 'rgba(12,13,64,.55)';
     g.fillRect(0, 0, 320, 198);
-    for (let i = 0; i < 48; i++) r((i * 71) % 320, (i * 73) % 105, 1, 1, '#c9eeff');
-    if (cam < 825) {
-      oval(202, 60, 15, 15, '#ffe9b5');
-      oval(209, 54, 13, 13, '#385773');
-    }
     if (v.bait) {
       let x = 1031 - cam;
       g.globalAlpha = 0.18;
-      oval(x, 136, 18 + Math.round(2 * Math.sin(t * 5)), 16, '#ffc252');
+      oval(x, baitHeight, 18 + Math.round(2 * Math.sin(t * 5)), 16, '#ffc252');
       g.globalAlpha = 1;
-      spark(x, 136);
+      spark(x, baitHeight);
     }
     if (v.frog) spark(frog, 166);
     for (let i = 0; i < 7; i++) r(cap - 15 + i * 5, cy, 3, 2, '#99ffff');
@@ -13452,6 +13778,17 @@ function drawForest(g, t, preview = false) {
       stroke(a, y + 5, a + 5, y, 2, '#ffb34e');
     }
   }
+  if (h.splash && t-h.splash.t < .84) {
+    const age=t-h.splash.t, sx=h.splash.x-cam;
+    g.globalAlpha = 1-age/.84;
+    for (let j=0;j<24;j++) {
+      const fx=(j%2 ? 1 : -1)*(10+j*1.94);
+      const fy=age*(58+j%7*17)-age*age*213;
+      if (fy>0) oval(sx+fx*age,170-fy,1+j%2,1+j%3,j%3 ? '#70d4d7' : '#dcfff2');
+    }
+    for (const side of [-1,1]) r(sx+side*age*42-6,172,12,2,'#aeffef');
+    g.globalAlpha=1;
+  }
   // Jointed stride, trailing scarf, ivory mask.
   let x = Math.round(h.x - cam),
     y = Math.round(h.y),
@@ -13468,6 +13805,21 @@ function drawForest(g, t, preview = false) {
   r(x - 4 + d, y - 22, 9, 8, '#fff5c3');
   r(x - 2 + d * 2, y - 20, 1, 4, dark);
   r(x + 2 + d * 2, y - 20, 1, 4, dark);
+  if (h.wetAt != null && t-h.wetAt < 4.2) {
+    const age=t-h.wetAt;
+    g.globalAlpha = Math.min(1,4.2-age);
+    r(x-5,y-13,11,3,'#754253');
+    r(x-4,y-10,8,6,'#174252');
+    r(x-3,y-9,1,4,'#67b6c0');
+    r(x-5,y-23,9,1,'#8bd2d3');
+    r(x-4,y-22,1,7,'#92cacc');
+    for(let j=0;j<9;j++){
+      const k=(age*1.8+j*.174)%1;
+      const dx=(j%2?1:-1)*(3+j%3+k*3);
+      r(x+dx,y-20+k*k*23,j%3 ? 1 : 2,2,j%2?'#8fdfee':'#d7ffec');
+    }
+    g.globalAlpha=1;
+  }
   for (let i = 0; i < 31; i++) {
     let X = (i * 127 + Math.sin(i + t * 0.58) * 6) % 320,
       Y = 165 - ((i * 61 + t * 4) % 156);
@@ -13549,7 +13901,24 @@ function drawForest(g, t, preview = false) {
           [153, 122, 87][i] * (1 - k) + 12 * k,
         );
     }
-    for (let j = 0; j < 90; j++) r((j * 193) % 320, (j * 83 + worldClock * 34) % 198, 2, 3, lime);
+    const age = 4-h.roar;
+    const glow = g.createRadialGradient(trunk,66,2,trunk,66,134);
+    glow.addColorStop(0,'#fffaaf');
+    glow.addColorStop(.4,'#e8ee597f');
+    glow.addColorStop(1,'#97ff7900');
+    g.globalAlpha = Math.min(1,h.roar)*(.62+.16*Math.sin(t*9));
+    r(trunk-135,-69,270,270,glow);
+    for (let j=0;j<108;j++) {
+      const p=age*.48-j%9*.105;
+      if (p<0 || p>1) continue;
+      const angle=j*2.39996+p*.8;
+      const spread=(1-(1-p)**3)*(68+j%5*20);
+      const u=trunk+spread*Math.cos(angle), b=66+spread*Math.sin(angle)+p*p*57;
+      g.globalAlpha = 1-p*p;
+      oval(u,b,2+j%3,1,j%2 ? lime : '#f7be4f');
+      r(u-1,b-1,2,1,sun);
+    }
+    g.globalAlpha=1;
   }
   if (!showPads) return;
   for (let [x, k] of [
@@ -17956,7 +18325,8 @@ function endFrame(dt) {
     }
   }
   pen.imageSmoothingEnabled = false;
-  const impactAge = worldClock - (hero?.barrierImpact ?? -99);
+  const treeShake = hero?.roar > 0 ? (4-hero.roar)*.39 : Infinity;
+  const impactAge = Math.min(treeShake, worldClock - (hero?.barrierImpact ?? -99));
   const shaking = s.walk && !orbit?.reduced && impactAge >= 0 && impactAge < .88;
   if (shaking) {
     const shake = (1-smoothHull(impactAge/.88))*18;
@@ -18078,7 +18448,7 @@ for (const type of ['pointerup','pointercancel','lostpointercapture'])
   world.addEventListener(type, finishSponge);
 function updateCarriedBag() {
   const bar = $('carriedBag');
-  bar.hidden = inEye() && ending().walk;
+  bar.hidden = !!orbit;
   if (bar.hidden) return;
   const panel = $('carriedTools');
   const sponge = !!net.forge?.nerve?.clothTaken;
@@ -18105,6 +18475,7 @@ function frame(t) {
     requestAnimationFrame(frame);
     return;
   }
+  fitHull();
   updateCarriedBag();
   rebuildPanel();
   if (paused || !inEye() || underground()) forestRockRoll(0);
@@ -18142,17 +18513,19 @@ function frame(t) {
   const overview = wide && lens.target <= 0 && mag <= 1.035 && !orbit;
   const busy = paused || fly || grip || orbit || devMode || lens.anim || lens.spongeFollow ||
     fingers.size > 0 || group.some(machine => machine.dragging);
-  if (!overview) overviewTime = 0;
+  const centralPuzzle = wide && lens.target === 0 && net.autonomous && !net.h.controlsSolved;
+  if (!overview || centralPuzzle || busy) overviewTime = 0;
   else if (!busy) overviewTime += elapsed;
-  const remindZoomIn = overview && overviewTime >= 7 && overviewTime < 10.8;
   const solved = canLeaveSolvedPuzzle();
-  const viewKey = solved && !overview ? (wide ? 'room' + lens.target : 'machine' + active) : null;
+  const remindZoomIn = overview && !solved && overviewTime >= 7 && overviewTime < 10.8;
+  const viewKey = solved ? (wide ? 'room' + lens.target : 'machine' + active) : null;
   if (viewKey !== solvedView || busy) {
     solvedView = viewKey;
     solvedViewTime = 0;
   }
   if (viewKey && !busy) solvedViewTime += elapsed;
-  const showZoomOut = !busy && solved && (overview || (solvedViewTime >= 5 && solvedViewTime < 8.8));
+  const showZoomOut = !busy && solved && (overview ? solvedViewTime >= 1.5 && solvedViewTime % 12 < 5.3 :
+    solvedViewTime >= 5 && solvedViewTime < 8.8);
   const direction = remindZoomIn && !showZoomOut ? 'in' : 'out';
   if (zoomHint.dataset.direction !== direction) {
     zoomHint.dataset.direction = direction;
@@ -18166,17 +18539,28 @@ function frame(t) {
   if (orbit || net.awakening?.walk) {
     $('zoom').hidden = true;
   }
+  const exterior = orbit && orbit.mode !== 'pull';
+  // La caméra et les gestes restent à la fréquence de l'écran. Ne repeindre
+  // les machines que pour rafraîchir la texture de la façade visible.
+  const frontFrame = !exterior || (Math.cos(orbit.a) > -.2 &&
+    t - (orbit.frontAt ?? -Infinity) >= (mobileScreen.matches ? 150 : 66));
   let refresh = dirty || t - painted >= 100;
   for (let i = 0; i < 3; i++) {
     let o = group[i];
-    if (dirty || (!paused && (refresh || wide || fly || i == active))) o.paint(t);
+    if (frontFrame && (dirty || (!paused && (refresh || wide || fly || i == active)))) o.paint(t);
     if (refresh) {
       let p = $('mini' + i).getContext('2d');
       p.imageSmoothingEnabled = false;
       p.drawImage(o.cv, 0, 0, 112, 70);
     }
   }
-  if ((wide || fly) && (!paused || dirty || fly) && !(fly?.route >= 3)) drawHall(elapsed);
+  if (exterior && !paused) {
+    if (frontFrame) {
+      drawHall(elapsed,hullFrontPen);
+      orbit.frontDirty = true;
+      orbit.frontAt = t;
+    } else roomTime += elapsed;
+  } else if (!exterior && (wide || fly) && (!paused || dirty || fly) && !(fly?.route >= 3)) drawHall(elapsed);
   if (orbit && (!paused || dirty)) drawHull(elapsed);
   if (fly) moveCamera(t);
   if (refresh) {
@@ -18324,7 +18708,12 @@ function slideSearchSwitch(o,x,y) {
   if(!uv)return;
   handle.travel=hullUnit((uv[0]-handle.start)/16)*16;
   if(handle.travel<16)return;
+  activateSearchSwitch(o,i);
+}
+function activateSearchSwitch(o,i) {
+  if (searchState()[i] || o.searchReject != null) return;
   searchState()[i]=true;
+  haptic(searchReady() ? [50,65,50,65,140] : 48);
   if(sound && fxAudio)workshopVoice(soundOutput(fxAudio),'latch',.82+i*.08,.16);
   if (searchReady()) {
     o.searchComplete = roomTime;
@@ -18345,6 +18734,7 @@ function resetSearchLocks(o) {
   const pulledBack = Math.max(.36, Math.min(.60, o.z * .72));
   if (o.reduced) o.z = pulledBack;
   else o.searchRecoil = { from: o.z, to: pulledBack };
+  haptic([130,50,175,40,90]);
   playLatchCollapse();
   write();
 }
@@ -18514,6 +18904,7 @@ function pullTendon(o, x, y) {
   }
   if (m.q === 1) {
     o.latchImpact = roomTime;
+    haptic(70);
     retina().locks[m.i] = true;
     if (sound && fxAudio?.state === 'running') {
       const t = fxAudio.currentTime, bus = soundOutput(fxAudio);
@@ -18563,8 +18954,9 @@ function catchMirror(o, x, y) {
   if (lens.solved || lens.angles.every((a,i) => a === lens.sockets[i])) return false;
   const [u,v] = pupilPoint(o,x,y);
   const r = Math.hypot(u,v);
-  if (r < 19 || r > 88) return false;
-  const i = mirrorRadii.findIndex(radius => r >= radius - 10.5);
+  if (r < 19 || r > (o.touch ? 106 : 88)) return false;
+  const i = o.touch ? lens.angles.findIndex((a,j)=>a!==lens.sockets[j])
+    : mirrorRadii.findIndex(radius => r >= radius - 10.5);
   if (i < 0 || lens.angles[i] === lens.sockets[i]) return false;
   o.tool = {ring:i, angle:Math.atan2(v,u)};
   return true;
@@ -18578,12 +18970,13 @@ function turnMirror(o,x,y) {
   lens.angles[i] += mirrorError(angle,o.tool.angle);
   o.tool.angle = angle;
   const powered = lens.angles.slice(0,i).every((a,j) => a === lens.sockets[j]) && opticalPath(o).light > .1;
-  if (Math.abs(mirrorError(lens.angles[i],lens.sockets[i])) < .14) {
+  if (Math.abs(mirrorError(lens.angles[i],lens.sockets[i])) < (o.touch ? .23 : .14)) {
     if (!powered) {
       lens.angles[i] = lens.sockets[i] + .38;
       return;
     }
     lens.angles[i] = lens.sockets[i];
+    haptic(32);
     if (lens.angles.every((a,j) => a === lens.sockets[j])) o.pupilReveal = roomTime;
     if (sound && fxAudio) workshopVoice(soundOutput(fxAudio),'latch',.82+i*.16,.13);
     write();
@@ -18591,13 +18984,13 @@ function turnMirror(o,x,y) {
 }
 function opticalPath(o) {
   const lens = pupilOptics(), pose = eyePose(o);
-  const ray = o.pupilGrip ? hullProject(o,[624,275,528]) :
+  const ray = o.pupilGrip || o.tool?.ring != null && o.touch ? hullProject(o,[624,275,528]) :
     o.lightPointer || (roomTime < o.afterglow ? o.lastLight : null);
   const [u,v] = ray ? pupilPoint(o,...ray) : [999,999];
   const dx = pose.dx-lens.yaw, dy = pose.dy-lens.pitch;
   const aligned = lens.angles.every((a,i) => a === lens.sockets[i]);
   return {ray,dx,dy,aligned,light:hullUnit((145-Math.hypot(u,v))/65),
-    focused:!!(o.pupilGrip || o.lightPointer) && Math.hypot(u,v)<52 && Math.hypot(dx,dy)<.10};
+    focused:!!(o.pupilGrip || o.lightPointer) && Math.hypot(u,v)<52 && Math.hypot(dx,dy)<(o.touch ? .135 : .10)};
 }
 function drawMirrors(o,p,project) {
   const lens = pupilOptics(), beam = opticalPath(o);
@@ -18630,11 +19023,14 @@ function drawMirrors(o,p,project) {
     stroke(ring,'#845438',18);
     stroke(ring,'#34252a',15);
     stroke(ring,'#604339',9);
+    const next = !locked && lens.angles.slice(0,i).every((a,j)=>a===lens.sockets[j]);
+    if (next) stroke(ring,'rgba(255,195,99,'+(.35+.22*Math.sin(roomTime*5))+')',4);
     for(let j=0;j<24;j++){
       const b=a+j*Math.PI/12;
       stroke([polar(r-6,b),polar(r+6,b)],j%3?'#261c22':'#b38b60',2);
     }
     const mirror=polar(r,a), socket=polar(r,target);
+    if (next) dot(socket,10+2*Math.sin(roomTime*5),'#ffdf95');
     dot(socket,9,'#171015');
     dot(socket,6,'#eb9d45');
     dot(socket,4,'#291618');
@@ -18663,12 +19059,12 @@ function drawMirrors(o,p,project) {
     shadow.addColorStop(.58, 'rgba(0,0,0,.48)');
     shadow.addColorStop(1, 'rgba(0,0,0,.86)');
     p.fillStyle = shadow;
-  } else p.fillStyle = 'rgba(0,0,0,.86)';
+  } else p.fillStyle = o.touch || mobileScreen.matches ? 'rgba(0,0,0,.38)' : 'rgba(0,0,0,.78)';
   p.fillRect(0,0,960,594);
 
   if (beam.aligned) {
     p.fillStyle = 'rgba(0,0,0,.60)';
-    p.fillRect(0,0,960,594);
+    p.fillRect(480-world.width/2,297-world.height/2,world.width,world.height);
     // Une fois les miroirs verrouillés, la vitre centrale prend le relais.
     const pulse = .74 + .26*Math.sin(roomTime*(5+reaction*16));
     const rim = Array.from({length:49},(_,j)=>polar(17,j*Math.PI/24));
@@ -18695,7 +19091,12 @@ function drawMirrors(o,p,project) {
     const error = Math.hypot(beam.dx, beam.dy);
     const travel = 30 / Math.sqrt(.12 + error * error);
     const reflection = project(beam.dx * travel, beam.dy * travel, 0);
-    const intensity = .45 + beam.light * (.25 + .30 * proximity);
+    const intensity = .65 + beam.light * (.1 + .25 * proximity);
+    stroke([center,reflection],'rgba(255,194,88,.75)',2);
+    if (o.align > 0) {
+      const arc = Array.from({length:49},(_,j)=>polar(17,j*Math.PI/24*o.align-Math.PI/2));
+      stroke(arc,'#89ffe1',5);
+    }
     p.save();
     p.globalAlpha *= intensity;
     p.shadowColor = '#ffc66e';
@@ -18751,10 +19152,15 @@ function pupilPath(o, dt) {
     o.align = 0;
     return;
   }
+  if (o.touch && !o.opticsClose && !o.points.size && pose.back > .93 && !retina().entered) {
+    if (o.z < 1.15 && !o.reduced) o.z += Math.min(1.15-o.z,dt*.8);
+    else o.opticsClose = true;
+  }
   if (!retina().entered && !pupilOptics().solved) {
     const beam = opticalPath(o);
     o.align = hullUnit((o.align || 0) + dt*(beam.aligned && beam.focused && !o.tool ? 1.65 : -3));
     if (o.align < 1) return;
+    haptic([60,60,130]);
     o.points.clear();
     o.pupilGrip = false;
     pupilOptics().solved = true;
@@ -18850,7 +19256,7 @@ function drawPupil(o, p = pen, aperture = null) {
     p.translate(X, Y);
     p.scale(frameScale, frameScale);
     p.translate(-cx, -cy);
-    p.drawImage(world, 0, 0);
+    p.drawImage(world,480-world.width/2,297-world.height/2);
     p.restore();
     p.save();
   }
@@ -18860,7 +19266,7 @@ function drawPupil(o, p = pen, aperture = null) {
     p.clip();
   }
   p.fillStyle = '#07060b';
-  p.fillRect(0, 0, 960, 594);
+  p.fillRect(480-world.width/2,297-world.height/2,world.width,world.height);
   if (opticsVisible) {
     drawMirrors(o,p,project);
     p.restore();
@@ -19172,6 +19578,7 @@ function makeHull() {
   const surface = document.createElement('canvas');
   surface.width = 960;
   surface.height = 594;
+  const mobile = mobileScreen.matches;
   const gl = surface.getContext('webgl', { alpha: true, antialias: false });
   if (!gl) return null;
   surface.addEventListener('webglcontextlost', (e) => {
@@ -19196,6 +19603,7 @@ function makeHull() {
  attribute vec2 uv;
  attribute float light;
  uniform mat3 view;
+ uniform vec2 projection;
  uniform vec3 cam;
  varying vec2 tex;
  varying float shade;
@@ -19204,7 +19612,7 @@ function makeHull() {
  void main(){
  vec3 v=view*(pos-vec3(480.,297.,cam.x));
  float w=1.+v.z*cam.y;
- gl_Position=vec4(v.xy*vec2(1./480.,-1./297.)*cam.z,v.z*.00065,w);
+ gl_Position=vec4(v.xy*projection*cam.z,v.z*.00065,w);
  worldPos=pos/960.;
  viewPos=v;
  tex=uv;shade=light<0.?light:light*(1.-max(v.z,0.)*.00034);
@@ -19222,6 +19630,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
  uniform sampler2D front, metal;
  uniform vec2 lighting;
  uniform vec3 spotlight;
+ uniform float spotRadius;
  uniform float searchFlash;
  uniform vec3 mechanismLights[4];
  varying vec2 tex;
@@ -19241,7 +19650,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
  vec3 cyanOffset=(worldPos-vec3(.83,.39,.39))*vec3(1.,1.3,1.);
  float amber=lighting.y/(1.+12.*dot(amberOffset,amberOffset));
  float cyan=1./(1.+23.*dot(cyanOffset,cyanOffset));
- vec2 spotOffset=(gl_FragCoord.xy-spotlight.xy)/146.;
+ vec2 spotOffset=(gl_FragCoord.xy-spotlight.xy)/spotRadius;
  float radius=length(spotOffset);
  float spot=spotlight.z*(1.-smoothstep(.26,1.,radius))/(1.+.8*radius*radius);
  // Les lampes éclairent les commandes sur le modèle, indépendamment du halo du joueur.
@@ -19315,6 +19724,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
   const uniform = (n) => gl.getUniformLocation(program, n);
+  const projection = uniform('projection'), spotRadius = uniform('spotRadius');
   const view = uniform('view'),
     cam = uniform('cam'), lighting = uniform('lighting'), spotlight = uniform('spotlight'), searchLight = uniform('searchFlash');
   gl.uniform3fv(uniform('mechanismLights[0]'),
@@ -19333,7 +19743,8 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
   const { atlas, paint, data, fixed, tendons } = makeHullModel();
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, (fixed + 4 * 16 * 2 * 36 + searchSwitches.length * 36 * 50) * 4, gl.DYNAMIC_DRAW);
+  const movingData = new Float32Array(4 * 16 * 2 * 36 + searchSwitches.length * 36 * 50);
+  gl.bufferData(gl.ARRAY_BUFFER, (fixed + movingData.length) * 4, gl.DYNAMIC_DRAW);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(data));
   for (let [n, size, offset] of [
     ['pos', 3, 0],
@@ -19349,7 +19760,17 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
     spotLevel += ((pointer ? 1 : 0) - spotLevel) * .22;
     if (pointer) [spotX, spotY] = pointer;
     gl.uniform1f(searchLight, 1-smoothHull((t-(orbit?.searchFlash ?? -10))/2.1));
-    gl.uniform3f(spotlight, spotX, 594 - spotY, spotLevel);
+    const w = world.width, height = world.height;
+    const density = mobile ? Math.min(.8, 1030 / Math.max(w,height)) : 1;
+    const rw = Math.round(w*density), rh = Math.round(height*density);
+    if (surface.width !== rw || surface.height !== rh) {
+      surface.width = rw;
+      surface.height = rh;
+      gl.viewport(0,0,rw,rh);
+    }
+    gl.uniform2f(projection,2/w,-2/height);
+    gl.uniform1f(spotRadius,146*density);
+    gl.uniform3f(spotlight, rw/2 + (spotX-480)*density, rh/2 + (297-spotY)*density, spotLevel);
     const c = Math.cos(a),
       s = Math.sin(a),
       h = Math.cos(b),
@@ -19359,10 +19780,12 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
     const lightFade = Math.max(0, Math.min(1, (f - .12) / .75));
     const amberPulse = .94 + .06 * Math.sin(t * 1.7);
     gl.uniform2f(lighting, lightFade, amberPulse);
-    if (last < 0 || Math.abs(t - last) > 0.064) {
+    if (last < 0 || Math.abs(t - last) > (mobile ? .10 : .064)) {
       paint(t);
       last = t;
-      for (let [i, img] of [world, atlas].entries()) {
+      for (let [i, img] of [hullFront, atlas].entries()) {
+        if (i === 0 && !orbit.frontDirty) continue;
+        if (i === 0) orbit.frontDirty = false;
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       }
@@ -19371,18 +19794,21 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     data.length = fixed;
     tendons();
-    gl.bufferSubData(gl.ARRAY_BUFFER, fixed * 4, new Float32Array(data.slice(fixed)));
+    for (let i=fixed; i<data.length; i++) movingData[i-fixed] = data[i];
+    gl.bufferSubData(gl.ARRAY_BUFFER, fixed*4, movingData.subarray(0,data.length-fixed));
     gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
     // Slow parallax in the shaft behind the hull.
     pen.fillStyle = '#08090e';
-    pen.fillRect(0, 0, 960, 594);
-    for (let j = 0; j < 12; j++) {
-      let x = Math.round((((j * 111 - a * 212) % 1332) + 1332) % 1332) - 193;
+    pen.save();
+    pen.translate(480-w/2,297-height/2);
+    pen.fillRect(0,0,w,height);
+    for (let j = 0; j < Math.ceil(w/111)+3; j++) {
+      let x = j*111 - ((a*212 % 111)+111)%111;
       pen.fillStyle = '#09090d';
-      pen.fillRect(x, 0, 43, 594);
+      pen.fillRect(x, 0, 43, height);
       pen.fillStyle = '#110e13';
-      pen.fillRect(x, 0, 3, 594);
-      for (let y = -180; y < 740; y += 154) {
+      pen.fillRect(x, 0, 3, height);
+      for (let y = -180; y < height+150; y += 154) {
         let u = y + Math.round(b * 88);
         pen.fillStyle = '#130f14';
         pen.fillRect(x - 4, u, 51, 7);
@@ -19403,12 +19829,13 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
       }
     }
     for (let j = 0; j < 118; j++) {
-      let x = Math.floor((((j * 337 - a * 319 + 12 * Math.sin(t * 0.5 + j)) % 960) + 960) % 960);
-      let y = Math.floor((((j * 83 - t * (5 + (j % 21)) + b * 137) % 594) + 594) % 594);
+      let x = Math.floor((((j * 337 - a * 319 + 12 * Math.sin(t * 0.5 + j)) % w) + w) % w);
+      let y = Math.floor((((j * 83 - t * (5 + (j % 21)) + b * 137) % height) + height) % height);
       pen.fillStyle = j % 5 ? '#41302a' : '#95533b';
       pen.fillRect(x, y, 2, 2);
     }
-    pen.drawImage(surface, 0, 0);
+    pen.drawImage(surface, 0, 0, w, height);
+    pen.restore();
   };
 }
 // The reveal and the escape use the same vertices, material atlas and tendons.
@@ -19836,6 +20263,50 @@ const smoothHull = (x) => {
   x = hullUnit(x);
   return x * x * (3 - 2 * x);
 };
+// La façade reste au format d'origine. Le champ 3D s'étend sur les côtés.
+const hullFront = document.createElement('canvas');
+hullFront.width = 960;
+hullFront.height = 594;
+const hullFrontPen = hullFront.getContext('2d',{alpha:false});
+function fitHull() {
+  const full = !!orbit && !['inside','pull'].includes(orbit.mode);
+  const was = document.body.classList.contains('hull');
+  if (!full && !was) return;
+  if (full !== was) document.body.classList.toggle('hull',full);
+  const ratio = full ? innerWidth / Math.max(1,innerHeight) : 960/594;
+  const w = Math.round(Math.max(960,594*ratio));
+  const h = Math.round(Math.max(594,960/ratio));
+  if (world.width !== w || world.height !== h) {
+    world.width = w;
+    world.height = h;
+    pen.imageSmoothingEnabled = false;
+  }
+}
+function drawHullQuake(o) {
+  const t = o.t;
+  if (t >= o.nextFall) {
+    o.nextFall += 1.17;
+    haptic([82,42,128,64,75]);
+    if (sound && fxAudio?.state === 'running') {
+      workshopVoice(soundOutput(fxAudio),'forestCollapse',.62+.07*t,.38);
+      workshopVoice(soundOutput(fxAudio),'press',.5+.06*t,.32);
+    }
+  }
+  const shake = (4 + 7*Math.sin(t*5)**2) * Math.min(1,t*5);
+  pen.drawImage(world,Math.round(shake*Math.sin(t*88))-12,Math.round(shake*Math.cos(t*57))-12,984,618);
+  for (let i=0;i<130;i++) {
+    const age = (t*(.68+i%7*.07)+i*.419)%1;
+    const x = Math.round((i*137+age*Math.sin(i)*66+960)%960);
+    const y = Math.round(age*age*640);
+    const r = 2+i%8;
+    pen.fillStyle = i%3 ? '#211e23' : '#655044';
+    pen.fillRect(x,y,r,r+2);
+    pen.fillStyle = i%4 ? '#ba885f' : '#ffe4a8';
+    pen.fillRect(x,y,r,1);
+  }
+  pen.fillStyle = 'rgba(255,244,207,'+smoothHull((t-4.77)/.23)+')';
+  pen.fillRect(0,0,960,594);
+}
 function openHull() {
   if (paused || devMode || fly || grip || !wide || !unlockedHull()) return;
   if (orbit) {
@@ -19859,7 +20330,12 @@ function openHull() {
   if (!reduced) lens.anim.d = lens.z > 0.34 ? (net.exterior ? 0.54 : 1.65) : 0.01;
   orbit = { a: 0, b: 0, z: 1, t: 0, mode: 'pull', points: new Map(), reduced, firstReveal: !net.exterior };
   if (net.exterior) clank(127, 0.32);
-  else clank(83, 2.1);
+  else if (!reduced) {
+    orbit.quake = lens.anim;
+    orbit.nextFall = 0;
+    lens.anim = null;
+    hullRumble();
+  }
 }
 function closeHull(id) {
   const o = orbit;
@@ -19914,7 +20390,23 @@ function drawHull(dt) {
   if (!sound || paused) o.rumble?.disconnect();
   o.t += paused ? 0 : dt;
   if (o.mode === 'pull') {
-    if (lens.anim) return;
+    if (o.quake) {
+      drawHullQuake(o);
+      if (o.t >= 5) {
+        lens.anim = o.quake;
+        o.quake = null;
+        o.t = 0;
+        haptic(165);
+      }
+      return;
+    }
+    if (o.firstReveal && o.t < .65) {
+      pen.fillStyle = 'rgba(255,244,207,'+(1-smoothHull(o.t/.65))+')';
+      pen.fillRect(0,0,960,594);
+    }
+    if (lens.anim || (o.firstReveal && !o.reduced && o.t < .65)) return;
+    hullFrontPen.drawImage(world,0,0);
+    o.frontDirty = true;
     o.t = 0;
     if (net.exterior) o.mode = 'resume';
     else {
@@ -19984,7 +20476,14 @@ function drawHull(dt) {
       }
     }
   }
+  fitHull();
   pen.save();
+  pen.translate((world.width-960)/2,(world.height-594)/2);
+  if (o.f < .25) {
+    pen.fillStyle = '#08090e';
+    pen.fillRect(480-world.width/2,297-world.height/2,world.width,world.height);
+    pen.drawImage(hullFront,0,0);
+  }
   pen.globalAlpha = smoothHull(o.f * 4);
   if (!paused && o.mode === 'free') {
     resetSearchLocks(o);
@@ -20018,8 +20517,17 @@ function drawHull(dt) {
   if (!net.awakening?.walk) pupilPath(o, paused ? 0 : dt);
   if (o.mode === 'inside') innerRoom(pen, roomTime, o);
   else {
-    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.pupilGrip ? hullProject(o,[624,275,528]) : o.lightPointer);
+    hullDraw(o.a, o.b, o.z, o.f, roomTime, o.pupilGrip || (o.touch && o.tool?.ring != null) ? hullProject(o,[624,275,528]) : o.lightPointer);
     drawPupil(o);
+    if (o.touchSwitch != null) {
+      const [x,y] = hullProject(o,searchPositions()[o.touchSwitch].at);
+      const r = 30*world.width/world.clientWidth;
+      pen.beginPath();
+      pen.arc(x,y,r+3*Math.sin(roomTime*9),0,Math.PI*2);
+      pen.lineWidth = 3;
+      pen.strokeStyle = '#baffc4';
+      pen.stroke();
+    }
     if (!o.reduced) drawHatchBurst(o,pen);
   }
   pen.restore();
@@ -20090,6 +20598,19 @@ function screenGesture(e, o, x, y) {
   } else if (e.type === 'pointercancel' || e.type === 'pointerup') pts.delete(e.pointerId);
   return false;
 }
+function touchSearch(o,x,y) {
+  if (searchReady() || o.searchReject != null || o.pinchActive) return null;
+  let index = null, best = (o.touchSwitch != null ? 28 : 19)*world.width/world.clientWidth;
+  for (const [i,part] of searchPositions().entries()) {
+    if (searchState()[i]) continue;
+    const center = hullProject(o,part.at);
+    if (!switchUV(o,part,...center)) continue;
+    const distance = Math.hypot(center[0]-x,center[1]-y);
+    if (distance < best) { best=distance; index=i; }
+  }
+  if (index != null && o.touchSwitch !== index) haptic(23);
+  return index;
+}
 function hullInput(e) {
   let o = orbit;
   if (!o || e.target !== world) return;
@@ -20097,8 +20618,8 @@ function hullInput(e) {
   e.stopImmediatePropagation();
   if (paused || devMode || !['free', 'inside'].includes(o.mode)) return;
   let r = world.getBoundingClientRect(),
-    x = ((e.clientX - r.left) * 960) / r.width,
-    y = ((e.clientY - r.top) * 594) / r.height;
+    x = 480 + ((e.clientX-r.left)/r.width-.5) * (inEye() ? 960 : world.width),
+    y = 297 + ((e.clientY-r.top)/r.height-.5) * (inEye() ? 594 : world.height);
   if (o.mode === 'free') {
     if (e.type === 'pointerdown' || e.type === 'pointermove') o.lightPointer = [x, y];
     if (e.type === 'pointerleave' || e.type === 'pointercancel' ||
@@ -20127,6 +20648,9 @@ function hullInput(e) {
     world.setPointerCapture(id);
     pts.set(id, [x, y]);
     o.start = [x, y];
+    o.touch = e.pointerType === 'touch';
+    o.pinchActive = pts.size > 1;
+    o.touchSwitch = null;
     o.drag = pts.size > 1;
     if (pts.size === 2) {
       o.pinchStart = o.z;
@@ -20135,8 +20659,10 @@ function hullInput(e) {
     o.tool = null;
     o.pupilGrip = !o.drag && !net.awakening?.walk && !retina().entered &&
       eyePose(o).open && eyePose(o).back > .72 && opticalPath(o).aligned &&
-      Math.hypot(...pupilPoint(o,x,y)) < 46;
-    if (!net.awakening?.walk && !o.drag && !catchSearchSwitch(o,x,y) &&
+      (o.touch || Math.hypot(...pupilPoint(o,x,y)) < 46);
+    if (o.touch && !o.drag && !net.awakening?.walk) o.touchSwitch = touchSearch(o,x,y);
+    if (!net.awakening?.walk && !o.drag && !o.pupilGrip &&
+        !(o.touch ? o.touchSwitch != null : catchSearchSwitch(o,x,y)) &&
         eyePose(o).back > -.12 && !catchMirror(o,x,y)) catchTendon(o,x,y);
     world.style.cursor = 'grabbing';
     return;
@@ -20153,11 +20679,14 @@ function hullInput(e) {
     let [a, b] = pts.get(id);
     if (pts.size === 1) {
       if (Math.hypot(x - o.start[0], y - o.start[1]) > 6) o.drag = true;
-      if (o.tool?.switchIndex != null) slideSearchSwitch(o,x,y);
+      if (o.touch && !o.tool && !net.awakening?.walk)
+        o.touchSwitch = touchSearch(o,x,y);
+      if (o.touchSwitch != null) o.lightPointer = hullProject(o,searchPositions()[o.touchSwitch].at);
+      else if (o.tool?.switchIndex != null) slideSearchSwitch(o,x,y);
       else if (o.tool?.ring != null) turnMirror(o,x,y);
       else if (o.tool) pullTendon(o, x, y);
       else if (o.drag) {
-        const speed = o.pupilGrip ? -.0035 : .006;
+        const speed = o.pupilGrip ? (o.touch ? -.0027 : -.0035) : .006;
         o.a += (x - a) * speed;
         o.b = Math.max(-1.48, Math.min(1.48, o.b - (y - b) * speed));
       }
@@ -20174,6 +20703,12 @@ function hullInput(e) {
     pts.set(id, [x, y]);
   } else {
     pts.delete(id);
+    if (o.touchSwitch != null) {
+      if (e.type === 'pointerup' && touchSearch(o,x,y) === o.touchSwitch)
+        activateSearchSwitch(o,o.touchSwitch);
+      o.touchSwitch = null;
+      o.drag = true;
+    }
     o.pupilGrip = false;
     world.style.cursor = 'grab';
     if (!o.drag && !o.tool && e.type === 'pointerup') {
@@ -20279,6 +20814,10 @@ field.addEventListener(
 );
 function interruptTouch() {
   orbit?.points.clear();
+  if (orbit) {
+    orbit.tool = orbit.touchSwitch = orbit.lightPointer = null;
+    orbit.pupilGrip = false;
+  }
   clearHands();
   forgetFirst();
   fingers.clear();
@@ -20294,10 +20833,45 @@ window.addEventListener('resize', () => {
 function fullState() {
   return document.fullscreenElement || document.webkitFullscreenElement;
 }
+const mobileScreen = matchMedia('(any-pointer: coarse)');
+const installedGame = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
+const immersive = () => !!fullState() || installedGame.matches || !!navigator.standalone;
+let wakeToken, requestingWake = false;
+async function syncWake() {
+  const needed = () => mobileScreen.matches && immersive() && !document.hidden;
+  if (!needed()) {
+    const old = wakeToken;
+    wakeToken = null;
+    await old?.release().catch(() => {});
+  } else if (navigator.wakeLock && !wakeToken && !requestingWake) {
+    requestingWake = true;
+    try {
+      const token = await navigator.wakeLock.request('screen');
+      token.addEventListener('release', () => { if (wakeToken === token) wakeToken = null; });
+      if (needed()) wakeToken = token;
+      else await token.release();
+    } catch {} finally { requestingWake = false; }
+  }
+}
+function haptic(pattern = 18) {
+  if (mobileScreen.matches && !document.hidden && !booting && navigator.vibrate)
+    navigator.vibrate(pattern);
+}
+document.addEventListener('visibilitychange', syncWake);
+installedGame.addEventListener('change', fullLabel);
+$('fullTip').hidden = !mobileScreen.matches || immersive();
+setTimeout(() => { $('fullTip').hidden = true; }, 7000);
+document.addEventListener('pointerdown', e => {
+  if (!$('fullTip').contains(e.target)) $('fullTip').hidden = true;
+}, true);
+syncWake();
 function fullLabel() {
+  if (immersive()) $('fullTip').hidden = true;
+  syncWake();
   $('full').textContent = fullState() ? '↙ Quitter' : '⛶ Plein écran';
 }
 async function fullGame() {
+  $('fullTip').hidden = true;
   const root = document.documentElement;
   try {
     if (fullState()) {

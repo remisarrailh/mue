@@ -88,7 +88,12 @@ function slideSearchSwitch(o,x,y) {
   if(!uv)return;
   handle.travel=hullUnit((uv[0]-handle.start)/16)*16;
   if(handle.travel<16)return;
+  activateSearchSwitch(o,i);
+}
+function activateSearchSwitch(o,i) {
+  if (searchState()[i] || o.searchReject != null) return;
   searchState()[i]=true;
+  haptic(searchReady() ? [50,65,50,65,140] : 48);
   if(sound && fxAudio)workshopVoice(soundOutput(fxAudio),'latch',.82+i*.08,.16);
   if (searchReady()) {
     o.searchComplete = roomTime;
@@ -109,6 +114,7 @@ function resetSearchLocks(o) {
   const pulledBack = Math.max(.36, Math.min(.60, o.z * .72));
   if (o.reduced) o.z = pulledBack;
   else o.searchRecoil = { from: o.z, to: pulledBack };
+  haptic([130,50,175,40,90]);
   playLatchCollapse();
   write();
 }
@@ -278,6 +284,7 @@ function pullTendon(o, x, y) {
   }
   if (m.q === 1) {
     o.latchImpact = roomTime;
+    haptic(70);
     retina().locks[m.i] = true;
     if (sound && fxAudio?.state === 'running') {
       const t = fxAudio.currentTime, bus = soundOutput(fxAudio);
@@ -327,8 +334,9 @@ function catchMirror(o, x, y) {
   if (lens.solved || lens.angles.every((a,i) => a === lens.sockets[i])) return false;
   const [u,v] = pupilPoint(o,x,y);
   const r = Math.hypot(u,v);
-  if (r < 19 || r > 88) return false;
-  const i = mirrorRadii.findIndex(radius => r >= radius - 10.5);
+  if (r < 19 || r > (o.touch ? 106 : 88)) return false;
+  const i = o.touch ? lens.angles.findIndex((a,j)=>a!==lens.sockets[j])
+    : mirrorRadii.findIndex(radius => r >= radius - 10.5);
   if (i < 0 || lens.angles[i] === lens.sockets[i]) return false;
   o.tool = {ring:i, angle:Math.atan2(v,u)};
   return true;
@@ -342,12 +350,13 @@ function turnMirror(o,x,y) {
   lens.angles[i] += mirrorError(angle,o.tool.angle);
   o.tool.angle = angle;
   const powered = lens.angles.slice(0,i).every((a,j) => a === lens.sockets[j]) && opticalPath(o).light > .1;
-  if (Math.abs(mirrorError(lens.angles[i],lens.sockets[i])) < .14) {
+  if (Math.abs(mirrorError(lens.angles[i],lens.sockets[i])) < (o.touch ? .23 : .14)) {
     if (!powered) {
       lens.angles[i] = lens.sockets[i] + .38;
       return;
     }
     lens.angles[i] = lens.sockets[i];
+    haptic(32);
     if (lens.angles.every((a,j) => a === lens.sockets[j])) o.pupilReveal = roomTime;
     if (sound && fxAudio) workshopVoice(soundOutput(fxAudio),'latch',.82+i*.16,.13);
     write();
@@ -355,13 +364,13 @@ function turnMirror(o,x,y) {
 }
 function opticalPath(o) {
   const lens = pupilOptics(), pose = eyePose(o);
-  const ray = o.pupilGrip ? hullProject(o,[624,275,528]) :
+  const ray = o.pupilGrip || o.tool?.ring != null && o.touch ? hullProject(o,[624,275,528]) :
     o.lightPointer || (roomTime < o.afterglow ? o.lastLight : null);
   const [u,v] = ray ? pupilPoint(o,...ray) : [999,999];
   const dx = pose.dx-lens.yaw, dy = pose.dy-lens.pitch;
   const aligned = lens.angles.every((a,i) => a === lens.sockets[i]);
   return {ray,dx,dy,aligned,light:hullUnit((145-Math.hypot(u,v))/65),
-    focused:!!(o.pupilGrip || o.lightPointer) && Math.hypot(u,v)<52 && Math.hypot(dx,dy)<.10};
+    focused:!!(o.pupilGrip || o.lightPointer) && Math.hypot(u,v)<52 && Math.hypot(dx,dy)<(o.touch ? .135 : .10)};
 }
 function drawMirrors(o,p,project) {
   const lens = pupilOptics(), beam = opticalPath(o);
@@ -394,11 +403,14 @@ function drawMirrors(o,p,project) {
     stroke(ring,'#845438',18);
     stroke(ring,'#34252a',15);
     stroke(ring,'#604339',9);
+    const next = !locked && lens.angles.slice(0,i).every((a,j)=>a===lens.sockets[j]);
+    if (next) stroke(ring,'rgba(255,195,99,'+(.35+.22*Math.sin(roomTime*5))+')',4);
     for(let j=0;j<24;j++){
       const b=a+j*Math.PI/12;
       stroke([polar(r-6,b),polar(r+6,b)],j%3?'#261c22':'#b38b60',2);
     }
     const mirror=polar(r,a), socket=polar(r,target);
+    if (next) dot(socket,10+2*Math.sin(roomTime*5),'#ffdf95');
     dot(socket,9,'#171015');
     dot(socket,6,'#eb9d45');
     dot(socket,4,'#291618');
@@ -427,12 +439,12 @@ function drawMirrors(o,p,project) {
     shadow.addColorStop(.58, 'rgba(0,0,0,.48)');
     shadow.addColorStop(1, 'rgba(0,0,0,.86)');
     p.fillStyle = shadow;
-  } else p.fillStyle = 'rgba(0,0,0,.86)';
+  } else p.fillStyle = o.touch || mobileScreen.matches ? 'rgba(0,0,0,.38)' : 'rgba(0,0,0,.78)';
   p.fillRect(0,0,960,594);
 
   if (beam.aligned) {
     p.fillStyle = 'rgba(0,0,0,.60)';
-    p.fillRect(0,0,960,594);
+    p.fillRect(480-world.width/2,297-world.height/2,world.width,world.height);
     // Une fois les miroirs verrouillés, la vitre centrale prend le relais.
     const pulse = .74 + .26*Math.sin(roomTime*(5+reaction*16));
     const rim = Array.from({length:49},(_,j)=>polar(17,j*Math.PI/24));
@@ -459,7 +471,12 @@ function drawMirrors(o,p,project) {
     const error = Math.hypot(beam.dx, beam.dy);
     const travel = 30 / Math.sqrt(.12 + error * error);
     const reflection = project(beam.dx * travel, beam.dy * travel, 0);
-    const intensity = .45 + beam.light * (.25 + .30 * proximity);
+    const intensity = .65 + beam.light * (.1 + .25 * proximity);
+    stroke([center,reflection],'rgba(255,194,88,.75)',2);
+    if (o.align > 0) {
+      const arc = Array.from({length:49},(_,j)=>polar(17,j*Math.PI/24*o.align-Math.PI/2));
+      stroke(arc,'#89ffe1',5);
+    }
     p.save();
     p.globalAlpha *= intensity;
     p.shadowColor = '#ffc66e';
@@ -515,10 +532,15 @@ function pupilPath(o, dt) {
     o.align = 0;
     return;
   }
+  if (o.touch && !o.opticsClose && !o.points.size && pose.back > .93 && !retina().entered) {
+    if (o.z < 1.15 && !o.reduced) o.z += Math.min(1.15-o.z,dt*.8);
+    else o.opticsClose = true;
+  }
   if (!retina().entered && !pupilOptics().solved) {
     const beam = opticalPath(o);
     o.align = hullUnit((o.align || 0) + dt*(beam.aligned && beam.focused && !o.tool ? 1.65 : -3));
     if (o.align < 1) return;
+    haptic([60,60,130]);
     o.points.clear();
     o.pupilGrip = false;
     pupilOptics().solved = true;
@@ -614,7 +636,7 @@ function drawPupil(o, p = pen, aperture = null) {
     p.translate(X, Y);
     p.scale(frameScale, frameScale);
     p.translate(-cx, -cy);
-    p.drawImage(world, 0, 0);
+    p.drawImage(world,480-world.width/2,297-world.height/2);
     p.restore();
     p.save();
   }
@@ -624,7 +646,7 @@ function drawPupil(o, p = pen, aperture = null) {
     p.clip();
   }
   p.fillStyle = '#07060b';
-  p.fillRect(0, 0, 960, 594);
+  p.fillRect(480-world.width/2,297-world.height/2,world.width,world.height);
   if (opticsVisible) {
     drawMirrors(o,p,project);
     p.restore();

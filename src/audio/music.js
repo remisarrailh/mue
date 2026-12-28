@@ -78,9 +78,10 @@ const liveMachineMotifs = [...machineMotifs];
 
 function hullMusicBlend() {
   if (!orbit || !['pull', 'turn', 'resume', 'return', 'free'].includes(orbit.mode)) return 0;
-  if (orbit.firstReveal && orbit.mode === 'pull') return .18;
+  if (orbit.firstReveal && orbit.mode === 'pull')
+    return orbit.quake ? .18 + .62*smoothHull(orbit.t/5) : .8;
   if (orbit.firstReveal && orbit.mode === 'turn')
-    return .18 + .82 * Math.min(1, orbit.t / 4.5);
+    return .8 + .2 * Math.min(1, orbit.t / 4.5);
   return Math.max(0, Math.min(1, orbit.f || 0));
 }
 

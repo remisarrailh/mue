@@ -518,7 +518,8 @@ function projectionTick(o, dt) {
     o.projected = true;
     clank(318, .55);
     score(4, 3);
-    if (lens.target === -1) look(4);
+    if (!net.exterior) openHull();
+    else if (lens.target === -1) look(4);
     dirty = true;
     write();
   }

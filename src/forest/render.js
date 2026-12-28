@@ -47,20 +47,24 @@ function drawGroveStone(g,x,y,roll) {
     const light=Math.max(0,(-.42*normal[0]-.67*normal[1]+.58*normal[2])/Math.hypot(...normal));
     facets.push({a,b,d,depth:center[2],light,index});
   }
-  const color=(shade)=>'rgb('+[shade+7,shade+9,shade+3].map(Math.round).join(',')+')';
+  // Rasterisation par lignes entières pour garder des arêtes nettes en rotation.
+  if (x < -22 || x > 342) return;
+  const rockPalette = ['#263334','#3b4441','#515952','#6c7163','#8c8f76','#aeb093','#d9cf9f'];
+  const color = shade => rockPalette[Math.max(0,Math.min(6,Math.floor((shade-20)/24)))];
+  x = Math.round(x);
+  y = Math.round(y);
   for(const {a,b,d,light,index} of facets.sort((p,q)=>p.depth-q.depth)){
     const mineral=Math.sin(index*12.69)*9;
     const shade=51+93*light+mineral;
-    g.beginPath();
-    g.moveTo(x+a[0]*14,y+a[1]*14);
-    g.lineTo(x+b[0]*14,y+b[1]*14);
-    g.lineTo(x+d[0]*14,y+d[1]*14);
-    g.closePath();
+    const triangle=[a,b,d].map(([u,v])=>[Math.round(u*14),Math.round(v*14)]);
+    const [top,mid,base]=triangle.sort((a,b)=>a[1]-b[1]);
+    const edge=(u,v,j)=>u[0]+(v[0]-u[0])*(j-u[1])/(v[1]-u[1] || 1);
     g.fillStyle=color(shade);
-    g.fill();
-    g.strokeStyle=g.fillStyle;
-    g.lineWidth=.55;
-    g.stroke();
+    for(let row=top[1];row<=base[1];row++){
+      const left=Math.round(edge(top,base,row));
+      const right=Math.round(row<mid[1] ? edge(top,mid,row) : edge(mid,base,row));
+      g.fillRect(x+Math.min(left,right),y+row,Math.abs(right-left)+1,1);
+    }
     if(index%3) {
       const u=.18+(.76+.18*Math.sin(index*3.61))*.28;
       const v=.21+.13*Math.cos(index*6.37);
@@ -149,6 +153,12 @@ function drawForest(g, t, preview = false) {
   if (!grove().dark) {
     oval(203, 63, 29, 29, '#e1f4bd');
     oval(203, 63, 24, 24, sun);
+  } else {
+    for (let i=0;i<48;i++) r((i*71)%320,(i*73)%105,1,1,'#e0f6ff');
+    const mx = Math.round(213-cam*.027);
+    oval(mx,59,19,19,'#c3efdc');
+    oval(mx,59,16,16,'#fff6bb');
+    oval(mx+7,53,14,14,'#72c7bf');
   }
   for (let j = 0; j < 3; j++) {
     let col = ['#9ed8b2', '#67b9a2', '#368d81'][j];
@@ -206,15 +216,24 @@ function drawForest(g, t, preview = false) {
     D = v.dark,
     active = (id) => (id === 'cap' ? v.cap : v.loan === id);
   let water = 690 - cam;
-  r(water, 168, 164, 30, '#165266');
-  for (let j = 0; j < 20; j++)
-    r(
-      water + ((j * 33 + t * 10) % 148),
-      169 + ((j * 7) % 27),
-      8 + (j % 8),
-      1,
-      j % 3 ? '#388e95' : '#83d1be',
-    );
+  if (water < 320 && water > -164) {
+    for (let j=0;j<164;j++) {
+      const w = Math.sin(j*.14-t*3)+.58*Math.sin(j*.37+t*4);
+      const top = 168+Math.round(w);
+      const swell = Math.round(4+Math.sin(j*.21-t*4)*1.6);
+      r(water+j,top,1,199-top,'#143e58');
+      r(water+j,top,1,16+swell+w*2,'#19596a');
+      r(water+j,top,1,swell+2,'#288493');
+      r(water+j,top,1,w<-.6?2:1,w<-.6?'#c2ffdf':'#62cfc0');
+    }
+    for (let j=0;j<39;j++) {
+      const p=(j*.618+t*(.21+j%4*.04))%1;
+      const a=water+3+(j*19+Math.sin(j*6+p*4)*2+158)%158;
+      const b=195-p*23;
+      oval(a,b,j%3===0?2:1,1,'#227286');
+      r(a-1,b-1,1,1,p>.75?'#a1edda':'#429baf');
+    }
+  }
   if (cam > 690) {
     let a = 1300 - cam,
       y = 107 + (v.awake ? Math.sin(t * 1.7) * 3 : 0);
@@ -470,15 +489,21 @@ function drawForest(g, t, preview = false) {
   if (D) sleepMark(snail + 17, 137);
   if (v.cargo) spark(snail, 134);
   for (let X of [921, 1031]) {
-    let x = X - cam;
-    r(x - 2, 145, 4, 26, '#664734');
-    oval(x, 144, 15, 5, '#633730');
-    for (let j = -2; j < 3; j++) stroke(x + j * 5, 145, x + j * 5 + 5, 141, 2, '#d99b59');
+    const perch = X===921 ? 144 : baitHeight+8;
+    const px = X-cam;
+    stroke(px,171,px,perch,5,'#47342b');
+    stroke(px-1,168,px-1,perch,2,'#986637');
+    for (const dir of [-1,1]) {
+      stroke(px,perch+15,px+dir*11,perch+2,3,'#664734');
+      if (X!==921) oval(px+dir*5,perch+29+dir*6,5,2,'#77ae51');
+    }
+    oval(px,perch,15,5,'#633730');
+    for (let j=-2;j<3;j++) stroke(px+j*5,perch+1,px+j*5+5,perch-3,2,'#d99b59');
   }
   let f = (v.flight || 0) / 3.2,
     u = Math.sin(Math.PI * f);
   let bx = 921 - cam + (v.delivery ? 110 : -149) * u,
-    by = 133 - (v.delivery ? 0 : 91) * u - 28 * Math.sin(f * 2 * Math.PI) ** 2 - Math.sin(t * 5) * 1.5;
+    by = 133 - (v.delivery ? 141-baitHeight : 91) * u - 28 * Math.sin(f * 2 * Math.PI) ** 2 - Math.sin(t * 5) * 1.5;
   oval(bx, by, 10, 8, '#452c3c');
   oval(bx, by + 2, 7, 5, '#e56b3f');
   let wing = v.flight ? Math.sin(t * 24) * 9 : 2;
@@ -488,7 +513,7 @@ function drawForest(g, t, preview = false) {
   if (v.flight && (!v.delivery || f < 0.5)) spark(bx, by + 8);
   if (D) sleepMark(bx + 9, by - 12);
   if (v.bait || (v.flight && v.delivery && f >= 0.5)) {
-    spark(1031 - cam, 136);
+    spark(1031 - cam, baitHeight);
   }
   let frog = 1064 - cam;
   oval(frog, 165, 15, 7, '#224538');
@@ -503,7 +528,7 @@ function drawForest(g, t, preview = false) {
   if (!v.cleared) {
     let swarm = v.swarm - cam,
       near = hullUnit((1131 - v.swarm) / 100),
-      Y = 117 + 18 * near;
+      Y = 117 + (baitHeight-117)*near;
     for (let i = 0; i < 23; i++) {
       let x = swarm + Math.sin(t * 3 + i * 8) * (12 + 17 * Math.sin(near * Math.PI)),
         y = Y + Math.sin(t * 7 + i) * (45 - 32 * near);
@@ -512,7 +537,7 @@ function drawForest(g, t, preview = false) {
       r(x - 2, y - 2, 4, 2, D ? '#ffd84a' : '#d18b4d');
     }
 
-    if (v.feast) stroke(frog - 5, 161, swarm, 133 + Math.sin(t * 27) * 10, 2, '#ff7388');
+    if (v.feast) stroke(frog - 5, 161, swarm, Y + Math.sin(t * 27) * 10, 2, '#ff7388');
     else if (v.frog && Math.sin(t * 4) > 0.4)
       stroke(frog, 162, frog + Math.sign(swarm - frog) * 23, 143, 2, '#f25875');
   }
@@ -548,17 +573,12 @@ function drawForest(g, t, preview = false) {
   if (D) {
     g.fillStyle = 'rgba(12,13,64,.55)';
     g.fillRect(0, 0, 320, 198);
-    for (let i = 0; i < 48; i++) r((i * 71) % 320, (i * 73) % 105, 1, 1, '#c9eeff');
-    if (cam < 825) {
-      oval(202, 60, 15, 15, '#ffe9b5');
-      oval(209, 54, 13, 13, '#385773');
-    }
     if (v.bait) {
       let x = 1031 - cam;
       g.globalAlpha = 0.18;
-      oval(x, 136, 18 + Math.round(2 * Math.sin(t * 5)), 16, '#ffc252');
+      oval(x, baitHeight, 18 + Math.round(2 * Math.sin(t * 5)), 16, '#ffc252');
       g.globalAlpha = 1;
-      spark(x, 136);
+      spark(x, baitHeight);
     }
     if (v.frog) spark(frog, 166);
     for (let i = 0; i < 7; i++) r(cap - 15 + i * 5, cy, 3, 2, '#99ffff');
@@ -590,6 +610,17 @@ function drawForest(g, t, preview = false) {
       stroke(a, y + 5, a + 5, y, 2, '#ffb34e');
     }
   }
+  if (h.splash && t-h.splash.t < .84) {
+    const age=t-h.splash.t, sx=h.splash.x-cam;
+    g.globalAlpha = 1-age/.84;
+    for (let j=0;j<24;j++) {
+      const fx=(j%2 ? 1 : -1)*(10+j*1.94);
+      const fy=age*(58+j%7*17)-age*age*213;
+      if (fy>0) oval(sx+fx*age,170-fy,1+j%2,1+j%3,j%3 ? '#70d4d7' : '#dcfff2');
+    }
+    for (const side of [-1,1]) r(sx+side*age*42-6,172,12,2,'#aeffef');
+    g.globalAlpha=1;
+  }
   // Jointed stride, trailing scarf, ivory mask.
   let x = Math.round(h.x - cam),
     y = Math.round(h.y),
@@ -606,6 +637,21 @@ function drawForest(g, t, preview = false) {
   r(x - 4 + d, y - 22, 9, 8, '#fff5c3');
   r(x - 2 + d * 2, y - 20, 1, 4, dark);
   r(x + 2 + d * 2, y - 20, 1, 4, dark);
+  if (h.wetAt != null && t-h.wetAt < 4.2) {
+    const age=t-h.wetAt;
+    g.globalAlpha = Math.min(1,4.2-age);
+    r(x-5,y-13,11,3,'#754253');
+    r(x-4,y-10,8,6,'#174252');
+    r(x-3,y-9,1,4,'#67b6c0');
+    r(x-5,y-23,9,1,'#8bd2d3');
+    r(x-4,y-22,1,7,'#92cacc');
+    for(let j=0;j<9;j++){
+      const k=(age*1.8+j*.174)%1;
+      const dx=(j%2?1:-1)*(3+j%3+k*3);
+      r(x+dx,y-20+k*k*23,j%3 ? 1 : 2,2,j%2?'#8fdfee':'#d7ffec');
+    }
+    g.globalAlpha=1;
+  }
   for (let i = 0; i < 31; i++) {
     let X = (i * 127 + Math.sin(i + t * 0.58) * 6) % 320,
       Y = 165 - ((i * 61 + t * 4) % 156);
@@ -687,7 +733,24 @@ function drawForest(g, t, preview = false) {
           [153, 122, 87][i] * (1 - k) + 12 * k,
         );
     }
-    for (let j = 0; j < 90; j++) r((j * 193) % 320, (j * 83 + worldClock * 34) % 198, 2, 3, lime);
+    const age = 4-h.roar;
+    const glow = g.createRadialGradient(trunk,66,2,trunk,66,134);
+    glow.addColorStop(0,'#fffaaf');
+    glow.addColorStop(.4,'#e8ee597f');
+    glow.addColorStop(1,'#97ff7900');
+    g.globalAlpha = Math.min(1,h.roar)*(.62+.16*Math.sin(t*9));
+    r(trunk-135,-69,270,270,glow);
+    for (let j=0;j<108;j++) {
+      const p=age*.48-j%9*.105;
+      if (p<0 || p>1) continue;
+      const angle=j*2.39996+p*.8;
+      const spread=(1-(1-p)**3)*(68+j%5*20);
+      const u=trunk+spread*Math.cos(angle), b=66+spread*Math.sin(angle)+p*p*57;
+      g.globalAlpha = 1-p*p;
+      oval(u,b,2+j%3,1,j%2 ? lime : '#f7be4f');
+      r(u-1,b-1,2,1,sun);
+    }
+    g.globalAlpha=1;
   }
   if (!showPads) return;
   for (let [x, k] of [
