@@ -105,6 +105,7 @@ function endFrame(dt) {
 
 let carriedBagStamp = '';
 let selectedTool = null, spongeStroke = null;
+const sideInventory = matchMedia('(orientation: landscape) and (any-pointer: coarse) and (min-aspect-ratio: 16/9)');
 const inventoryKinds = ['driver', 'poker', 'tape', 'sponge'];
 function toolIcon(kind) {
   const icon = document.createElement('canvas');
@@ -118,8 +119,10 @@ function collectIcon(kind, cv, a, b, height = 198) {
   const from = cv.getBoundingClientRect();
   const to = $('carriedTools').getBoundingClientRect();
   const icon = toolIcon(kind);
-  icon.style.left = to.left + (inventoryKinds.indexOf(kind) + .5) * to.height + 'px';
-  icon.style.top = to.top + to.height / 2 + 'px';
+  const slot = inventoryKinds.indexOf(kind) + .5;
+  const vertical = sideInventory.matches;
+  icon.style.left = to.left + (vertical ? to.width / 2 : slot * to.height) + 'px';
+  icon.style.top = to.top + (vertical ? slot * to.width : to.height / 2) + 'px';
   icon.animate([
     {left: from.left + a * from.width / cv.width + 'px', top: from.top + b * from.height / height + 'px'},
     {filter: 'drop-shadow(0 0 10px #ffc86a)', offset: .8},
@@ -129,7 +132,10 @@ function collectIcon(kind, cv, a, b, height = 198) {
 function selectTool(e) {
   if (e.button || paused || fly || devMode || spongeStroke) return;
   const bounds = e.currentTarget.getBoundingClientRect();
-  const kind = inventoryKinds[Math.floor((e.clientX - bounds.left) / bounds.height)];
+  const slot = sideInventory.matches
+    ? (e.clientY - bounds.top) / bounds.width
+    : (e.clientX - bounds.left) / bounds.height;
+  const kind = inventoryKinds[Math.floor(slot)];
   const owned = kind === 'sponge' ? net.forge?.nerve?.clothTaken : net.tools[kind];
   selectedTool = owned && selectedTool !== kind ? kind : null;
   clank(selectedTool ? 230 : 130, .12);
@@ -215,11 +221,14 @@ function updateCarriedBag() {
   const sponge = !!net.forge?.nerve?.clothTaken;
   const owned = {...net.tools, sponge};
   if (!owned[selectedTool]) selectedTool = null;
-  const stamp = inventoryKinds.map(kind => !!owned[kind]).join('/') + selectedTool;
+  const vertical = sideInventory.matches;
+  const stamp = inventoryKinds.map(kind => !!owned[kind]).join('/') + selectedTool + vertical;
   if (stamp === carriedBagStamp) return;
   carriedBagStamp = stamp;
-  panel.width = (sponge ? 4 : 3) * 44;
-  group[2].paintInventory(panel, owned);
+  const length = (sponge ? 4 : 3) * 44;
+  panel.width = vertical ? 44 : length;
+  panel.height = vertical ? length : 44;
+  group[2].paintInventory(panel, owned, vertical);
   const labels = ['Tournevis', 'Lime', 'Scotch', 'Éponge'];
   panel.setAttribute('aria-label', labels.filter((_, i) => owned[inventoryKinds[i]]).join(', ') || 'Inventaire vide');
 }

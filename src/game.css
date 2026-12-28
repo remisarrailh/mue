@@ -789,6 +789,42 @@ body:has(#carriedBag:not([hidden])) main {
   transform: translateX(-50%);
   z-index: 4;
 }
+/* En paysage, garder les outils dans la marge quand elle est assez large. */
+@media (orientation: landscape) and (any-pointer: coarse) {
+  body,
+  body.wide {
+    --left: env(safe-area-inset-left, 0px);
+    --right: env(safe-area-inset-right, 0px);
+  }
+  body:has(#carriedBag:not([hidden])) {
+    --slot: 44px;
+    --dock: calc(var(--slot) + 4px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: 0;
+  }
+  #game {
+    width: min(100%, calc((var(--h) - 2px) * 1.61616 + 2px));
+    border-width: 1px;
+  }
+}
+@media (orientation: landscape) and (any-pointer: coarse) and (min-aspect-ratio: 16/9) {
+  body:has(#carriedBag:not([hidden])) main {
+    right: calc(var(--right) + var(--slot) + 6px);
+    bottom: var(--bottom);
+    --h: calc(100dvh - var(--top) - var(--bottom));
+  }
+  #carriedBag {
+    left: auto;
+    right: calc(env(safe-area-inset-right, 0px) + 3px);
+    top: 50%;
+    bottom: auto;
+    width: var(--slot);
+    transform: translateY(-50%);
+  }
+  #carriedBag #carriedTools {
+    width: var(--slot);
+    height: auto;
+  }
+}
 #carriedTools {
   height: var(--slot);
   width: auto;

@@ -4862,23 +4862,27 @@ function build(id) {
     },
     run,
     paint,
-    paintInventory(canvas, owned) {
+    paintInventory(canvas, owned, vertical = false) {
       const previous = x;
       x = canvas.getContext('2d');
       try {
-        for (let i=0; i<canvas.width/44; i++) {
-          const left = i*44;
+        for (let i=0; i<(vertical ? canvas.height : canvas.width)/44; i++) {
+          const left = vertical ? 0 : i * 44;
+          const top = vertical ? i * 44 : 0;
+          x.save();
+          x.translate(0, top);
           const kind = inventoryKinds[i];
           B(left+1, 1, 42, 42, '#49372c', owned[kind] ? '#e2b474' : '#796754');
           const selected = selectedTool === kind;
           if (selected) R(left+1, 1, 42, 42, '#ffdc80');
           B(left+4, 4, 36, 36, selected ? '#75421a' : '#191619', selected ? ivory : '#30272a');
-          if (!owned[kind]) continue;
+          if (!owned[kind]) { x.restore(); continue; }
           toolHalo(left+22,22,19,18);
           const sprite = document.createElement('canvas');
           sprite.width = sprite.height = 38;
           this.paintCarriedTool(sprite, kind);
           x.drawImage(sprite,left+3,3);
+          x.restore();
         }
       } finally {
         x = previous;

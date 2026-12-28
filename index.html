@@ -29,7 +29,7 @@ SOFTWARE.
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="a3c7c30d8efa7dfad558" />
+    <meta name="mue-build" content="4a344d4e2a5d67a57c1f" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -838,6 +838,42 @@ body:has(#carriedBag:not([hidden])) main {
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
+}
+/* En paysage, garder les outils dans la marge quand elle est assez large. */
+@media (orientation: landscape) and (any-pointer: coarse) {
+  body,
+  body.wide {
+    --left: env(safe-area-inset-left, 0px);
+    --right: env(safe-area-inset-right, 0px);
+  }
+  body:has(#carriedBag:not([hidden])) {
+    --slot: 44px;
+    --dock: calc(var(--slot) + 4px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: 0;
+  }
+  #game {
+    width: min(100%, calc((var(--h) - 2px) * 1.61616 + 2px));
+    border-width: 1px;
+  }
+}
+@media (orientation: landscape) and (any-pointer: coarse) and (min-aspect-ratio: 16/9) {
+  body:has(#carriedBag:not([hidden])) main {
+    right: calc(var(--right) + var(--slot) + 6px);
+    bottom: var(--bottom);
+    --h: calc(100dvh - var(--top) - var(--bottom));
+  }
+  #carriedBag {
+    left: auto;
+    right: calc(env(safe-area-inset-right, 0px) + 3px);
+    top: 50%;
+    bottom: auto;
+    width: var(--slot);
+    transform: translateY(-50%);
+  }
+  #carriedBag #carriedTools {
+    width: var(--slot);
+    height: auto;
+  }
 }
 #carriedTools {
   height: var(--slot);
@@ -6073,23 +6109,27 @@ function build(id) {
     },
     run,
     paint,
-    paintInventory(canvas, owned) {
+    paintInventory(canvas, owned, vertical = false) {
       const previous = x;
       x = canvas.getContext('2d');
       try {
-        for (let i=0; i<canvas.width/44; i++) {
-          const left = i*44;
+        for (let i=0; i<(vertical ? canvas.height : canvas.width)/44; i++) {
+          const left = vertical ? 0 : i * 44;
+          const top = vertical ? i * 44 : 0;
+          x.save();
+          x.translate(0, top);
           const kind = inventoryKinds[i];
           B(left+1, 1, 42, 42, '#49372c', owned[kind] ? '#e2b474' : '#796754');
           const selected = selectedTool === kind;
           if (selected) R(left+1, 1, 42, 42, '#ffdc80');
           B(left+4, 4, 36, 36, selected ? '#75421a' : '#191619', selected ? ivory : '#30272a');
-          if (!owned[kind]) continue;
+          if (!owned[kind]) { x.restore(); continue; }
           toolHalo(left+22,22,19,18);
           const sprite = document.createElement('canvas');
           sprite.width = sprite.height = 38;
           this.paintCarriedTool(sprite, kind);
           x.drawImage(sprite,left+3,3);
+          x.restore();
         }
       } finally {
         x = previous;
@@ -17928,6 +17968,7 @@ function endFrame(dt) {
 
 let carriedBagStamp = '';
 let selectedTool = null, spongeStroke = null;
+const sideInventory = matchMedia('(orientation: landscape) and (any-pointer: coarse) and (min-aspect-ratio: 16/9)');
 const inventoryKinds = ['driver', 'poker', 'tape', 'sponge'];
 function toolIcon(kind) {
   const icon = document.createElement('canvas');
@@ -17941,8 +17982,10 @@ function collectIcon(kind, cv, a, b, height = 198) {
   const from = cv.getBoundingClientRect();
   const to = $('carriedTools').getBoundingClientRect();
   const icon = toolIcon(kind);
-  icon.style.left = to.left + (inventoryKinds.indexOf(kind) + .5) * to.height + 'px';
-  icon.style.top = to.top + to.height / 2 + 'px';
+  const slot = inventoryKinds.indexOf(kind) + .5;
+  const vertical = sideInventory.matches;
+  icon.style.left = to.left + (vertical ? to.width / 2 : slot * to.height) + 'px';
+  icon.style.top = to.top + (vertical ? slot * to.width : to.height / 2) + 'px';
   icon.animate([
     {left: from.left + a * from.width / cv.width + 'px', top: from.top + b * from.height / height + 'px'},
     {filter: 'drop-shadow(0 0 10px #ffc86a)', offset: .8},
@@ -17952,7 +17995,10 @@ function collectIcon(kind, cv, a, b, height = 198) {
 function selectTool(e) {
   if (e.button || paused || fly || devMode || spongeStroke) return;
   const bounds = e.currentTarget.getBoundingClientRect();
-  const kind = inventoryKinds[Math.floor((e.clientX - bounds.left) / bounds.height)];
+  const slot = sideInventory.matches
+    ? (e.clientY - bounds.top) / bounds.width
+    : (e.clientX - bounds.left) / bounds.height;
+  const kind = inventoryKinds[Math.floor(slot)];
   const owned = kind === 'sponge' ? net.forge?.nerve?.clothTaken : net.tools[kind];
   selectedTool = owned && selectedTool !== kind ? kind : null;
   clank(selectedTool ? 230 : 130, .12);
@@ -18038,11 +18084,14 @@ function updateCarriedBag() {
   const sponge = !!net.forge?.nerve?.clothTaken;
   const owned = {...net.tools, sponge};
   if (!owned[selectedTool]) selectedTool = null;
-  const stamp = inventoryKinds.map(kind => !!owned[kind]).join('/') + selectedTool;
+  const vertical = sideInventory.matches;
+  const stamp = inventoryKinds.map(kind => !!owned[kind]).join('/') + selectedTool + vertical;
   if (stamp === carriedBagStamp) return;
   carriedBagStamp = stamp;
-  panel.width = (sponge ? 4 : 3) * 44;
-  group[2].paintInventory(panel, owned);
+  const length = (sponge ? 4 : 3) * 44;
+  panel.width = vertical ? 44 : length;
+  panel.height = vertical ? length : 44;
+  group[2].paintInventory(panel, owned, vertical);
   const labels = ['Tournevis', 'Lime', 'Scotch', 'Éponge'];
   panel.setAttribute('aria-label', labels.filter((_, i) => owned[inventoryKinds[i]]).join(', ') || 'Inventaire vide');
 }
