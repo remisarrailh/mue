@@ -140,7 +140,7 @@ function build(id) {
     $('over').hidden = false;
   }
   function pause() {
-    pauseNet();
+    openMenu();
   }
   function machineTraits() {
     return {

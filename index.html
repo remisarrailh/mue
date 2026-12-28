@@ -29,7 +29,7 @@ SOFTWARE.
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="aaf79d02b6cbc5f8bdd6" />
+    <meta name="mue-build" content="63607d5418e964bb7d23" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -1074,9 +1074,9 @@ body:has(#carriedBag:not([hidden])) main {
           <span>Volume</span><output id="volumeValue" for="volume"></output>
           <input id="volume" type="range" min="0" max="100" step="1" value="100" oninput="setSoundVolume(this.value)">
         </label>
-        <button id="melodyToggle" aria-controls="melodyEditor" aria-expanded="false">Mélodies</button>
-        <button onclick="pauseNet()" id="pause">Pause</button>
-        <button id="devKey" onclick="openDev()">Dév · Événements</button>
+        <button hidden id="melodyToggle" aria-controls="melodyEditor" aria-expanded="false">Mélodies</button>
+        <button hidden id="pause">Pause</button>
+        <button hidden id="devKey" onclick="openDev()">Dév · Événements</button>
         <button title="Recommencer la chaîne" aria-label="Recommencer la chaîne" onclick="askReset()">
           ↻ Recommencer
         </button>
@@ -1427,7 +1427,7 @@ function build(id) {
     $('over').hidden = false;
   }
   function pause() {
-    pauseNet();
+    openMenu();
   }
   function machineTraits() {
     return {
@@ -6743,43 +6743,34 @@ function askReset() {
     '<h1>Recommencer ?</h1><p>La progression de cette partie sera effacée dans tous les mondes.</p><button onclick="pauseNet()">Annuler</button><button onclick="restartAll()">Nouvelle chaîne</button>';
 }
 function restartAll() {
-  if (demo) {
-    try {
-      localStorage.removeItem(slot);
-    } catch {}
-    location.reload();
-    return;
-  }
-  night = 0;
-  lastUI = '';
-  orbit = null;
-  let params = net.params;
-  net = factoryNet();
-  net.params = params;
-  paused = false;
-  group.forEach((o) => o.reset());
-  if (wide) {
-    wide = false;
-    document.body.classList.remove('wide');
-    world.hidden = true;
-    $('zoom').textContent = '− Salle';
-  }
-  select(0);
+  localStorage.removeItem(slot);
+  // Empêche les événements de fermeture de réécrire la sauvegarde supprimée.
+  booting = true;
+  location.reload();
 }
 function reset() {
   current().reset();
   dirty = true;
   write();
 }
+let menuWasPaused;
 function openMenu() {
   if (fly || devMode || booting) return;
   clearHands();
   current().release();
   if (woodsAudio) breeze(0);
+  menuWasPaused = paused;
+  paused = true;
+  updateMusic();
+  group.forEach(machine => machine.setSound(false));
   $('gameMenu').showModal();
 }
 function closeMenu() {
+  if (!$('gameMenu').open) return;
   $('gameMenu').close();
+  paused = menuWasPaused;
+  group.forEach(machine => machine.setSound(sound && !inEye()));
+  updateMusic();
   $('menuKey').blur();
   dirty = true;
 }
@@ -21076,7 +21067,8 @@ function boot() {
     }
     if (!wide && !paused && e.key === 'Escape' && current().dismiss()) return;
     if (e.key == 'p' || (e.key == 'Escape' && paused)) {
-      pauseNet();
+      if (paused) pauseNet();
+      else openMenu();
       return;
     }
     if (!paused && !e.ctrlKey && !e.metaKey) {

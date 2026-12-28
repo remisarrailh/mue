@@ -256,43 +256,34 @@ function askReset() {
     '<h1>Recommencer ?</h1><p>La progression de cette partie sera effacée dans tous les mondes.</p><button onclick="pauseNet()">Annuler</button><button onclick="restartAll()">Nouvelle chaîne</button>';
 }
 function restartAll() {
-  if (demo) {
-    try {
-      localStorage.removeItem(slot);
-    } catch {}
-    location.reload();
-    return;
-  }
-  night = 0;
-  lastUI = '';
-  orbit = null;
-  let params = net.params;
-  net = factoryNet();
-  net.params = params;
-  paused = false;
-  group.forEach((o) => o.reset());
-  if (wide) {
-    wide = false;
-    document.body.classList.remove('wide');
-    world.hidden = true;
-    $('zoom').textContent = '− Salle';
-  }
-  select(0);
+  localStorage.removeItem(slot);
+  // Empêche les événements de fermeture de réécrire la sauvegarde supprimée.
+  booting = true;
+  location.reload();
 }
 function reset() {
   current().reset();
   dirty = true;
   write();
 }
+let menuWasPaused;
 function openMenu() {
   if (fly || devMode || booting) return;
   clearHands();
   current().release();
   if (woodsAudio) breeze(0);
+  menuWasPaused = paused;
+  paused = true;
+  updateMusic();
+  group.forEach(machine => machine.setSound(false));
   $('gameMenu').showModal();
 }
 function closeMenu() {
+  if (!$('gameMenu').open) return;
   $('gameMenu').close();
+  paused = menuWasPaused;
+  group.forEach(machine => machine.setSound(sound && !inEye()));
+  updateMusic();
   $('menuKey').blur();
   dirty = true;
 }

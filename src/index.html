@@ -6,7 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="aaf79d02b6cbc5f8bdd6" />
+    <meta name="mue-build" content="63607d5418e964bb7d23" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -53,9 +53,9 @@
           <span>Volume</span><output id="volumeValue" for="volume"></output>
           <input id="volume" type="range" min="0" max="100" step="1" value="100" oninput="setSoundVolume(this.value)">
         </label>
-        <button id="melodyToggle" aria-controls="melodyEditor" aria-expanded="false">Mélodies</button>
-        <button onclick="pauseNet()" id="pause">Pause</button>
-        <button id="devKey" onclick="openDev()">Dév · Événements</button>
+        <button hidden id="melodyToggle" aria-controls="melodyEditor" aria-expanded="false">Mélodies</button>
+        <button hidden id="pause">Pause</button>
+        <button hidden id="devKey" onclick="openDev()">Dév · Événements</button>
         <button title="Recommencer la chaîne" aria-label="Recommencer la chaîne" onclick="askReset()">
           ↻ Recommencer
         </button>

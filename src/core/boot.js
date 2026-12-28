@@ -189,7 +189,8 @@ function boot() {
     }
     if (!wide && !paused && e.key === 'Escape' && current().dismiss()) return;
     if (e.key == 'p' || (e.key == 'Escape' && paused)) {
-      pauseNet();
+      if (paused) pauseNet();
+      else openMenu();
       return;
     }
     if (!paused && !e.ctrlKey && !e.metaKey) {
