@@ -1,9 +1,12 @@
 function boot() {
-  const chapter = location.hash === '#boyau' ? '#chenille' : location.hash;
+  const treeCheckpoint = location.hash === '#reveil-arbre';
+  const craftCheckpoint = location.hash === '#lanterne' ? 2 : location.hash === '#hache' ? 5 : location.hash === '#corde' ? 1 : location.hash === '#pioche-amelioree' ? 6 : null;
+  const workshopCheckpoint = craftCheckpoint !== null || location.hash === '#atelier' || location.hash === '#noir' || location.hash === '#four' || location.hash === '#profondeurs';
+  const chapter = workshopCheckpoint ? '#mine' : treeCheckpoint ? '#foret' : location.hash === '#boyau' ? '#chenille' : location.hash;
   net = factoryNet();
   group = [0, 1, 2].map(build);
   group.forEach(eyeEvents);
-  const resumed = resume();
+  const resumed = treeCheckpoint || workshopCheckpoint ? false : resume();
   if (resumed) {
     if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
     $('demo').hidden = !demo;
@@ -274,6 +277,24 @@ function boot() {
     Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
+    if(location.hash==='#four'){
+      Object.assign(net.mine,{workshop:true,gear:115,x:248,ground:true,bag:[20,0,30,12,7,5,0,0]});
+    }
+    if(location.hash==='#profondeurs'){
+      Object.assign(net.mine,{workshop:true,gear:247,x:240,y:240});
+      for(let y=7;y<=30;y++)for(const x of [29,30])net.mine.holes[y*pitW+x]=1;
+    }
+    if(location.hash==='#noir'){
+      Object.assign(net.mine,{workshop:true,gear:113,x:280,y:darkDepthIII-16});
+      for(let y=7;y<darkDepthIII/8;y++)for(const x of [34,35])net.mine.holes[y*pitW+x]=1;
+    }
+    if (craftCheckpoint !== null) {
+      Object.assign(net.mine, { workshop:true, gear:craftCheckpoint===2?243:craftCheckpoint===5?16:49, x:304, ground:true });
+      for (const [id,count] of toolsIII[craftCheckpoint][2]) net.mine.bag[id]=count;
+      mineStep(0);
+      toggleBench();
+      mineRecipe(craftCheckpoint);
+    }
     if (['#chenille', '#envol', '#revers'].includes(chapter)) {
       Object.assign(group[0].state, { off: true, door: 1, vent: 2.12 });
       group[0].load({ ...group[0].stash, mode: 'ready' });
@@ -281,7 +302,7 @@ function boot() {
       Object.assign(net.mine, {
         x: 570,
         y: 824,
-        gear: 15,
+        gear: 255,
         reached: true,
         finished: true,
         crossed: true,
@@ -295,6 +316,10 @@ function boot() {
         } else restartCrossing(net.rear);
       }
     }
+  }
+  if (treeCheckpoint) {
+    Object.assign(grove(), { gate: true, rock: 603, cleared: true, tree: 3 });
+    Object.assign(ending(), { seeds: 7, x: 1255, y: 66 });
   }
   if (!resumed && chapter === '#ouverture') ending().cut = 255;
   if (net.awakening?.here && unlockedHull()) {
