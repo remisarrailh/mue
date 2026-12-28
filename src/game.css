@@ -861,6 +861,26 @@ body:has(#carriedBag:not([hidden])) main {
     height: auto;
   }
 }
+@media (pointer: fine) and (min-width: 1000px) and (min-height: 480px) {
+  body:has(#carriedBag:not([hidden])) {
+    --slot: clamp(72px, 6vw, 104px);
+    padding: 0 calc(var(--slot) + 22px) 0 12px;
+  }
+  body:has(#carriedBag:not([hidden])) main {
+    max-width: 100%;
+  }
+  #carriedBag {
+    left: auto;
+    right: 12px;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  #carriedBag #carriedTools {
+    width: var(--slot);
+    height: auto;
+  }
+}
 #carriedTools {
   height: var(--slot);
   width: auto;

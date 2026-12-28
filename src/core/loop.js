@@ -106,7 +106,10 @@ function endFrame(dt) {
 
 let carriedBagStamp = '';
 let selectedTool = null, spongeStroke = null;
-const sideInventory = matchMedia('(orientation: landscape) and (any-pointer: coarse) and (min-aspect-ratio: 16/9)');
+const sideInventory = matchMedia(
+  '(orientation: landscape) and (any-pointer: coarse) and (min-aspect-ratio: 16/9), ' +
+  '(pointer: fine) and (min-width: 1000px) and (min-height: 480px)',
+);
 const inventoryKinds = ['driver', 'poker', 'tape', 'sponge'];
 function toolIcon(kind) {
   const icon = document.createElement('canvas');

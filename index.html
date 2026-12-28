@@ -29,7 +29,7 @@ SOFTWARE.
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="63607d5418e964bb7d23" />
+    <meta name="mue-build" content="1571b581de6315dea0b0" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -904,6 +904,26 @@ body:has(#carriedBag:not([hidden])) main {
     top: 50%;
     bottom: auto;
     width: var(--slot);
+    transform: translateY(-50%);
+  }
+  #carriedBag #carriedTools {
+    width: var(--slot);
+    height: auto;
+  }
+}
+@media (pointer: fine) and (min-width: 1000px) and (min-height: 480px) {
+  body:has(#carriedBag:not([hidden])) {
+    --slot: clamp(72px, 6vw, 104px);
+    padding: 0 calc(var(--slot) + 22px) 0 12px;
+  }
+  body:has(#carriedBag:not([hidden])) main {
+    max-width: 100%;
+  }
+  #carriedBag {
+    left: auto;
+    right: 12px;
+    top: 50%;
+    bottom: auto;
     transform: translateY(-50%);
   }
   #carriedBag #carriedTools {
@@ -18320,7 +18340,10 @@ function endFrame(dt) {
 
 let carriedBagStamp = '';
 let selectedTool = null, spongeStroke = null;
-const sideInventory = matchMedia('(orientation: landscape) and (any-pointer: coarse) and (min-aspect-ratio: 16/9)');
+const sideInventory = matchMedia(
+  '(orientation: landscape) and (any-pointer: coarse) and (min-aspect-ratio: 16/9), ' +
+  '(pointer: fine) and (min-width: 1000px) and (min-height: 480px)',
+);
 const inventoryKinds = ['driver', 'poker', 'tape', 'sponge'];
 function toolIcon(kind) {
   const icon = document.createElement('canvas');
