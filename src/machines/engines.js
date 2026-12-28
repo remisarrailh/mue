@@ -2971,6 +2971,9 @@ function build(id) {
     }
   }
   function mixUI() {}
+  const weightInTank = () => s.loose && s.track < 0.35;
+  let crankStrain = 0;
+  let blockedDrainTime = 0;
   function closeTo(a, b, u, v, r) {
     return Math.hypot(a - u, b - v) < r;
   }
@@ -2996,16 +2999,14 @@ function build(id) {
     return null;
   }
   function drawMixerHints(t) {
-    const [massX, massY] = massPoint();
     const points = [
-      ['wheel',42,30,22,22], ['pin',87,30,9,8],
+      ['wheel',42,30,22,22],
       ...[21,51,81].map((a,i) => ['branch',a,89,10,9,i]),
-      ['glass',162,130,13,12], ['weight',massX,massY,10,9],
       ['crank',241,172,19,19], ['drain',290,156+24*s.drain,22,9],
     ];
     for (const [type,a,b,w,h,i] of points) {
       if (locate(a,b)?.type !== type || (type === 'wheel' && s.pin < 1) ||
-          (type === 'pin' && s.gate.some(n => n < 1)) || (type === 'drain' && (!volume() || s.win))) continue;
+          (type === 'drain' && (!volume() || s.win))) continue;
       const focus = drag || hover;
       const near = focus?.type === type && (type !== 'branch' || focus.i === i);
       if (!near && drag) continue;
@@ -3092,8 +3093,17 @@ function build(id) {
         {
           let angle = Math.atan2(sin(del), cos(del)),
             old = s.crank;
+          if (weightInTank()) {
+            const previous = crankStrain;
+            crankStrain = max(-0.19, min(0.19, crankStrain + angle));
+            if (Math.abs(previous) < 0.17 && Math.abs(crankStrain) >= 0.17) {
+              clank(92, 0.22);
+              haptic(32);
+            }
+            return;
+          }
           s.crank += angle;
-          s.rpm = min(1, s.rpm + Math.abs(angle) * 0.34);
+          s.rpm = min(1, s.rpm + Math.abs(angle) * 0.62);
           if (Math.floor(old * 2) !== Math.floor(s.crank * 2)) clank(124 + 23 * s.rpm, 0.08);
           if (s.track >= 0.35 && s.track < 1 && !s.lift) {
             s.track = max(0.35, min(1, s.track + (angle * c.g[10] * 0.65) / 95));
@@ -3165,7 +3175,7 @@ function build(id) {
     return min(limit(1), (flows().reduce((a, b) => a + b) * c.g[9] * net.input) / 8);
   }
   function mixerCrankBoost() {
-    return 1 + .85 * s.rpm;
+    return weightInTank() ? 1 : 1 + 2 * s.rpm;
   }
   function circulation(dt) {
     let r = flows(),
@@ -3308,6 +3318,15 @@ function build(id) {
   }
   function mixTick(dt) {
     drainWater(dt);
+    if (weightInTank() && full() && !s.pure && !s.flush && !s.win && drag?.type !== 'drain') {
+      const previous = blockedDrainTime;
+      blockedDrainTime += dt;
+      if (Math.floor((previous + 1.24) / 1.6) !== Math.floor((blockedDrainTime + 1.24) / 1.6))
+        clank(105, 0.18);
+    } else {
+      blockedDrainTime = 0;
+    }
+    if (!weightInTank() || drag?.type !== 'crank') crankStrain *= max(0, 1 - dt * 13);
     s.time += dt;
     s.bell = max(0, s.bell - dt);
     mechanism(dt);
@@ -3324,10 +3343,12 @@ function build(id) {
     } else if (!s.win) {
       circulation(dt);
       // A balanced full tank must keep feeding the next machine.
-      s.fullWait = full() && !s.pure ? (s.fullWait || 0) + dt : 0;
+      // À 0,35, le poids a quitté la cuve et repose sur le convoyeur.
+      const weightOut = s.track >= 0.35;
+      s.fullWait = weightOut && full() && !s.pure ? (s.fullWait || 0) + dt : 0;
       if (s.fullWait >= 1.15) dump();
     }
-    s.rpm = max(0, s.rpm - dt * 3);
+    s.rpm = max(0, s.rpm - dt * 1.65);
     let beat = Math.floor(s.pumped / 18);
     if (beat !== s.lastBeat) {
       s.lastBeat = beat;
@@ -3344,11 +3365,6 @@ function build(id) {
         let w = i == 0 ? Math.floor((j + 4) / 2) : 4 - Math.abs(j);
         R(a - w, b + j, w * 2 + 1, 1, col);
       }
-  }
-  function arrow(a, b, col) {
-    R(a, b, 11, 2, col);
-    L(a + 7, b - 3, a + 11, b + 1, col);
-    L(a + 7, b + 4, a + 11, b, col);
   }
   function shaft(a, b, l, col) {
     R(a, b, l, 7, black);
@@ -3440,12 +3456,10 @@ function build(id) {
     if (!s.loose) {
       R(57 + u, 28, 30, 5, black);
       R(58 + u, 29, 30, 2, gold);
-      O(87 + u, 30, 6, gold);
-      O(87 + u, 30, 3, black);
-      if (s.gate.every((n) => n >= 1)) {
-        arrow(89, 17, ivory);
-        mark(87, 30, flashColor(t));
-      } else if (s.bell || hover?.type == 'pin') mark(87 + u, 30, rim);
+      // La tige traverse l’anse du poids jusqu’à sa libération.
+      brass(87 + u, 30);
+      R(83 + u, 24, 5, 2, '#c09151');
+      R(84 + u, 24, 3, 1, ivory);
     } else {
       R(57, 28, 8, 5, black);
       for (let n = 0; n < 6; n++) R(69 + n * 4, 29, 2, 2, rim);
@@ -3605,12 +3619,12 @@ function build(id) {
     O(241, 172, 15, loaded ? gold : rim);
     O(241, 172, 13, black);
     for (let j = 0; j < 4; j++) {
-      let f = s.crank + (j * pi) / 2;
+      let f = s.crank + crankStrain + (j * pi) / 2;
       L(240, 171, 240 + cos(f) * 13, 171 + sin(f) * 13, steel, 3);
     }
     O(241, 172, 4, rust);
     bolt(241, 172);
-    let knob = s.crank;
+    let knob = s.crank + crankStrain;
     L(240, 171, 240 + cos(knob) * 12, 171 + sin(knob) * 12, gold, 2);
     O(241 + cos(knob) * 12, 172 + sin(knob) * 12, 4, black);
     O(241 + cos(knob) * 12, 172 + sin(knob) * 12, 3, ivory);
@@ -3619,9 +3633,6 @@ function build(id) {
         let f = -2.7 + j * 0.13;
         R(241 + 17 * cos(f), 172 + 17 * sin(f), 2, 2, flashColor(t));
       }
-      L(250, 153, 256, 161, ivory, 2);
-      L(249, 161, 256, 161, ivory, 2);
-      for (let j = 0; j < 3; j++) chevron(85 + j * 16 - (Math.floor(t * 13) % 12), 178, -1, depth[2]);
     }
     for (let n = 0; n < 6; n++) R(227 + n * 5, 191, 3, 2, s.track > 0.35 + n * 0.105 ? gold : steel);
   }
@@ -3635,7 +3646,6 @@ function build(id) {
         L(p[0]+2,p[1]-13,p[0]+2,p[1]-7,rim,2);
         L(p[0]+2,p[1]-7,p[0]-1,p[1]-7,ivory);
       }
-      if (!s.weight && drag?.type !== 'weight') mark(...p, flashColor(t));
       return;
     }
     let l = s.fall,
@@ -3651,7 +3661,7 @@ function build(id) {
     if (l < 1) {
       let u = min(l / 0.36, 1),
         v = max(0, (l - 0.36) / 0.64);
-      let a = 106 + 56 * u + sin(v * pi * 2) * 4,
+      let a = 108 + 54 * u + sin(v * pi * 2) * 4,
         b = 30 - 19 * sin(pi * u) + 100 * v ** 1.25;
       brass(a, b, l * 9);
       if (b > 141 - h)
@@ -3761,7 +3771,7 @@ function build(id) {
       R(a - 2, 26, 4, 8, depth[i]);
       if (net.input && rates[i] && !s.win && !s.flush) {
         let y = max(38, 141 - h),
-          w = max(1, Math.round(rates[i] * mixerCrankBoost()));
+          w = max(1, min(12, Math.round(rates[i] * mixerCrankBoost())));
         for (let row = 33; row < y; row++) {
           const fall = row - 33;
           const phase = t * 14 - Math.sqrt(fall) * 2.4 + i * 2;
@@ -3838,8 +3848,11 @@ function build(id) {
     B(264, 137, 52, 60, shadow);
     R(286, 144, 7, 44, black);
     T(290, 149, 'VIDE', ivory);
-    B(270, 150 + 24 * s.drain, 40, 13, blood, '#ff8366');
-    for (let a of [274, 305]) bolt(a, 156 + 24 * s.drain);
+    const attempt = blockedDrainTime % 1.6;
+    const blockedTravel = min(1, attempt / .36) * max(0, min(1, (.66 - attempt) / .20));
+    const handleOffset = Math.round(24 * s.drain + 6 * blockedTravel);
+    B(270, 150 + handleOffset, 40, 13, blood, '#ff8366');
+    for (let a of [274, 305]) bolt(a, 156 + handleOffset);
     brassPath(t, h);
     if (s.drain < 0.5) T(290, 185, 'â†“', full() ? '#ff6745' : gold);
     overflowGlass(t);
