@@ -665,9 +665,12 @@ body.grove header button {
   position: absolute;
   top: max(8px, env(safe-area-inset-top));
   right: max(8px, env(safe-area-inset-right));
-  width: 40px;
-  height: 38px;
-  padding: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 11px;
+  font-weight: bold;
   z-index: 4;
   color: #efc888;
   background: #171518e8;
@@ -675,6 +678,8 @@ body.grove header button {
   touch-action: manipulation;
 }
 #menuKey span {
+  width: 16px;
+  flex: none;
   display: block;
   background: currentColor;
   height: 2px;
@@ -694,36 +699,10 @@ body.grove header button {
 #fullTip button:last-child { width: 42px; font-size: 19px; }
 @media (any-pointer: coarse) {
   #menuKey {
-    right: 0;
-    top: 0;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-  #menuKey span {
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 26px;
-    height: 25px;
+    right: 3px;
+    top: 3px;
     background: #221c19;
-    border: 2px solid #e8ad61;
-    border-radius: 0 0 0 9px;
-    box-shadow: -2px 2px 5px #0009;
-  }
-  #menuKey span::after {
-    content: '';
-    position: absolute;
-    top: 6px;
-    left: 8px;
-    width: 7px;
-    height: 7px;
-    border: solid #ffe4ae;
-    border-width: 0 0 3px 3px;
-    transform: rotate(45deg);
+    border-color: #e8ad61;
   }
   body.hull #menuKey { right: env(safe-area-inset-right,0px); top: env(safe-area-inset-top,0px); }
 }
