@@ -10,7 +10,6 @@ function makeHull() {
     orbit = null;
     hullDraw = null;
     dirty = true;
-    revealWait = 0;
   });
   const surfaceNormals = gl.getExtension('OES_standard_derivatives');
   const program = gl.createProgram();
@@ -55,6 +54,7 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
  uniform vec2 lighting;
  uniform vec3 spotlight;
  uniform float searchFlash;
+ uniform vec3 mechanismLights[4];
  varying vec2 tex;
  varying float shade;
  varying vec3 worldPos;
@@ -75,6 +75,11 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
  vec2 spotOffset=(gl_FragCoord.xy-spotlight.xy)/146.;
  float radius=length(spotOffset);
  float spot=spotlight.z*(1.-smoothstep(.26,1.,radius))/(1.+.8*radius*radius);
+ // Les lampes éclairent les commandes sur le modèle, indépendamment du halo du joueur.
+ if (shade < -3.5) {
+   gl_FragColor=vec4(mix(c.rgb*.32,vec3(1.,.79,.44),lighting.x),1.);
+   return;
+ }
  // Negative material values identify the sliding contacts.
  if(shade < -2.){
    gl_FragColor=vec4(vec3(.20,1.,.51)*(-shade-2.),1.);
@@ -126,6 +131,13 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
  shadow+=bevel*pow(max(0.,dot(normal,rim)),3.)*vec3(.33,.25,.16);
  vec3 lit=shadow+spot*(c.rgb*vec3(1.48,1.30,1.08)*(.25+.75*incidence)
      +vec3(.20,.17,.12)*specular+bevel*incidence*incidence*vec3(.39,.32,.22));
+ float localLight=0.;
+ for(int i=0;i<4;i++){
+   vec3 delta=(worldPos-mechanismLights[i])*vec3(1.,1.,.85);
+   float pool=1.-smoothstep(.028,.12,length(delta));
+   localLight+=pool*pool;
+ }
+ lit+=localLight*(c.rgb*vec3(.88,.68,.44)+vec3(.032,.024,.016));
  gl_FragColor=vec4(mix(base,lit*(1.-searchFlash*.62),lighting.x),1.);
  }`,
   );
@@ -136,6 +148,8 @@ ${surfaceNormals ? '#extension GL_OES_standard_derivatives : enable\n#define SUR
   const uniform = (n) => gl.getUniformLocation(program, n);
   const view = uniform('view'),
     cam = uniform('cam'), lighting = uniform('lighting'), spotlight = uniform('spotlight'), searchLight = uniform('searchFlash');
+  gl.uniform3fv(uniform('mechanismLights[0]'),
+    doors.flatMap((_, i) => doorPoint(i, 64, 48).map(x => x / 960)));
   const textures = ['front', 'metal'].map((name, i) => {
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + i);
@@ -605,6 +619,12 @@ function makeHullModel() {
       ].map(([u, v]) => doorPoint(i, u, v)),
       10 + i,
     );
+    const lampNormal = [[1,0,0],[-1,0,0],[0,-1,0],[0,1,0]][i];
+    const lampFace = (u, v, w, h, depth, material, light) =>
+      quad(...[[u,v],[u+w,v],[u+w,v+h],[u,v+h]].map(([x,y]) =>
+        doorPoint(i, x, y).map((value, axis) => value + lampNormal[axis] * depth)), material, light);
+    lampFace(48, 3, 32, 12, 2, 8, .8);
+    lampFace(51, 6, 26, 6, 3, 8, -4);
   }
   const fixed = data.length;
   return { atlas, paint, data, fixed, tendons, parts };
@@ -639,7 +659,6 @@ function hullRumble() {
 let lastView,
   hullDraw,
   orbit = null,
-  revealWait = 0,
   unavailable = false;
 const tunnelView = [Math.PI - Math.asin(144 / 1490), Math.asin(22 / 1490), 0.94];
 const unlockedHull = () => grown() && limbs().done.every(Boolean) && limbs().projected;
@@ -669,7 +688,7 @@ function openHull() {
   look(-1, true);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!reduced) lens.anim.d = lens.z > 0.34 ? (net.exterior ? 0.54 : 1.65) : 0.01;
-  orbit = { a: 0, b: 0, z: 1, t: 0, mode: 'pull', points: new Map(), reduced };
+  orbit = { a: 0, b: 0, z: 1, t: 0, mode: 'pull', points: new Map(), reduced, firstReveal: !net.exterior };
   if (net.exterior) clank(127, 0.32);
   else clank(83, 2.1);
 }
@@ -714,27 +733,10 @@ function closeHull(id) {
   o.from = [Math.atan2(Math.sin(o.a), Math.cos(o.a)), o.b, o.z, o.f ?? 0];
   clank(127, 0.48);
 }
-function hullTick(dt) {
+function hullTick() {
   if (!unlockedHull()) {
     lastView = null;
     orbit = null;
-    revealWait = 0;
-    return;
-  }
-  if (
-    !orbit &&
-    !unavailable &&
-    !net.exterior &&
-    !paused &&
-    wide &&
-    !grip &&
-    !fly &&
-    !lens.anim &&
-    !devMode &&
-    !fingers.size
-  ) {
-    revealWait += dt;
-    if (revealWait > 3.2) openHull();
   }
 }
 function drawHull(dt) {
@@ -764,8 +766,8 @@ function drawHull(dt) {
     }
   }
   if (o.mode === 'turn') {
-    const u = o.reduced ? 1 : smoothHull(o.t / 3.2);
-    o.f = smoothHull(u * 3);
+    const u = o.reduced ? 1 : smoothHull(o.t / 8);
+    o.f = smoothHull(u * 1.65);
     o.a = -.68 * u;
     o.b = .31 * u;
     o.z = 1 - .395 * u;
@@ -820,6 +822,13 @@ function drawHull(dt) {
     soundSearchBeacon(o);
   }
   const impact = roomTime - (o.searchFlash ?? -10);
+  if (!paused && o.mode === 'free' && o.searchRecoil) {
+    const {from, to} = o.searchRecoil;
+    const u = hullUnit(impact / .55);
+    const recoil = 1 - (1 - u) ** 4;
+    o.z = from + (to - from) * recoil;
+    if (u === 1) delete o.searchRecoil;
+  }
   if (!o.reduced && impact >= 0 && impact < 1.28) {
     // Impacts irréguliers suivis d'un grondement décroissant.
     const tick = Math.floor(impact*27);
@@ -864,6 +873,7 @@ function hullPanel(x, y) {
 }
 function zoomHull(o, ratio, x, y) {
   if (o.mode !== 'free') return;
+  delete o.searchRecoil;
   o.z = Math.max(0.36, Math.min(1.65, o.z * ratio));
   if (ratio <= 1 || o.z < 1.04 || (o.points.size === 2 && o.z < Math.min(1.65, o.pinchStart * 1.14)))
     return;

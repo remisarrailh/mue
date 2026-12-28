@@ -120,6 +120,34 @@ function glassFracture(ctx, x, y, angle, radius, stress, finger) {
   ctx.restore();
 }
 
+function paintSponge(p, x, y, angle = 0, scale = 1) {
+  p.save();
+  p.translate(Math.round(x), Math.round(y));
+  p.rotate(angle - .21);
+  p.scale(scale, scale);
+  const px = (x, y, w, h, color) => {
+    p.fillStyle = color;
+    p.fillRect(x, y, w, h);
+  };
+  // Éponge poreuse, bords arrondis et épaisseur visible sous la face éclairée.
+  px(-14, -10, 28, 22, '#35201c');
+  px(-17, -7, 34, 16, '#35201c');
+  px(-15, -7, 30, 15, '#bc792e');
+  px(-13, 8, 26, 2, '#915024');
+  px(-13, -9, 26, 15, '#eda94d');
+  px(-15, -6, 30, 10, '#ffc65e');
+  px(-12, -8, 21, 3, '#ffe49a');
+  px(-14, -5, 3, 5, '#fff0b7');
+  for (const [a, b, w, h] of [
+    [-9,-3,3,2], [-3,-6,2,2], [4,-4,4,3], [10,-6,2,2],
+    [-12,2,2,1], [-5,1,3,3], [0,4,2,2], [9,1,3,2], [12,6,2,1],
+  ]) {
+    px(a, b, w, h, '#a8692b');
+    px(a, b + h, w, 1, '#ffe18a');
+  }
+  p.restore();
+}
+
 function drawHall(dt, p = pen, view = lens) {
   const rim = '#8d795f',
     ink = '#090b10',
@@ -146,6 +174,19 @@ function drawHall(dt, p = pen, view = lens) {
     rect(x + 2, y + 2, w - 5, h - 6, c);
     rect(x + 3, y + 2, w - 7, 1, edge);
     rect(x + 2, y + 3, 1, h - 8, '#685d53');
+  }
+  function screwHead(x, cy, angle) {
+    dot(x, cy + 2, 21, ink);
+    dot(x, cy + 1, 18, '#47515e');
+    dot(x, cy - 1, 17, '#eefbff');
+    dot(x, cy, 15, '#738492');
+    dot(x - 1, cy - 2, 14, '#b7c8ce');
+    rect(x - 10, cy - 10, 9, 3, '#ffffff');
+    rect(x - 12, cy - 7, 6, 3, '#ffffff');
+    rect(x + 2, cy + 10, 6, 2, '#8294a1');
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    for (const [offset, color] of [[2, '#fffdeb'], [-2, '#52606a'], [0, ink]])
+      beam(x - dx * 14 - dy * offset, cy - dy * 14 + dx * offset, 29, angle, 5, color);
   }
   function bolt(a, b) {
     dot(a, b, 3, ink);
@@ -174,15 +215,26 @@ function drawHall(dt, p = pen, view = lens) {
     p.scale(view.z, view.z);
     p.translate(-view.x, -297);
   }
-  const cloth = net.forge?.nerve;
-  const fallAge = cloth?.clothFallAt == null ? Infinity : cloth.time - cloth.clothFallAt;
+  const column = net.forge?.nerve;
+  const fallAge = column?.clothFallAt == null ? Infinity : column.time - column.clothFallAt;
   if (p === pen && fallAge < 1.55 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const shake = 9 * (1 - fallAge / 1.55);
     p.translate(Math.sin(fallAge * 79) * shake, Math.sin(fallAge * 113) * shake * .66);
   }
+  const impactAge = net.age - (net.forge?.boneDrops?.[11] ?? -Infinity) - .78;
+  if (p === pen && impactAge >= 0 && impactAge < .95 &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const strength = (1 - impactAge / .95) ** 2;
+    const dx = (Math.cos(impactAge * 68) * 18 + Math.sin(impactAge * 132) * 7) * strength;
+    const dy = (Math.cos(impactAge * 94) * 24 + Math.sin(impactAge * 153) * 6) * strength;
+    p.translate(Math.round(dx / view.z), Math.round(dy / view.z));
+  }
   const background = document.getElementById('hall-background');
   if (background.naturalWidth) p.drawImage(background, 0, 0);
+  const litPipes = [];
+  let centralPipes = true;
   function pipe(points, pal, clock, on, echo = 0) {
+    const lightFlow = centralPipes && net.autonomous && p === pen && view.target === 0 && !net.h.controlsSolved;
     let beats = echo
       ? net.h.waves
           .filter((w) => echo === 1 || w.route === (echo === 3))
@@ -236,6 +288,10 @@ function drawHall(dt, p = pen, view = lens) {
                 : pal[0]
             : '#222428';
         rect(a - 4 * Math.abs(dy), b - 4 * Math.abs(dx), dy ? 9 : 1, dx ? 9 : 1, color);
+        const joint = i >= 19 && i < n - 14 && (i - 19) % 78 < 11 && i - (i - 19) % 78 + 5 < n - 20;
+        if (lightFlow && !joint && (echo ? head != null && on : on))
+          litPipes.push([a - 3*Math.abs(dy), b - 3*Math.abs(dx), dy ? 7 : 1, dx ? 7 : 1,
+            color === pal[2] ? pal[2] : pal[1]]);
         rect(a - 5 * Math.abs(dy), b - 5 * Math.abs(dx), 1, 1, on ? pal[2] : '#404247');
         if (on && !echo && mod(i + at - clock * 1.36, 23) < 1) dot(a - 2 * dy, b - 2 * dx, 1, '#fffacf');
       }
@@ -434,7 +490,6 @@ function drawHall(dt, p = pen, view = lens) {
     bolt(839, b + 7);
   }
   plate(879, 300, 92, dec(h.filtered) + ' ml/s', green[2]);
-  plate(788, 524, 172, dec(net.stock) + ' / ' + number(buffer()) + ' ml', green[2]);
   pipe(
     [
       [323, 476],
@@ -467,6 +522,7 @@ function drawHall(dt, p = pen, view = lens) {
     net.autonomous && h.valves[2],
     3,
   );
+  centralPipes = false;
   panel(96, 367, 151, 80);
   rect(103, 373, 137, 67, '#170f16');
   for (let j = 0; j < 14; j++) rect(105 + j * 10, 375, 1, 63, '#352025');
@@ -493,7 +549,6 @@ function drawHall(dt, p = pen, view = lens) {
     prev = y;
   }
   plate(82, 300, 97, net.autonomous ? '+' + dec(net.beat) : 'ECHOS', red[2]);
-  plate(171, 524, 176, number(net.credit) + ' ECHOS', '#efc179');
   valve(0, amber, P, 0, P / 2);
   valve(1, green, -P / 2, P / 2, P);
   if (h.ready && h.valves[1] && h.filtered > 0) {
@@ -523,22 +578,21 @@ function drawHall(dt, p = pen, view = lens) {
   rect(398, 153, 164, 103, ink);
   for (let a of [395, 563]) for (let b of [153, 209, 255]) bolt(a, b);
   for (let j = 0; j < 9; j++) rect(403 + j * 18, 160, 1, 88, '#302c30');
-  const heartDry = h.starved === 'heart';
-  let pulse = heartDry ? 0 : h.stroke;
+  let pulse = h.stroke;
   for (let n = 0; n < 10; n++) {
     let angle = (P * n) / 5;
     beam(465, 205, 51, angle + 0.04 * Math.sin(t * 2 + n), 4, '#59252a');
   }
   let sz = 26 + Math.round(pulse * 5);
   dot(465, 205, sz + 4, ink);
-  dot(465, 205, sz + 2, heartDry ? '#573d43' : h.ready ? red[2] : edge);
+  dot(465, 205, sz + 2, h.ready ? red[2] : edge);
   dot(465, 205, sz, '#601e28');
   for (let n = 0; n < 9; n++) {
     let angle = (P * n) / 4.5 + t * 0.2;
     beam(465, 205, sz - 1, angle, 3, '#932e31');
   }
   dot(465, 205, 18, ink);
-  let opening = heartDry ? 1 + Math.round(2 * Math.max(0, Math.sin(t * 7))) : h.ready ? 10 + Math.round(pulse * 4) : Math.floor((6 * h.teeth) / net.params[12]);
+  let opening = h.ready ? 10 + Math.round(pulse * 4) : Math.floor((6 * h.teeth) / net.params[12]);
   for (let j = -opening; j <= opening; j++) {
     let w = 16 - Math.abs(j);
     rect(465 - w, 205 + j, 2 * w, 1, h.ready ? paper : rim);
@@ -557,12 +611,6 @@ function drawHall(dt, p = pen, view = lens) {
   let amount = Math.round((78 * h.cell) / net.params[10]);
   rect(519, 243 - amount, 22, amount, green[1]);
   if (amount) rect(519, 243 - amount, 22, 2, green[2]);
-  if (h.draining) {
-    for (let j = 0; j < 11; j++) {
-      const travel = (t * 58 + j * 6) % 46;
-      rect(524 - travel * 0.1, 244 + travel, 2, 3, green[j % 3]);
-    }
-  }
   for (let i = 0; i < Math.min(14, 1 + net.params[10] / net.params[11]); i++)
     rect(534, 243 - (78 * i * net.params[11]) / net.params[10], 8, 1, paper);
   rect(521, 169, 2, 71, '#ffffff33');
@@ -600,25 +648,6 @@ function drawHall(dt, p = pen, view = lens) {
       let v = (t * 50 + j * 7) % 29;
       rect(530 + Math.sin(j) * v * 0.42, 264 + v, 2, 3, green[j % 3]);
     }
-  if (h.starved) {
-    const heart = h.starved === 'heart';
-    const u = heart ? 514 : 788, v = heart ? 255 : 397;
-    const beat = t * (heart ? 0.87 : 1.3) % 1;
-    dot(u, v, 14, '#e7532440');
-    dot(u, v, 7, beat < 0.25 ? '#ffb36b' : '#934737');
-    for (let j = 0; j < 12; j++) {
-      const d = beat - (j % 4) * 0.023;
-      if (d < 0 || d > 0.42) continue;
-      const a = u + Math.sin(j * 7) * d * 87;
-      const b = v - d * (24 + (j % 5) * 16) + d * d * 40;
-      dot(a, b, j % 3 + 1, j % 2 ? '#f5ae70a0' : '#dbdbca75');
-    }
-    if (!heart) {
-      // The dry inlet stays visible while the reserve drains below it.
-      rect(781, 302, 14, 58, '#91434444');
-      rect(743, 372, 90, 66, '#85544230');
-    }
-  }
   if (h.rattle && h.bolted) {
     for (let j = 0; j < 14; j++) {
       let v = (t * 90 + j * 6) % 20;
@@ -628,14 +657,6 @@ function drawHall(dt, p = pen, view = lens) {
   if (h.ready) {
     iris(p, 3, 18, t);
     textAt(479, 281, h.stroke > 0 ? '+' + dec(h.delivered) : '×' + dec(net.params[13]), red[2], 14);
-    panel(588, 260, 154, 24);
-    rect(598, 270, 135, 6, ink);
-    for (let n = 0; n < 9; n++) rect(604 + n * 15, 263, 2, 6, n <= h.split * 8 ? green[2] : ink);
-    rect(604, 270, 120 * h.split, 4, green[1]);
-    panel(597 + 120 * h.split, 255, 15, 32, '#b97533');
-    bolt(604 + 120 * h.split, 271);
-    plate(660, 320, 76, Math.round(h.split * 100) + ' %', green[2]);
-    rect(663, 283, 4, 15, edge);
   }
   for (let i = 0; i < 3; i++) {
     let [a, b] = boxes[i],
@@ -753,7 +774,7 @@ function drawHall(dt, p = pen, view = lens) {
           : f.turn < 0.74
             ? ((f.turn - 0.57) / 0.17) ** 2
             : Math.max(0, 1 - (f.turn - 0.74) / 0.26);
-      let y = Math.round(204 + drop * (93 + f.pressure * 9));
+      let y = Math.round(204 + drop * (93 + (f.pressPiece?.[3] ?? f.pressure) * 9));
       for (let x of [291, 405]) {
         panel(x, 105, 24, y - 94, edge);
         rect(x + 5, 110, 3, y - 109, bone);
@@ -783,7 +804,13 @@ function drawHall(dt, p = pen, view = lens) {
         rect(344, y - 10 - 6 * i, 32, 4, '#a37b58');
         rect(345, y - 10 - 6 * i, 30, 1, bone);
       }
-      panel(580, 128, 75, 210, iron);
+      const controlsReady = f.locks < 3 && !f.turn;
+      const controlEdge = '#d59b57';
+      panel(580, 128, 75, 210, controlsReady ? '#574332' : iron);
+      if (controlsReady) {
+        rect(583,132,68,2,controlEdge);
+        rect(583,333,68,2,controlEdge);
+      }
       rect(608, 147, 8, 168, ink);
       for (let i = 0; i < 4; i++) {
         const yy = 310 - i * 52;
@@ -793,20 +820,26 @@ function drawHall(dt, p = pen, view = lens) {
       const leverY = 310 - f.pressure * 52;
       beam(608, leverY, 29, -0.29, 6, steel);
       dot(633, leverY - 7, 9, ink);
-      dot(633, leverY - 7, 6, hotPart === 'pressure' ? bone : amber[1]);
+      dot(633, leverY - 7, controlsReady ? 8 : 6, hotPart === 'pressure' ? bone : controlsReady ? '#ffbd68' : amber[1]);
+      if (controlsReady) rect(629,leverY-10,7,2,'#fff0c8');
       for (let i = 0; i < 3; i++) {
         dot(316 + 44 * i, 87, 12, ink);
         dot(316 + 44 * i, 87, 8, i < f.locks ? green[2] : red[0]);
       }
-      panel(143, 380, 434, 143, iron);
+      panel(143, 380, 434, 143, controlsReady ? '#574332' : iron);
+      if (controlsReady) {
+        rect(147,383,426,2,controlEdge);
+        rect(147,518,426,2,controlEdge);
+      }
       for (let row = 0; row < 3; row++) {
         for (let i = 0; i < 3; i++) {
           const u = 220 + i * 140, v = 408 + row * 43;
           const selected = f.selection[row] === i;
-          panel(u - 42, v - 18, 84, 36, selected ? '#88714f' : '#373036');
+          panel(u - 42, v - 18, 84, 36, selected ? (controlsReady ? '#ac8050' : '#88714f') : controlsReady ? '#53423b' : '#373036');
           if (row === 2) rect(u - 18, v - 8, 36, 16, colors[i]);
           else halfShape(u, v + (row === 0 ? 7 : -7), i, row === 0, bone, 13);
-          if (selected) bolt(u + 33, v);
+          if (controlsReady) rect(u-36,v-15,72,2,selected ? '#ffe3a3' : '#927552');
+          if (selected) dot(u + 31, v, 4, controlsReady ? '#ffdf91' : bone);
         }
       }
       if (f.hit && f.impression) {
@@ -837,13 +870,6 @@ function drawHall(dt, p = pen, view = lens) {
         dot(x, y, 13, ink);
         dot(x, y, 9, f.locks > i ? green[2] : ruby);
       }
-      plate(
-        790,
-        480,
-        172,
-        f.bones ? '' : f.locks === 3 ? '◆  ' + number(f.steps - 3) : f.locks + ' / 3',
-        green[2],
-      );
       if (f.bones) {
         p.save();
         p.translate(-960, 0);
@@ -861,6 +887,37 @@ function drawHall(dt, p = pen, view = lens) {
           f.spin * 38,
           !!f.turn,
         );
+      if (p === pen && view.target === -1 && f.locks < 3 && !net.matrixZoomLearned) {
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const touch = matchMedia('(hover: none), (pointer: coarse)').matches;
+        const pulse = reduced ? .65 : .5 + .5*Math.sin(t*4);
+        panel(412, 106, 136, 108, '#201a20');
+        if (touch) {
+          for (const dir of [-1,1]) {
+            const finger = 480 + dir*(16 + Math.round(30*pulse));
+            dot(finger,174,13,'#523d2e');
+            dot(finger,174,10,'#ffe3a2');
+            dot(finger,174,6,'#a26e3f');
+            const tip = 480 + dir*46;
+            beam(480+dir*16,139,30,dir<0 ? Math.PI : 0,4,'#ffcf77');
+            beam(tip,139,14,dir<0 ? -Math.PI/4 : -3*Math.PI/4,4,'#ffcf77');
+            beam(tip,139,14,dir<0 ? Math.PI/4 : 3*Math.PI/4,4,'#ffcf77');
+          }
+        } else {
+          const lift = Math.round(7*pulse);
+          p.save();
+          p.strokeStyle = '#ffe3a2';
+          p.lineWidth = 6;
+          p.beginPath();
+          p.roundRect(433, 122, 49, 74, 22);
+          p.stroke();
+          p.restore();
+          rect(454, 140-lift, 8, 21, '#ffe3a2');
+          rect(513, 146-lift, 5, 37, '#ffcf77');
+          beam(493, 164-lift, 29, -Math.PI/4, 5, '#ffcf77');
+          beam(515, 145-lift, 26, Math.PI/4, 5, '#ffcf77');
+        }
+      }
       p.restore();
     }
     for (let q of f.packets) {
@@ -872,6 +929,57 @@ function drawHall(dt, p = pen, view = lens) {
       }
       dot(x, y, 5, red[1]);
       dot(x, y, 3, bone);
+    }
+    function cable(path, pal, on) {
+      for (let j = 1; j < path.length; j++) {
+        let [a, b] = path[j - 1],
+          [u, v] = path[j],
+          w = Math.abs(u - a),
+          h = Math.abs(v - b);
+        for (let [r, c] of [
+          [14, ink],
+          [11, edge],
+          [9, steel],
+          [7, '#211c21'],
+          [5, on ? pal[1] : pal[0]],
+        ])
+          rect(Math.min(a, u) - r, Math.min(b, v) - r, w + r * 2, h + r * 2, c);
+        const length = w + h;
+        for (let k = 36; k < length - 18; k += 90) {
+          const x = a + Math.sign(u - a) * k, y = b + Math.sign(v - b) * k;
+          panel(x - (w ? 5 : 17), y - (w ? 17 : 5), w ? 11 : 35, w ? 35 : 11, steel);
+        }
+        if (on)
+          for (let k = (t * 134) % 48; k < w + h; k += 48)
+            rect(a + Math.sign(u - a) * k - 3, b + Math.sign(v - b) * k - 3, 6, 6, pal[2]);
+        if (j < path.length - 1) {
+          dot(u, v, 13, ink);
+          dot(u, v, 10, iron);
+          bolt(u, v);
+        }
+      }
+    }
+    if (grown()) {
+      const o = limbs();
+      cable(
+        [
+          [881, 48],
+          [881, -530],
+          [1920, -530],
+        ],
+        green,
+        o.power[1] > 0,
+      );
+      cable(
+        [
+          [32, 53],
+          [12, 53],
+          [12, 658],
+          [1920, 658],
+        ],
+        amber,
+        o.power[0] > 0,
+      );
     }
     if ((f.bones || location.hash === '#colonne-chute') && view.x + 480 / view.z > 1920) {
       p.save();
@@ -957,71 +1065,119 @@ function drawHall(dt, p = pen, view = lens) {
           }
           let tip = y + side * len;
           const handle = activeSpine && v.open && !n.alive;
-          dot(x, tip, handle ? 15 : 10, ink);
-          dot(x, tip, handle ? 12 : 7, handle && adjustment === 0 ? green[1] : iron);
-          if (handle) {
-            rect(x - 8, tip - 6, 16, 3, adjustment === 0 ? green[2] : '#f1cc89');
-            rect(x - 8, tip + 4, 16, 2, '#c2a277');
-          }
-          dot(x, tip, 4, v.open && adjustment === 0 ? green[2] : fault ? ruby : lit ? green[2] : red[0]);
           const fastener = handle && side < 0 && spineLegLock(n, j);
-          const released = v.legReleasedAt != null;
-          const age = n.time - (v.legReleasedAt ?? n.time);
-          if (fastener === 'driver') {
-            if (!released || age < .38) {
-              const lift = released ? age * 45 : 0;
-              const angle = released ? age * 25 : -.55;
-              const headY = tip - lift;
-              dot(x, headY, 12, ink);
-              dot(x, headY, 9, '#eab879');
-              beam(x - Math.cos(angle) * 6, headY - Math.sin(angle) * 6, 13, angle, 3, '#382821');
+          const seated = v.open && adjustment === 0;
+          const radiusTip = handle ? 18 : 13;
+          // Collet nervuré et portée en laiton, commune aux deux extrémités.
+          for (const distance of [radiusTip + 5, radiusTip]) {
+            const cy = tip - side * distance;
+            rect(x - 10, cy - 3, 25, 6, ink);
+            rect(x - 8, cy - 2, 21, 3, '#866044');
+            rect(x - 7, cy - 2, 16, 1, '#e2bb88');
+            rect(x - 4, cy - 2, 5, 3, '#ffe4ae');
+          }
+          dot(x, tip + 1, radiusTip, ink);
+          dot(x, tip, radiusTip - 2, '#52362f');
+          dot(x, tip - 1, radiusTip - 3, '#e2ae6c');
+          dot(x + 1, tip, radiusTip - 4, '#a1704b');
+          dot(x, tip, radiusTip - 6, ink);
+          const glass = seated || lit ? green : fault ? red : ['#542720','#a64828','#ffb651'];
+          const r = radiusTip - 8;
+          dot(x, tip, r, glass[0]);
+          dot(x, tip - 1, r - 1, glass[1]);
+          dot(x, tip + 1, r - 3, glass[2]);
+          rect(x - r + 3, tip - r + 3, handle ? 5 : 3, 2, seated ? '#efffff' : '#fff1be');
+          if (handle) {
+            rect(x - 10, tip - 12, 6, 2, '#ffeaba');
+            for (const dx of [-14, 14]) {
+              rect(x + dx - 2, tip - 2, 5, 5, '#53362a');
+              rect(x + dx - 1, tip - 1, 3, 3, seated ? green[2] : '#ffe0a2');
             }
           }
+          const released = v.legReleasedAt != null;
+          const age = n.time - (v.legReleasedAt ?? n.time);
+          if (fastener === 'driver' && (!released || age < .38)) {
+            // Rondelle sombre, tête en acier bombée et fente creusée à travers le métal.
+            const cy = tip - age * 54, angle = -.68 + age * 25;
+            screwHead(x, cy, angle);
+          }
           if (fastener === 'tape') {
-            if (released) {
-              rect(x - 13, tip - 10, 26, 19, '#6d573f');
-              for (let k = -10; k <= 10; k += 4) {
-                rect(x + k - 2, tip - 8 - Math.floor(k / 3), 6, 14, '#e3cc97');
+            // Les deux lèvres de la cassure suivent le même profil, même pendant le glissement.
+            const fall = v.legSlipAt == null ? 0 : n.time - v.legSlipAt + .32;
+            const split = 4 + Math.round(7 * Math.min(1, fall * 5));
+            const profile = [-4,-3,-1,2,5,2,-1,-6,-4,-2,2,6,4,3,0,-1,-2];
+            if (!released) {
+              dot(x, tip, 15, '#976a51');
+              dot(x, tip - 1, 14, '#e7cea3');
+              dot(x - 3, tip - 4, 9, '#fff3ce');
+              beam(x - 4, tip - 2, 11, -2.12, 2, ink);
+              beam(x + 6, tip + 5, 9, 1.05, 2, ink);
+              for (let k = 0; k < profile.length; k++) {
+                const u = x - 16 + k * 2, seam = tip + profile[k] - Math.floor(split / 2);
+                rect(u, seam - 2, 2, 2, '#8e5944');
+                rect(u, seam, 2, split, ink);
+                rect(u, seam + split, 2, 2, '#fffce1');
               }
             } else {
-              const crack = v.legSlipAt == null ? 0 : Math.min(1, (n.time - v.legSlipAt + .32) * 5);
-              const split = Math.round(crack * 5);
-              dot(x, tip, 17, ink);
-              dot(x, tip, 15, '#e4c69c');
-              dot(x, tip, 12, '#a48163');
-              for (let k = -16; k <= 16; k++) {
-                const seam = x + (k < -5 ? -7 : k < 4 ? 4 : -5) + Math.round(k * .57);
-                rect(seam - 4, tip + k, 8 + split, 1, '#ffae6c');
-                rect(seam - 2, tip + k, 5 + split, 1, ink);
-              }
-              beam(x + 3, tip, 12, -.46, 3, ink);
-              if (crack) {
-                const fall = n.time - v.legSlipAt + .32;
-                for (let k = 0; k < 8; k++) {
-                  const dx = (k % 2 ? 1 : -1) * (8 + fall * (14 + k * 3));
-                  rect(x + dx, tip + 90 * fall ** 2 - k * 6 * fall, 3, 3, '#ffce91');
+              // Le ruban épouse la courbure du même embout et laisse le voyant visible.
+              for (let dx = -16; dx <= 16; dx++) {
+                const h = Math.floor(Math.sqrt(17 ** 2 - dx ** 2));
+                for (const band of [-1, 1]) {
+                  const y0 = Math.round(band * 7 - dx * .26 + dx ** 2 * .009);
+                  const top = Math.max(-h, y0 - 3), bottom = Math.min(h, y0 + 3);
+                  if (bottom < top) continue;
+                  const shade = Math.abs(dx) > 13 ? '#ac6c36' : dx < -3 && dx > -10 ? '#ffdf91' : '#e8ab57';
+                  rect(x + dx, tip + top, 1, bottom - top + 1, shade);
+                  rect(x + dx, tip + top, 1, 1, '#fff2b1');
+                  rect(x + dx, tip + bottom, 1, 1, '#804627');
                 }
+              }
+            }
+            if (!released && fall) {
+              for (let k = 0; k < 8; k++) {
+                const dx = (k % 2 ? 1 : -1) * (8 + fall * (14 + k * 3));
+                rect(x + dx, tip + 90 * fall ** 2 - k * 6 * fall, 3, 3, '#ffce91');
               }
             }
           }
           if (fastener === 'poker' && age < .55) {
             const strain = n.time - (v.jamAt ?? -10);
-            const shake = strain < .48 ? Math.sin(strain * 72) * 4 : 0;
-            const jaw = x + shake + Math.min(24, age * 65);
-            if (released) beam(x + 7, tip + 4, 43, -.75 - age * 2.4, 5, '#d79c58');
-            rect(jaw - 19, tip - 16, 38, 32, ink);
-            rect(jaw - 16, tip - 14, 32, 28, '#813d26');
-            for (const edge of [-13, 6]) {
-              rect(jaw - 19, tip + edge, 38, 8, '#b85728');
-              rect(jaw - 17, tip + edge, 34, 2, '#efa15d');
-              for (const dx of [-13, 13]) dot(jaw + dx, tip + edge + 4, 2, '#432315');
+            const cx = x + (strain < .48 ? Math.sin(strain * 72) * 3 : 0);
+            // Les bavures dépassent du guide. La lime les arase de haut en bas.
+            const cut = released ? Math.floor(age * 100) : 0;
+            const teeth = [9,13,22,18,14,24,21,17,14,22,19,15,12,10];
+            for (let k = 0; k < teeth.length; k++) {
+              if (k * 3 < cut) continue;
+              const width = teeth[k] + teeth[teeth.length - 1 - k];
+              rect(cx - teeth[k] - 2, tip - 20 + k * 3, width + 4, 7, ink);
             }
-            rect(jaw - 17, tip - 4, 25, 9, ink);
-            rect(jaw - 16, tip + 4, 24, 2, '#d58a48');
-            for (let k = 0; k < 14; k++) {
-              const dust = strain < .48 ? strain : age;
-              rect(x - 16 + (k * 17) % 33, tip + 9 + k % 7 + dust * dust * 160, 3, 3,
-                k % 2 ? '#df873c' : '#813d26');
+            for (let k = 0; k < teeth.length; k++) {
+              if (k * 3 < cut) continue;
+              const l = cx - teeth[k], r = cx + teeth[teeth.length - 1 - k], y0 = tip - 18 + k * 3;
+              rect(l, y0, r - l, 4, '#92351e');
+              rect(l, y0, 5, 3, '#ffac50');
+              rect(l + 5, y0, (k * 7) % 12 + 3, 3, '#db561d');
+              rect(r - 8, y0, 8, 3, '#c74918');
+              rect(cx - 6, y0, 12, 3, '#603023');
+              rect(cx - 5, y0, 4, 3, k % 5 ? '#b5c2c3' : '#f5ffff');
+              rect(cx, y0, 4, 3, '#687784');
+              if (k % 3 === 2) {
+                rect(l, y0, 10, 2, '#ffda87');
+                rect(l + 4, y0 + 3, 7, 2, '#652515');
+                rect(r - 7, y0, 7, 2, '#ffac50');
+              }
+            }
+            if (released) {
+              const u = x + Math.sin(age * 32) * 9, h = tip - 18 + cut;
+              rect(u - 23, h - 4, 46, 9, ink);
+              rect(u - 22, h - 3, 32, 6, '#bacdd1');
+              for (let i = -20; i < 9; i += 4) beam(u + i, h + 2, 6, -1, 2, '#405362');
+              rect(u + 12, h - 3, 13, 6, '#bd5725');
+            }
+            const dust = released ? age : strain;
+            if (dust < .55) for (let k = 0; k < 14; k++) {
+              const dx = (k % 2 ? 1 : -1) * (12 + dust * (12 + k * 3));
+              rect(x + dx, tip - 9 + k * 2 + dust * dust * 160, 3, 3, k % 3 ? '#df6727' : '#ffc776');
             }
           }
           if (n.alive) {
@@ -1101,19 +1257,27 @@ function drawHall(dt, p = pen, view = lens) {
             rect(x + r * Math.cos(a), y + r * Math.sin(a), 3, 3, k % 2 ? ruby : amber[2]);
           }
       }
-      for (let j = 0; j < f.bones; j++) {
-        const impact = net.age - (f.boneDrops?.[j] ?? -10) - 0.78;
-        if (impact < 0 || impact > 1.1) continue;
-        const u = spineX(j), v = levels[j];
+      const dustAge = net.age - (f.boneDrops?.[11] ?? -Infinity) - .78;
+      if (dustAge >= 0 && dustAge < 2.45) {
         p.save();
-        for (let k = 0; k < 35; k++) {
-          const age = impact - (k % 6) * 0.027;
+        p.beginPath();
+        p.rect(0, 360, 960, 181);
+        p.clip();
+        for (let k=0; k<155; k++) {
+          const age = dustAge - (k%9)*.025;
           if (age <= 0) continue;
-          const horizontal = ((k * 73) % 141 - 70) * (1 - Math.exp(-age * 3.8));
-          const vertical = (18 + k * 29 % 85) * age - 34 * age * age;
-          const radius = 2 + Math.floor(age * (3 + k % 5));
-          p.globalAlpha = Math.max(0, (1 - age / 1.1) * 0.45);
-          dot(u + horizontal, v + 21 - vertical, radius, k % 3 ? '#aa9071' : '#f1d7a4');
+          const seed = j => ((j*163+17)%251)/251;
+          const source = 140 + (k%12)*60;
+          const drift = (seed(k*7)-.5) * (90+90*age) * (1-Math.exp(-5*age));
+          const u = source + drift;
+          const v = 535 - (9+seed(k*19)*54)*Math.sqrt(age) + Math.sin(k*8+age*7)*4;
+          const radius = Math.round(4 + (10+seed(k*11)*24)*Math.min(1.35,Math.sqrt(age)));
+          p.globalAlpha = .38 * Math.min(1,age*10) * Math.max(0,1-age/2.2)**1.5;
+          dot(u,v,radius,k%4 ? '#b49776' : '#f1d7ae');
+          if (k%6 === 0 && age < .9) {
+            p.globalAlpha = .82*(1-age/.9);
+            rect(u,531-(40+seed(k*13)*114)*age+85*age*age,2+k%3,2,'#d7c09d');
+          }
         }
         p.restore();
       }
@@ -1166,13 +1330,6 @@ function drawHall(dt, p = pen, view = lens) {
                   : steel,
         );
       }
-      plate(
-        777,
-        544,
-        160,
-        (activeSpine ? prefix : f.bones) + ' / 12    × ' + number(columnOutput(f)),
-        n.alive ? green[2] : amber[2],
-      );
 
       p.restore();
       if (grown()) {
@@ -1187,34 +1344,21 @@ function drawHall(dt, p = pen, view = lens) {
             rect(a + (u - a) * k - w / 2, b + (v - b) * k - w / 2, w, w, c);
           }
         }
-        function cable(path, pal, on) {
-          for (let j = 1; j < path.length; j++) {
-            let [a, b] = path[j - 1],
-              [u, v] = path[j],
-              w = Math.abs(u - a),
-              h = Math.abs(v - b);
-            for (let [r, c] of [
-              [11, ink],
-              [8, edge],
-              [6, steel],
-              [4, on ? pal[1] : cold],
-            ])
-              rect(Math.min(a, u) - r, Math.min(b, v) - r, w + r * 2, h + r * 2, c);
-            if (on)
-              for (let k = (t * 134) % 48; k < w + h; k += 48)
-                rect(a + Math.sign(u - a) * k - 3, b + Math.sign(v - b) * k - 3, 6, 6, pal[2]);
-            if (j < path.length - 1) {
-              dot(u, v, 13, ink);
-              dot(u, v, 10, iron);
-              bolt(u, v);
-            }
-          }
-        }
         function socket(i) {
           let pal = i ? green : amber,
             on = o.power[i] > 0,
-            live = on ? pal[2] : Math.sin(t * 5) > 0 ? amber[2] : rim;
+            live = on ? pal[2] : '#ff9380';
+          if (!on) {
+            rect(0, 0, 960, 594, '#18080bb3');
+            const lamp = p.createRadialGradient(75, 109, 12, 75, 109, 152);
+            lamp.addColorStop(0, '#9e382dc9');
+            lamp.addColorStop(.5, '#69201c78');
+            lamp.addColorStop(1, '#69201c00');
+            rect(0, 0, 227, 261, lamp);
+          }
           panel(23, 74, 104, 111, iron);
+          panel(59, 65, 33, 13, steel);
+          rect(65, 67, 21, 3, on ? pal[2] : pal[0]);
           dot(75, 109, 33, ink);
           dot(75, 109, 29, live);
           dot(75, 109, 26, cold);
@@ -1229,8 +1373,8 @@ function drawHall(dt, p = pen, view = lens) {
           let on = o.level[1] >= 0.97;
           cable(
             [
-              [0, 119],
-              [74, 119],
+              [0, 64],
+              [74, 64],
               [74, 445],
             ],
             green,
@@ -1259,14 +1403,11 @@ function drawHall(dt, p = pen, view = lens) {
               let a = n * 0.06283;
               rect(center + r * Math.cos(a), cy + r * Math.sin(a), 2, 2, edge);
             }
-          // Les trois porte-miroirs sont reliés par une même tringlerie.
-          const mounts = o.mirror.map((value, j) => 85 + 155 * j + 20 * value);
-          for (let j = 0; j < 2; j++) {
-            rod(539, mounts[j], 539, mounts[j + 1], 13, ink);
-            rod(539, mounts[j], 539, mounts[j + 1], 8, '#a47649');
-            rod(537, mounts[j], 537, mounts[j + 1], 2, '#edbd80');
+          const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if (eyeStrain && eyeStrain.drag !== grip) {
+            eyeStrain.released ??= t;
+            if (t - eyeStrain.released > .32) eyeStrain = null;
           }
-          const mirrorDrag = view.target === 3 && grip?.mirrorStart ? grip : null;
           let rays = ['#ff6756', '#61e8dc', '#ffcd57'];
           for (let j = 0; j < 3; j++) {
             let col = on ? rays[j] : edge,
@@ -1274,20 +1415,66 @@ function drawHall(dt, p = pen, view = lens) {
               l = 168 + 44 * o.focus[j],
               m = b - 50 + 20 * o.mirror[j],
               { d: dr, e: dy } = rayError(o, j);
+            const blocked = eyeStrain?.drag.index === j && eyeTight(o, j);
+            const force = blocked ? 1 - (t - (eyeStrain.released ?? t)) / .32 : 0;
+            if (blocked && !reduced) {
+              const d = eyeStrain.drag;
+              const horizontal = d.part.startsWith('lens');
+              const travel = horizontal ? d.x - d.a : d.y - d.b;
+              const strain = Math.tanh(travel / 25) * 5 + Math.sin((t - eyeStrain.start) * 77) * 3;
+              if (horizontal) l += Math.round(strain * force);
+              else m += Math.round(strain * force);
+            }
             let x0 = center,
               y0 = cy + dy * 27;
-            panel(133, b - 66, 288, 133, steel);
-            rect(141, b - 57, 273, 113, ink);
-            panel(430, b - 65, 99, 130, iron);
-            rect(448, b - 54, 60, 108, ink);
-            for (let k = 0; k < 6; k++) {
-              rect(166 + k * 44, b + 32, 4, 10, edge);
-              rect(501, b - 50 + k * 20, 13, 2, edge);
+            // Un seul bâti pour les deux axes, avec des glissières en acier bleui.
+            const steelLight = '#a4b2b6', steelMid = '#58616c', steelDark = '#30333d';
+            panel(132, b - 67, 398, 135, steelDark);
+            rect(136, b - 63, 390, 2, '#73777b');
+            rect(136, b + 61, 390, 3, '#20232b');
+            rect(142, b - 55, 267, 109, ink);
+            rect(144, b - 53, 263, 4, '#181921');
+            rect(443, b - 55, 73, 110, ink);
+            for (const x of [140, 521]) {
+              bolt(x, b - 59);
+              bolt(x, b + 59);
             }
-            rect(148, b + 25, 256, 7, rim);
-            rect(150, b + 27, 252, 3, steel);
-            panel(133, b - 15, 26, 30, iron);
-            dot(150, b, 8, col);
+            // La bride s'élargit autour de la vis puis rejoint le rail du bas.
+            const sy = eyeScrewY(j);
+            rect(411, b - 61, 30, 122, '#22232c');
+            rect(415, b - 58, 21, 112, steelMid);
+            rect(416, b - 58, 2, 112, steelLight);
+            rect(422, b - 28, 8, 77, steelDark);
+            rect(424, b - 23, 3, 68, '#171922');
+            for (let k = 0; k < 8; k++) {
+              rect(406 + k, sy + 11 + k, 37 - k * 2, 1, steelMid);
+            }
+            rect(406, b - 61, 37, 30, steelMid);
+            rect(407, b - 61, 35, 2, steelLight);
+            dot(eyeScrewX, sy + 1, 16, steelLight);
+            dot(eyeScrewX, sy, 16, '#191a21');
+            dot(eyeScrewX, sy, 14, '#39353a');
+            rect(145, b + 26, 291, 14, ink);
+            rect(146, b + 28, 288, 9, steelMid);
+            rect(146, b + 29, 288, 2, steelLight);
+            rect(146, b + 34, 288, 2, steelDark);
+            rect(146, b + 39, 261, 2, '#96704b');
+            for (let k = 0; k <= 20; k++) {
+              rect(167 + k * 11, b + 41, k % 4 ? 1 : 3, k % 4 ? 3 : 7, k % 4 ? edge : bone);
+              rect(501, b - 50 + k * 5, k % 4 ? 4 : 10, k % 4 ? 1 : 2, k % 4 ? edge : bone);
+            }
+            panel(412, b + 23, 27, 21, steelMid);
+            bolt(425, b + 33);
+            rect(469, b - 58, 16, 117, steelDark);
+            rect(471, b - 58, 11, 117, steelMid);
+            rect(472, b - 58, 3, 117, steelLight);
+            rect(479, b - 58, 2, 117, '#383e48');
+            for (const y of [b - 62, b + 55]) panel(464, y, 26, 9, steelMid);
+            panel(132, b - 16, 24, 33, steelMid);
+            dot(149, b, 11, ink);
+            dot(149, b, 9, '#ac8251');
+            dot(149, b, 7, col);
+            rect(146, b - 5, 5, 2, pale);
             if (on) {
               for (let k of [-1, 0, 1]) {
                 rod(153, b + k * 8, l, b + k * 15, 2, col);
@@ -1300,67 +1487,84 @@ function drawHall(dt, p = pen, view = lens) {
               }
             }
             for (let k = -26; k <= 26; k++) {
-              let w = 2 + Math.round(9 * (1 - (k * k) / 676));
-              rect(l - w, b + k, w * 2, 1, on ? green[1] : cold);
-              rect(l - w, b + k, 3, 1, on ? glass : edge);
+              const w = 2 + Math.round(9 * (1 - (k * k) / 676));
+              rect(l - w - 1, b + k, w * 2 + 3, 1, '#13262d');
+              rect(l - w, b + k, w * 2, 1, on ? '#22535a' : cold);
+              rect(l - w + 1, b + k, w, 1, on ? green[1] : steelMid);
+              rect(l - w + 2, b + k, 2, 1, on ? glass : edge);
+              if (k > -19 && k < -5) rect(l - w + 5, b + k, 2, 1, '#e1fffa');
+              if (w > 7) rect(l + w - 3, b + k, 1, 1, '#7dbdb8');
             }
-            panel(l - 20, b + 22, 40, 25, on ? iron : steel);
-            for (let n = -1; n <= 1; n++) rect(l + n * 7, b + 28, 3, 11, bone);
-            panel(469, b - 61, 15, 122, steel);
-            let angle = dy * 5 + 10 * (j - 1);
-            rod(456, m + angle, 497, m - angle, 11, ink);
-            rod(456, m + angle, 497, m - angle, 6, on ? glass : edge);
-            dot(477, m, 7, col);
-            bolt(477, m);
-            rod(488, m, 539, m, 10, ink);
-            rod(488, m, 539, m, 5, '#ab7a4d');
-            dot(539, m, 9, ink);
-            dot(539, m, 6, '#d6a467');
-            bolt(539, m);
-            const screwTint = eyeTight(o, j) ? '#c3654b' : eyeLoose(o, j) ? '#c18e54' : '#cbb187';
-            rod(539, m, eyeScrewX, b, 5, '#a47649');
-            dot(eyeScrewX, b, 15, ink);
-            dot(eyeScrewX, b, 11, screwTint);
-            const angleScrew = o.tension[j] * 5;
-            beam(eyeScrewX - Math.cos(angleScrew) * 7, b - Math.sin(angleScrew) * 7,
-              14, angleScrew, 4, ink);
-            // Biellette entre le chariot de lentille et le renvoi du miroir.
-            rod(l, b + 42, 433, b + 55, 7, ink);
-            rod(l, b + 42, 433, b + 55, 3, '#9d7751');
-            rod(433, b + 55, 469, m + 10, 7, ink);
-            rod(433, b + 55, 469, m + 10, 3, '#bc905d');
-            bolt(433, b + 55);
-            if (mirrorDrag) {
-              const moved = o.mirror[j] - mirrorDrag.mirrorStart[j];
-              const before = m - moved * 20;
-              if (Math.abs(moved) > .035) {
-                rod(549, before, 549, m, 3, on ? col : '#edbd80');
-                rect(544, m - 3, 10, 6, on ? col : '#edbd80');
-                if (on) {
-                  rod(477, m, x0, y0, 4, col);
-                  dot(x0, y0, 12, ink);
-                  dot(x0, y0, 9, col);
-                  dot(x0, y0, 4, pale);
-                }
+            for (const y of [b - 29, b + 20]) {
+              panel(l - 9, y, 19, 9, '#90613c');
+              rect(l - 6, y + 2, 11, 2, '#f2cc89');
+            }
+            panel(l - 20, b + 24, 41, 22, steelMid);
+            rect(l - 17, b + 26, 35, 2, steelLight);
+            rect(l - 17, b + 40, 35, 3, steelDark);
+            for (let n = -2; n <= 2; n++) {
+              rect(l + n * 6 - 1, b + 29, 4, 11, '#22252c');
+              rect(l + n * 6 - 1, b + 29, 2, 9, '#dfc296');
+            }
+            const angle = dy * 5 + 10 * (j - 1);
+            rod(456, m + angle, 497, m - angle, 12, ink);
+            rod(456, m + angle, 497, m - angle, 8, steelMid);
+            rod(456, m + angle - 2, 497, m - angle - 2, 4, on ? glass : edge);
+            dot(477, m, 10, ink);
+            dot(477, m, 8, '#b78855');
+            dot(477, m - 1, 6, steelDark);
+            dot(477, m - 1, 4, col);
+            rect(474, m - 4, 3, 2, pale);
+            if (blocked) {
+              p.save();
+              p.globalAlpha *= force;
+              const glow = p.createRadialGradient(eyeScrewX, sy, 10, eyeScrewX, sy, 39);
+              glow.addColorStop(0, '#ff3518ed');
+              glow.addColorStop(1, '#ff321000');
+              rect(eyeScrewX - 39, sy - 39, 78, 78, glow);
+              const horizontal = eyeStrain.drag.part.startsWith('lens');
+              for (const side of [-1, 1]) {
+                if (horizontal) rect(l + side * 24 - 2, b + 23, 4, 23, '#ff6942');
+                else rect(462, m + side * 21 - 2, 30, 4, '#ff6942');
               }
+              p.restore();
             }
+            p.save();
+            p.translate(eyeScrewX, sy);
+            p.scale(.64, .64);
+            screwHead(0, 0, o.tension[j] * 5);
+            p.restore();
           }
           if (on) {
             expose(p, o);
+            if (!o.done[1] && o.exposure > 0) {
+              p.beginPath();
+              p.arc(center, cy, 132, -Math.PI / 2,
+                -Math.PI / 2 + 2 * Math.PI * Math.min(1, o.exposure / eyeExposureTime));
+              p.strokeStyle = '#ffdf9a';
+              p.lineWidth = 5;
+              p.stroke();
+            }
             for (let side of [-1, 1]) {
               rect(center + side * 123 - 6, cy - 1, 13, 2, bone);
               if (!o.done[1]) {
-                for (let k = 0; k < 8; k++) rect(center + side * (43 + 10 * k), cy, 4, 1, '#b8b2a1');
-                for (let k = -13; k <= 13; k++) {
-                  let w = 30 - Math.round(k * k * 0.085);
-                  rect(center + side * w, cy + k, 2, 1, '#d9cbb1');
+                // Le filet sombre détache la mire des ailes, même en pleine lumière.
+                for (const outline of [1, 0]) {
+                  const color = outline ? ink : '#fff1be';
+                  for (let k = 0; k < 7; k++) {
+                    const x = center + side * (46 + 10 * k);
+                    rect(x - 3 - outline, cy - 1 - outline, 6 + 2 * outline, 3 + 2 * outline, color);
+                  }
+                  for (let k = -13; k <= 13; k++) {
+                    const x = center + side * (30 - Math.round(k * k * .085));
+                    rect(x - 2 - outline, cy + k - 1 - outline, 5 + 2 * outline, 3 + 2 * outline, color);
+                  }
+                  rect(center + side * 31 - 5 - outline, cy - 2 - outline, 11 + 2 * outline, 5 + 2 * outline, color);
                 }
-                rect(center + side * 31 - 3, cy, 7, 1, pale);
               }
               rect(center - 1, cy + side * 123 - 6, 2, 13, bone);
             }
           }
-          socket(1);
           for (let j = 0; j < 12; j++) {
             let a = (j * Math.PI) / 6,
               s = (o.done[1] ? 0.55 : 0.12) * o.level[1];
@@ -1379,15 +1583,37 @@ function drawHall(dt, p = pen, view = lens) {
             rect(center - 93, cy, 186, 3, bone);
           }
           if (!o.done[1]) drawEyeDust(p, o, center, cy);
+          if (cleanGlassGlint?.glass === o) {
+            const progress = (performance.now() - cleanGlassGlint.start) / 870;
+            if (progress >= 1) cleanGlassGlint = null;
+            else {
+              const sweep = reduced ? 0 : (progress * 2 - 1) * 182;
+              const alpha = Math.sin(progress * Math.PI);
+              p.save();
+              p.beginPath();
+              p.arc(center, cy, 132, 0, Math.PI * 2);
+              p.clip();
+              p.globalAlpha *= alpha;
+              p.translate(center + sweep, cy);
+              p.rotate(.43);
+              const shine = p.createLinearGradient(-53, 0, 53, 0);
+              shine.addColorStop(0, '#d4fcff00');
+              shine.addColorStop(.4, '#a3f4ff66');
+              shine.addColorStop(.52, '#fff9ddda');
+              shine.addColorStop(.64, '#cdfcff55');
+              shine.addColorStop(1, '#d4fcff00');
+              rect(-53, -205, 106, 410, shine);
+              p.restore();
+            }
+          }
           if (!o.done[1] && eyeGauge >= 0) {
-            const j = eyeGauge, y = 184 + 155 * j;
+            const j = eyeGauge, y = eyeScrewY(j);
             panel(eyeGaugeX - 13, y - 18, eyeGaugeWidth + 26, 36, steel);
             rect(eyeGaugeX, y - 4, eyeGaugeWidth + 1, 8, ink);
             for (let i = 0; i <= 8; i++) rect(eyeGaugeX + i * 14, y - 9, 1, 4, edge);
             const knob = eyeGaugeX + eyeGaugeWidth * o.tension[j];
             rect(knob - 5, y - 10, 11, 20, ink);
-            rect(knob - 3, y - 8, 7, 16, eyeTight(o, j) ? '#d37158' :
-              eyeLoose(o, j) ? '#d1a063' : '#a9dbbc');
+            rect(knob - 3, y - 8, 7, 16, bone);
           }
           if (o.done.every(Boolean)) {
             const lamp = projector(o);
@@ -1406,6 +1632,7 @@ function drawHall(dt, p = pen, view = lens) {
             const cover = Math.round(164 * (1 - lamp.reveal));
             if (cover) for (const side of [-1, 1]) panel(side < 0 ? 582 : 910 - cover, 446, cover, 132, steel);
           }
+          socket(1);
         }
         function hand() {
           bay(0, 'VIII    ·    LA MAIN');
@@ -1432,6 +1659,13 @@ function drawHall(dt, p = pen, view = lens) {
           let x0 = 650,
             y0 = 446 - radius - lift,
             ballY = y0 + Math.round(24 * slip + 264 * (1 - rise));
+          const slipAge = handSlip?.hand === o ? net.age - handSlip.at : Infinity;
+          if (slip && slipAge >= 0 && slipAge < .31 &&
+              !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const fall = Math.min(1, slipAge / .19);
+            const bounce = Math.max(0, (slipAge - .19) / .12);
+            ballY -= Math.round(handSlip.height * (1 - fall ** 2) + 3 * Math.sin(Math.PI * bounce));
+          }
           let looseSide = knuckles.reduce(
             (v, angle, j) => v + Math.cos(angle) * Math.min(1, contact(o, j).gap / 16),
             0,
@@ -1440,7 +1674,9 @@ function drawHall(dt, p = pen, view = lens) {
           let selected = grip?.part.startsWith('cord') ? grip.index : -1;
           cable(
             [
-              [0, 119],
+              [0, 64],
+              [75, 64],
+              [75, 119],
               [169, 119],
               [169, 183],
               [399, 183],
@@ -1459,7 +1695,6 @@ function drawHall(dt, p = pen, view = lens) {
             live,
           );
           plate(480, 34, 330, 'VIII    ·    LA MAIN', bone);
-          socket(0);
           panel(24, 206, 426, 345, iron);
           rect(33, 215, 407, 323, ink);
           // Split cradle, with a second sphere fed from the lift below.
@@ -1631,6 +1866,15 @@ function drawHall(dt, p = pen, view = lens) {
               p.drawImage(mirrorBall, ballX - inner, ballY - inner);
               p.restore();
             }
+            if (slip && tryLift > .08) {
+              for (let j = 0; j < 5; j++) {
+                const gap = contact(o, j).gap;
+                if (gap <= 0) continue;
+                const angle = knuckles[j], dx = Math.cos(angle), dy = Math.sin(angle);
+                const x = ballX + (radius + 4) * dx, y = ballY + (radius + 4) * dy;
+                rod(x - dy * 6, y + dx * 6, x + dy * 6, y - dx * 6, 3, amber[2]);
+              }
+            }
             for (let j = 0; j < 5; j++) {
               let a = knuckles[j],
                 dx = Math.cos(a),
@@ -1704,26 +1948,7 @@ function drawHall(dt, p = pen, view = lens) {
             iris(p, 7, 25, t);
             p.restore();
           }
-        }
-        if (view.z < 1 || view.target >= 3) {
-          cable(
-            [
-              [768, 0],
-              [768, -475],
-              [1920, -475],
-            ],
-            green,
-            o.power[1] > 0,
-          );
-          cable(
-            [
-              [12, 163],
-              [12, 713],
-              [1920, 713],
-            ],
-            amber,
-            o.power[0] > 0,
-          );
+          socket(0);
         }
         for (let i = 0; i < 2; i++) {
           let j = i ? 5 : 6,
@@ -1789,18 +2014,115 @@ function drawHall(dt, p = pen, view = lens) {
     dot(bx, by, 7, '#fff8d0');
     p.restore();
   }
-  if (fallAge < Infinity && !cloth.clothTaken) {
-    const drop = Math.min(1, fallAge / 1.35);
-    const x = 2400 + Math.sin(drop * 12) * 32 * (1 - drop);
-    const y = 55 + 485 * drop ** 1.28;
-    const wave = Math.sin(drop * 22) * 7 * (1 - drop);
-    dot(2400, 546, 18, '#151016');
-    for (let k = -24; k < 24; k++) {
-      const hem = Math.sin(k * .18) * (3 + wave);
-      rect(x + k, y + hem, 1, 15 + Math.abs(hem) * .5, '#713749');
-      rect(x + k, y + hem + 2, 1, 9, k % 7 < 2 ? '#f0a29b' : '#ba6479');
+  if (fallAge < Infinity && !column.clothTaken) {
+    const sponge = spongeDrop(fallAge);
+    if (fallAge >= columnSponge.duration) {
+      p.fillStyle = '#151016';
+      p.beginPath();
+      p.ellipse(columnSponge.x, columnSponge.floor + 12, 42, 8, 0, 0, Math.PI * 2);
+      p.fill();
+      const glow = p.createRadialGradient(sponge.x, sponge.y, 3, sponge.x, sponge.y, 62);
+      glow.addColorStop(0, '#ffcb7077');
+      glow.addColorStop(1, '#ffcb7000');
+      rect(sponge.x - 62, sponge.y - 62, 124, 124, glow);
     }
-    if (drop === 1) rect(2382, 542, 8, 2, '#ffd2aa');
+    paintSponge(p, sponge.x, sponge.y, sponge.angle, 2.25);
+  }
+  if (p === pen && wide && !fly && view.target === 0 && net.autonomous) {
+    if (!net.centralReveal || net.centralReveal === true) net.centralReveal = { start: t };
+    const light = net.centralReveal;
+    if (h.controlsSolved) light.stop ??= t;
+    const strength = Math.min(1, (t-light.start)/.7, Math.max(0, 1-(t-(light.stop ?? t))/1.4));
+    if (strength > 0) {
+      p.save();
+      p.translate(479,173);
+      p.scale(1,1.22);
+      const shade = p.createRadialGradient(0,0,66,0,0,230);
+      shade.addColorStop(0,'#090a1100');
+      shade.addColorStop(.38,'#090a1110');
+      shade.addColorStop(.74,'#090a11af');
+      shade.addColorStop(1,'#090a11dc');
+      p.globalAlpha = strength;
+      p.fillStyle = shade;
+      p.fillRect(-600,-240,1200,670);
+      p.restore();
+
+      p.save();
+      p.globalAlpha = strength;
+      const lampBeam = p.createLinearGradient(0,56,0,289);
+      lampBeam.addColorStop(0,'#fff4c48a');
+      lampBeam.addColorStop(.58,'#ffda8050');
+      lampBeam.addColorStop(1,'#ffc16400');
+      p.globalCompositeOperation = 'screen';
+      p.fillStyle = lampBeam;
+      p.beginPath();
+      p.moveTo(460,58);
+      p.lineTo(498,58);
+      p.lineTo(589,289);
+      p.lineTo(371,289);
+      p.closePath();
+      p.fill();
+      p.translate(478,170);
+      p.scale(1.02,1.2);
+      const pool = p.createRadialGradient(0,0,0,0,0,116);
+      pool.addColorStop(0,'#ffe9ae6b');
+      pool.addColorStop(.55,'#ffce7540');
+      pool.addColorStop(1,'#ffca6400');
+      p.fillStyle = pool;
+      p.fillRect(-116,-116,232,232);
+      p.restore();
+
+      p.save();
+      p.globalAlpha = strength;
+      rect(475,32,8,19,'#1c191b');
+      panel(453,45,52,17,'#544839');
+      bolt(459,51);
+      bolt(499,51);
+      rect(461,56,36,4,'#ffba57');
+      rect(464,56,30,2,'#fff3c9');
+      p.restore();
+
+      p.save();
+      p.beginPath();
+      p.rect(0,0,960,594);
+      for (const [a,b] of taps) {
+        p.moveTo(a+31,b);
+        p.arc(a,b,31,0,2*Math.PI);
+      }
+      p.clip('evenodd');
+      p.globalCompositeOperation = 'screen';
+      p.globalAlpha = strength * .64;
+      for (const [a,b,w,h,color] of litPipes) rect(a,b,w,h,color);
+      p.restore();
+
+      const lamps = [
+        ['#fff0a5','#ffc04d','#ffac2748'],
+        ['#d3fbff','#56cbfa','#3db6ff45'],
+        ['#ffd4c3','#ff6454','#ff45394e'],
+      ];
+      taps.forEach(([a,b], i) => {
+        const [core,rimColor,spill] = lamps[i];
+        const angle = angles[i];
+        const lampX = a + 19*Math.cos(angle), lampY = b + 19*Math.sin(angle);
+        p.save();
+        p.globalAlpha = strength;
+        beam(a,b,21,angle,9,'#171519');
+        beam(a,b,20,angle,5,rimColor);
+        dot(a,b,6,'#575252');
+        dot(lampX,lampY,9,'#171519');
+        dot(lampX,lampY,7,rimColor);
+        dot(lampX-1,lampY-1,4,core);
+
+        p.globalCompositeOperation = 'screen';
+        const glow = p.createRadialGradient(lampX,lampY,4,lampX,lampY,31);
+        glow.addColorStop(0,rimColor + '76');
+        glow.addColorStop(.55,spill);
+        glow.addColorStop(1,rimColor + '00');
+        p.fillStyle = glow;
+        p.fillRect(lampX-31,lampY-31,62,62);
+        p.restore();
+      });
+    }
   }
   p.restore();
   function shadowColor() {

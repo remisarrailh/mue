@@ -14,13 +14,16 @@ const $ = (id) => document.getElementById(id),
     '#tendons',
     '#volume',
     '#oeil-3d', '#transition-3d',
-    '#oeil',
+    '#oeil', '#oeil-eteint',
     '#main',
     '#organes',
     '#colonne',
     '#colonne-chute',
     '#convoyeur',
+    '#machine2',
     '#machine3',
+    '#dezoom-central',
+    '#tuto-dezoom',
     '#dosage',
     '#matrice',
     '#yeux',
@@ -196,7 +199,7 @@ function select(i) {
     zoom(false, i);
     return;
   }
-  if (paused || (!demo && !net.autonomous && active !== 2 && !net.visitedLung && i !== active && !machineTransition) || !net.unlocked[i] || group.some((o) => o.dragging)) return;
+  if (paused || !net.unlocked[i] || group.some((o) => o.dragging)) return;
   fitGame();
   current().dismiss();
   active = i;
@@ -263,7 +266,6 @@ function restartAll() {
   night = 0;
   lastUI = '';
   orbit = null;
-  revealWait = 0;
   let params = net.params;
   net = factoryNet();
   net.params = params;
@@ -364,6 +366,9 @@ function step(dt) {
   let was = net.autonomous;
   if (net.unlocked[2]) d.run(dt);
   pulseTravel(dt);
+  const h = net.h;
+  if (net.autonomous && h.ready && h.bolted && h.valves.every(Boolean) &&
+      net.serum > 0) h.controlsSolved = true;
   expand(dt);
   if (grown()) organTick(dt);
   net.stock = Math.min(net.stock, buffer());
@@ -420,7 +425,7 @@ function rail() {
   let caption = [
     v.trip
       ? 'H.S. · Réarmement'
-      : 'Automatismes ' + v.installed + '/' + a.config.m.length + (v.fast ? ' · Rapide' : ' · Lent'),
+      : 'Automatismes ' + v.installed + '/' + a.config.m.length,
     !net.input
       ? 'Moteur à l’arrêt'
       : r.pure
@@ -511,8 +516,6 @@ function rail() {
 }
 function manifold() {
   return {
-    split: 1,
-    splitTarget: demo && !['#machine3', '#dosage'].includes(location.hash) ? 0.5 : (3 + Math.floor(Math.random() * 3)) / 8,
     valves: [false, false, false],
     lift: 0,
     bolted: false,

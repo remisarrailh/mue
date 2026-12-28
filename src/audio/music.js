@@ -26,7 +26,18 @@ function wakeMusic() {
   orchestra.connect(out);
   const track = document.getElementById('musique-3d');
   a.createMediaElementSource(track).connect(orchestra);
-  chamber = { bus, orchestra, out, track, last: [-1, -1, -1, -1, -1] };
+  const distantRoom = caveRoom(a, bus, 0, .86);
+  const machineChannels = [0, 1].map(() => {
+    const filter = a.createBiquadFilter(), dry = a.createGain(), echo = a.createGain();
+    filter.type = 'lowpass';
+    filter.Q.value = .3;
+    filter.frequency.value = 18000;
+    echo.gain.value = 0;
+    filter.connect(dry).connect(bus);
+    filter.connect(echo).connect(distantRoom);
+    return { filter, dry, echo };
+  });
+  chamber = { bus, orchestra, out, track, machineChannels, last: [-1, -1, -1, -1, -1] };
   updateMusic();
 }
 for (let event of ['pointerdown', 'keydown'])
@@ -45,6 +56,18 @@ function updateMusic() {
     chamber.level = target;
     chamber.out.gain.setTargetAtTime(target, fxAudio.currentTime, enteringEye && !paused && sound ? .38 : .034);
   }
+  const station = wide ? lens.target : active;
+  const workshop = station === 1 || station === 2 ? station : 0;
+  if (chamber.workshop !== workshop) {
+    chamber.workshop = workshop;
+    const t = fxAudio.currentTime;
+    chamber.machineChannels.forEach(({ filter, dry, echo }, id) => {
+      const distance = Math.max(0, workshop - id);
+      filter.frequency.setTargetAtTime([18000, 690, 480][distance], t, .25);
+      dry.gain.setTargetAtTime([1, .19, .13][distance], t, .25);
+      echo.gain.setTargetAtTime([0, .44, .36][distance], t, .25);
+    });
+  }
   updateHullScore();
 }
 document.addEventListener('visibilitychange', () => {
@@ -55,6 +78,9 @@ const liveMachineMotifs = [...machineMotifs];
 
 function hullMusicBlend() {
   if (!orbit || !['pull', 'turn', 'resume', 'return', 'free'].includes(orbit.mode)) return 0;
+  if (orbit.firstReveal && orbit.mode === 'pull') return .18;
+  if (orbit.firstReveal && orbit.mode === 'turn')
+    return .18 + .82 * Math.min(1, orbit.t / 4.5);
   return Math.max(0, Math.min(1, orbit.f || 0));
 }
 
@@ -141,15 +167,17 @@ function playMachineNote(id, midi, index, steps, t = fxAudio.currentTime) {
   let f = 440 * 2 ** ((midi - 69) / 12),
     pan = a.createStereoPanner();
   pan.pan.value = [-0.34, 0.36, 0.06, -0.12, Math.max(-1, Math.min(1, (index - (steps - 1) / 2) / 9))][id];
-  const distance = id < 3 ? workshopDistance() : 0;
+  const distantMotif = id < 2 && chamber.workshop > id;
+  const distance = id < 3 && !distantMotif ? workshopDistance() : 0;
+  const destination = chamber.machineChannels[id]?.filter ?? chamber.bus;
   let wall;
   if (distance) {
     wall = a.createBiquadFilter();
     wall.type = 'lowpass';
     wall.Q.value = .35;
     wall.frequency.value = distance === 1 ? 1350 : 680;
-    pan.connect(wall).connect(chamber.bus);
-  } else pan.connect(chamber.bus);
+    pan.connect(wall).connect(destination);
+  } else pan.connect(destination);
   let volume = [0.067, 0.056, 0.092, 0.047, 0.068][id] * (wide || active === id ? 1 : 0.52);
   const touch = 1.22 * volume * [1, .48, .23][distance] * (.93 + .1 * Math.random());
   const accents = [['felt', 260.2], ['tine', 261.5], ['reed', 260.8], ['felt', 260.2], ['tine', 261.5]];

@@ -1,5 +1,5 @@
 const camera = $('camera'),
-  brush = camera.getContext('2d');
+  sponge = camera.getContext('2d');
 const gaze = [],
   eyes = [
     [160, 57],
@@ -79,8 +79,8 @@ function eyeEvents(o, i) {
   cv.addEventListener('pointermove', (e) => {
     let p = (gaze[i] = coord(e));
     if (!o.dragging && nearEye(i, ...p) && !o.covered) cv.style.cursor = 'pointer';
-    if (i < 2 && grown() && !o.covered && p[0] >= 109 && p[0] < 182 && p[1] >= 101 && p[1] < 133)
-      cv.style.cursor = p[0] <= 135 ? 'pointer' : 'grab';
+    if (o.overTap(...p))
+      cv.style.cursor = o.tapLink(p[0]) ? 'pointer' : 'grab';
   });
   cv.addEventListener('pointerleave', () => (gaze[i] = null));
   let down = cv.onpointerdown,
@@ -163,10 +163,7 @@ function followEye(i) {
   if (paused || devMode || fly || grip || lens.anim || !awake(i)) return;
   clank(388, 0.26);
   score(3, i);
-  if (i >= 5) {
-    look(-1, true);
-    return;
-  }
+  if (i === 2 || i >= 5) return;
   let path = trails[i];
   if (i === 0 && net.h.bolted && net.h.valves[0])
     path = [
@@ -189,8 +186,7 @@ function followEye(i) {
   let source = [lens.x, 297, 960 / lens.z];
   if (i < 3) {
     source = [boxes[i][0] + 160, boxes[i][1] + 99, 320];
-    if (i === 2) zoom(true);
-    else select(i + 1);
+    select(i + 1);
   } else {
     fitGame();
     lens.target = i - 2;
@@ -234,27 +230,27 @@ function ride(time) {
   if (u > 0.7) view = blend(view, dest, easeEye((u - 0.7) / 0.3));
   let [left, top, w, h] = blend(start, end, easeEye(u));
   Object.assign(camera.style, { top: top + 'px', left: left + 'px', width: w + 'px', height: h + 'px' });
-  brush.imageSmoothingEnabled = false;
+  sponge.imageSmoothingEnabled = false;
   let [a, b, width] = view;
   if (i >= 3) {
     lens.x = a;
     lens.z = 960 / width;
     drawHall(Math.min(0.1, (time - (fly.last || time)) / 1000));
     fly.last = time;
-    brush.drawImage(world, 0, 0);
+    sponge.drawImage(world, 0, 0);
   } else {
     let height = (width * 594) / 960;
     a = Math.max(0, Math.min(960 - width, a - width / 2));
     b = Math.max(0, Math.min(594 - height, b - height / 2));
-    brush.drawImage(world, a, b, width, height, 0, 0, 960, 594);
+    sponge.drawImage(world, a, b, width, height, 0, 0, 960, 594);
   }
   if (u > 0.16 && u < 0.82) {
     let px = i < 3 ? ((x - a) * 960) / width : 480 + (x - a) * lens.z,
       py = i < 3 ? ((y - b) * 960) / width : 297 + (y - 297) * lens.z;
     let shade = [amber, green, red, red, amber][i];
     for (let r of [9, 6, 3]) {
-      brush.fillStyle = r === 3 ? '#fff8df' : shade[r === 9 ? 1 : 2];
-      brush.fillRect(Math.round(px) - r, Math.round(py) - r, r * 2, r * 2);
+      sponge.fillStyle = r === 3 ? '#fff8df' : shade[r === 9 ? 1 : 2];
+      sponge.fillRect(Math.round(px) - r, Math.round(py) - r, r * 2, r * 2);
     }
   }
   if (u >= 1) {
@@ -271,7 +267,7 @@ function bounds(e) {
   return [r.left, r.top, r.width, r.height];
 }
 function exteriorReady() {
-  return net.exterior && unlockedHull() && !unavailable;
+  return unlockedHull() && !unavailable;
 }
 function stepOut() {
   if (orbit || paused || devMode || fly || grip) return;
@@ -283,9 +279,32 @@ function stepOut() {
   else if (exteriorReady()) openHull();
   else look(0);
 }
-let machineTransition;
-function zoom(out, i = active, automatic = false) {
-  if (orbit || (!automatic && (machineTransition || (out && (!demo || location.hash === '#machine3') && !net.autonomous)))) return;
+function canLeaveMachine() {
+  if (active === 0) return group[0].solved() && !!net.unlocked[1];
+  if (active === 1) return !!net.unlocked[2];
+  return net.autonomous || (demo && location.hash !== '#machine3');
+}
+function canLeaveSolvedPuzzle() {
+  if (!wide) {
+    if (!canLeaveMachine() || (active === 2 && !net.autonomous)) return false;
+    return !grown() || active === 2 || limbs().feed[active];
+  }
+  if (!net.h.ready) return false;
+  if (lens.target === -1) return exteriorReady() && !net.exterior;
+  if (lens.target === 1) return net.forge?.locks === 3 && net.forge?.boneImpactAt == null;
+  if (lens.target === 2) {
+    const n = net.forge?.nerve;
+    return !!n?.clothTaken && n.clothFallAt != null;
+  }
+  if (lens.target === 3) {
+    const o = limbs();
+    return o.done[1] && (!o.done[0] || o.projected);
+  }
+  if (lens.target === 4) return limbs().done[0];
+  return false;
+}
+function zoom(out, i = active) {
+  if (orbit || (out && !wide && !canLeaveMachine())) return;
   if (out && !group[0].solved()) return;
   if (wide && net.h.ready && !paused && !fly && !grip) {
     if (out || i === -1) {
@@ -313,6 +332,12 @@ function zoom(out, i = active, automatic = false) {
   }
   current().release();
   wide = out;
+  if (out && active === 2 && net.revealHall) {
+    net.revealHall = false;
+    net.centralReveal = true;
+    $('zoomGesture').hidden = true;
+    write();
+  }
   focus = -1;
   document.body.classList.toggle('wide', wide);
   world.hidden = !wide;
@@ -339,8 +364,8 @@ function moveCamera(time) {
     z = out ? 1 - u : u,
     [a, b] = boxes[i];
   Object.assign(camera.style, { top: top + 'px', left: left + 'px', width: w + 'px', height: h + 'px' });
-  brush.imageSmoothingEnabled = false;
-  brush.drawImage(world, a * z, b * z, 960 - 640 * z, 594 - 396 * z, 0, 0, 960, 594);
+  sponge.imageSmoothingEnabled = false;
+  sponge.drawImage(world, a * z, b * z, 960 - 640 * z, 594 - 396 * z, 0, 0, 960, 594);
   if (u >= 1) {
     camera.hidden = true;
     fly = null;
@@ -371,8 +396,6 @@ world.onpointermove = (e) => {
     if (!grip) return;
     if (grip.j != null) spineMove(grip);
     if (grip.part === 'pressure') forge().pressure = matrixPressure(grip.y);
-    if (grip.part == 'split')
-      net.h.split = Math.max(0, Math.min(1, Math.round((grip.x - 604) / 15) / 8));
   }
   hotPart = roomHit(e);
   focus = which(e);
@@ -400,18 +423,24 @@ world.onpointerleave = () => {
   hotPart = '';
 };
 world.onclick = (e) => {
-  if (paused || fly || lens.anim) return;
-  const cloth = net.forge?.nerve;
-  if (cloth?.clothFallAt != null && !cloth.clothTaken && cloth.time - cloth.clothFallAt >= 1.35) {
+  if (paused || fly || lens.anim || lens.spongeFollow) return;
+  const n = net.forge?.nerve;
+  if (n?.clothFallAt != null && !n.clothTaken && n.time - n.clothFallAt >= columnSponge.duration) {
     const [x, y] = pointerHall(e);
-    if (Math.abs(x - 2400) < 52 && Math.abs(y - 545) < 43) {
-      cloth.clothTaken = true;
+    if (Math.abs(x - columnSponge.x) < 52 && Math.abs(y - columnSponge.floor) < 32) {
+      n.clothTaken = true;
+      selectedTool = null;
+      updateCarriedBag();
+      const px = 480 + (columnSponge.x - lens.x) * lens.z;
+      const py = 297 + (columnSponge.floor - (lens.y ?? 297)) * lens.z;
+      collectIcon('sponge', world, px, py, 594);
       clank(160, .17);
       dirty = true;
       write();
       return;
     }
   }
+  if (selectedTool && lens.target !== -1) return;
   let eye = hallEye(e);
   if (eye >= 0) {
     followEye(eye);

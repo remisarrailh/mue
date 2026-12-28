@@ -1,3 +1,15 @@
+const columnSponge = {x: 2400, floor: 545, duration: 1.45};
+
+function spongeDrop(age) {
+  const fall = Math.max(0, Math.min(1, age / 1.22));
+  const bounce = Math.max(0, Math.min(1, (age - 1.22) / .23));
+  return {
+    x: columnSponge.x + Math.sin(fall * 8) * 28 * (1 - fall),
+    y: 58 + (columnSponge.floor - 58) * fall ** 1.75 - 13 * Math.sin(Math.PI * bounce),
+    angle: Math.PI * 4 * fall + .22 * Math.sin(Math.PI * bounce),
+  };
+}
+
 function scene(p, dt) {
   p.save();
   let a = lens.anim;
@@ -9,6 +21,20 @@ function scene(p, dt) {
     lens.y = a.y + (a.endY - a.y) * u;
     lens.z = a.z + (a.scale - a.z) * u;
     if (u === 1) lens.anim = null;
+  }
+  if (lens.spongeFollow && !paused) {
+    const n = net.forge.nerve;
+    const age = n.time - n.clothFallAt;
+    const sponge = spongeDrop(age);
+    const start = lens.spongeFollow;
+    const progress = Math.min(1, age / .72);
+    const ease = progress * progress * (3 - 2 * progress);
+    lens.z = start.z + (1.72 - start.z) * ease;
+    lens.x = start.x + (sponge.x - start.x) * ease;
+    const halfHeight = 297 / lens.z;
+    const center = Math.max(halfHeight, Math.min(594 - halfHeight, sponge.y));
+    lens.y = start.y + (center - start.y) * ease;
+    if (age >= columnSponge.duration) delete lens.spongeFollow;
   }
   if (lens.z < 1) {
     p.fillStyle = '#08090c';
@@ -77,15 +103,26 @@ function nerves() {
     wake: 0,
     time: 0,
   });
-  if (!n.legLocks) {
-    const screw = Math.floor(Math.random() * n.nodes.length);
-    const other = Math.floor(Math.random() * (n.nodes.length - 1));
-    n.legLocks = { driver: screw, poker: other >= screw ? other + 1 : other };
-  }
-  if (n.legLocks.tape == null) {
-    const choices = n.nodes.map((_, i) => i)
-      .filter((i) => i !== n.legLocks.driver && i !== n.legLocks.poker);
-    n.legLocks.tape = choices[Math.floor(Math.random() * choices.length)];
+  if (!n.alternating) {
+    const manual = [];
+    n.nodes.forEach((v, i) => {
+      v.passThrough = i % 2 === 1;
+      if (v.passThrough) {
+        Object.assign(v, { open: true, gap: 1, pin: true, lock: 1,
+          turn: v.target, rot: v.target, legOffset: 0 });
+        delete v.legSlipAt;
+      } else manual.push(i);
+    });
+    const used = new Set();
+    n.legLocks ??= {};
+    for (const tool of ['driver', 'poker', 'tape']) {
+      const current = n.legLocks[tool];
+      const choices = manual.filter(i => !used.has(i));
+      const index = choices.includes(current) ? current : choices[Math.floor(Math.random() * choices.length)];
+      n.legLocks[tool] = index;
+      used.add(index);
+    }
+    n.alternating = true;
   }
   return n;
 }
@@ -126,21 +163,18 @@ function releaseSpineLeg(e, tool) {
   } else clank(tool === 'driver' ? 328 : 94, tool === 'driver' ? .25 : .42);
   dirty = true;
   write();
+  return true;
 }
 function spineAligned(v) {
   return ((v.turn % 4) + 4) % 4 === v.target;
 }
 function spineOK(v) {
-  return v.open && spineAligned(v) && v.pin && spineLegOffset(v) === 0 && v.legSlipAt == null;
+  return v.passThrough || v.open && spineAligned(v) && v.pin && spineLegOffset(v) === 0 && v.legSlipAt == null;
 }
 function nerveTick(dt) {
   let n = nerves(),
     audible = wide && lens.target === 2 && !fly;
   n.time += dt;
-  if (n.clothFallAt != null && !n.clothZoomed && n.time - n.clothFallAt >= 1.65) {
-    if (wide && lens.target === 2) look(-1);
-    if (lens.target !== 2) n.clothZoomed = true;
-  }
   if (n.alive) n.wake = Math.min(1, n.wake + dt * 0.72);
   for (let v of n.nodes) {
     if (v.legSlipAt != null && n.time >= v.legSlipAt) {
@@ -177,7 +211,11 @@ function nerveTick(dt) {
       w.dead = true;
       if (!n.alive && n.nodes.every(spineOK)) {
         n.alive = true;
+        // Keep the original save keys so existing pickups carry over to the sponge.
         n.clothFallAt = n.time;
+        if (audible && !lens.anim && !grip && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          lens.spongeFollow = {x: lens.x, y: lens.y ?? 297, z: lens.z};
+        }
         for (let v of n.nodes) {
           v.hit = 1;
           v.pin = true;
@@ -200,6 +238,7 @@ function spineHit(a, b, touch = false) {
   if (n.alive || i < 0 || i > 11) return '';
   let v = n.nodes[i],
     y = b - spineY(n, i);
+  if (v.passThrough) return '';
   if (!v.open && Math.abs(y) < (touch ? 155 : 125)) return (y < 0 ? 'ribU' : 'ribD') + i;
   if (!v.open) return '';
   const side = y < 0 ? -1 : 1;
@@ -297,16 +336,35 @@ function spineRelease(d, a, b) {
   write();
 }
 
+function dropColumn(f) {
+  if (f.bones >= 12) return;
+  f.bones = 12;
+  f.boneDrops = Array(12).fill(net.age);
+  f.boneImpactAt = net.age + .78;
+}
+
 function expand(dt) {
   if (!net.h.ready) return;
   let f = forge();
   if (f.boneImpactAt != null && net.age >= f.boneImpactAt) {
     f.boneImpactAt = null;
-    if (wide && lens.target !== 0) clank(116, 0.43);
+    if (wide && sound && window.AudioContext) {
+      clank(54, 1.15);
+      const audio = fxAudio, t = audio.currentTime;
+      const rumble = audio.createBiquadFilter();
+      rumble.type = 'lowpass';
+      rumble.frequency.value = 1180;
+      rumble.connect(soundOutput(audio));
+      workshopVoice(rumble, 'press', .46, .52, false, t);
+      for (const [delay, rate, volume] of [
+        [.07,.72,.24],[.14,.91,.20],[.23,.65,.25],
+        [.33,1.08,.14],[.46,.82,.13],[.59,.67,.10],[.73,1.14,.075],
+      ]) workshopVoice(rumble, 'press', rate, volume, false, t + delay);
+      setTimeout(() => rumble.disconnect(), 3200);
+    }
   }
   if (wide && !fly && !grip && location.hash !== '#colonne-chute' && f.seen !== rooms()) {
     f.seen = rooms();
-    look(-1, true);
     clank(68, 2);
     score(3, 2);
   }
@@ -327,43 +385,45 @@ function expand(dt) {
     f.pressure = mold[3];
   }
   if (f.bones === 12) nerveTick(dt);
-  if (!f.turn && f.power >= 6) {
+  if (!f.turn) {
+    const matches = f.selection.every((value, i) => value === mold[i]) && f.pressure === mold[3];
+    if (f.power < 6 || !matches) return;
     f.power -= 6;
-    f.turn = 0.001;
+    f.turn = .001;
+    f.pressPiece = mold.slice();
+    clank(135, .23);
   }
-  if (!f.turn) return;
-  let old = f.turn;
-  f.turn += dt * (f.locks < 3 ? 0.29 : 0.42);
+  // An older save can resume a stroke that predated recipe validation.
+  if (!f.pressPiece) {
+    f.turn = 0;
+    f.ok = false;
+    return;
+  }
+  const old = f.turn;
+  f.turn += dt * (f.locks < 3 ? .47 : .42);
   f.spin += dt * 2.64;
-  if (old < 0.74 && f.turn >= 0.74) {
-    const matches = f.selection.every((value, i) => value === mold[i]);
-    const ok = matches && f.pressure === mold[3];
-    f.impression = { piece: [...f.selection], result: ok ? 'clean' : !matches ? 'mismatch' :
-      f.pressure < mold[3] ? 'shallow' : 'cracked' };
+  if (old < .74 && f.turn >= .74) {
+    f.impression = { piece: f.pressPiece.slice(0, 3), result: 'clean' };
     f.hit = 1;
-    f.ok = ok;
-    clank({ clean: 176, mismatch: 74, shallow: 106, cracked: 425 }[f.impression.result], 0.48);
-    if (ok) {
-      score(1, f.steps, true);
-      if (f.locks < 3) f.locks++;
-      else {
-        if (f.bones < 12) {
-          (f.boneDrops ??= [])[f.bones] = net.age;
-          f.boneImpactAt = net.age + 0.78;
-          f.bones++;
-        }
-        const payout = columnOutput(f);
-        net.credit += payout;
-        net.sum += payout;
-      }
-    } else if (f.locks < 3) f.locks = 0;
+    f.ok = true;
+    clank(176, .48);
+    score(1, f.steps, true);
+    if (f.locks < 3) {
+      f.locks++;
+      if (f.locks === 3) dropColumn(f);
+    } else {
+      if (f.bones < 12) dropColumn(f);
+      const payout = columnOutput(f);
+      net.credit += payout;
+      net.sum += payout;
+    }
   }
   if (f.turn >= 1) {
-    if (f.ok) f.steps++;
+    f.steps++;
     f.turn = 0;
+    delete f.pressPiece;
   }
 }
-
 function pointerHall(e) {
   let r = world.getBoundingClientRect();
   return [
@@ -381,18 +441,26 @@ function roomHit(e) {
   if (grown() && lens.target === 2 && Math.abs(a - 2390) < 120 && (b < 56 || b > 561))
     return b < 56 ? 'upBay' : 'downBay';
   if (lens.target === 2) return spineHit(a, b, e.pointerType === 'touch');
-  if (lens.target === 1 && forge().locks < 3) {
+  if (lens.target === 1 && forge().locks < 3 && !forge().turn) {
     if (a >= 1110 && a <= 1530 && b >= 387 && b < 516) return 'mold-key';
     if (a >= 1540 && a <= 1615 && b >= 128 && b <= 338) return 'pressure';
   }
-  for (let i = 0; i < 3; i++) if (Math.hypot(a - taps[i][0], b - taps[i][1]) <= 35) return 'v' + i;
-  if (net.h.ready && a >= 588 && a <= 743 && b >= 258 && b <= 285) return 'split';
+  for (let i = 0; i < 3; i++) if (!(i === 1 && net.h.ready) && Math.hypot(a - taps[i][0], b - taps[i][1]) <= 35) return 'v' + i;
   if (a >= 510 && a < 593 && b >= 116 && b <= 165 && !net.h.bolted) return 'bolt';
   return '';
 }
 function operate(e) {
-  let part = roomHit(e);
-  if (!part || paused || devMode || fly || e.button || grip || !wide) return;
+  if (paused || devMode || fly || e.button || grip || lens.spongeFollow || !wide) return;
+  const part = roomHit(e);
+  const driverInEye = lens.target === 3 && selectedTool === 'driver';
+  const opticalControl = driverInEye && /^(lens|glass|torque)[0-2]$/.test(part);
+  if (selectedTool && !opticalControl && !lens.anim && !inEye() && lens.target !== -1 && !spongeStroke) {
+    if (!useRoomTool(e)) rejectTool(e);
+    else if (!driverInEye && !spongeStroke) selectedTool = null;
+    clickBlock = performance.now() + 350;
+    return;
+  }
+  if (!part) return;
   let [a, b] = pointerHall(e);
   grip = { part, a, b, touch: e.pointerType === 'touch', id: e.pointerId, x: a, y: b };
   if (lens.target >= 3) organStart(grip);
@@ -434,9 +502,6 @@ function releaseValve(e) {
   } else if (d.part === 'pressure') {
     forge().pressure = matrixPressure(b);
     clank(240 + forge().pressure * 45, 0.2);
-  } else if (d.part === 'split') {
-    h.split = Math.max(0, Math.min(1, Math.round((a - 604) / 15) / 8));
-    clank(240);
   } else if (d.part === 'bolt') {
     if (h.lift >= 0.98 && (dx < -19 || Math.hypot(dx, dy) < 6)) {
       h.bolted = true;

@@ -106,6 +106,9 @@ function resetSearchLocks(o) {
   retina().locks.fill(false);
   o.searchReject=null;
   o.searchFlash=roomTime;
+  const pulledBack = Math.max(.36, Math.min(.60, o.z * .72));
+  if (o.reduced) o.z = pulledBack;
+  else o.searchRecoil = { from: o.z, to: pulledBack };
   playLatchCollapse();
   write();
 }

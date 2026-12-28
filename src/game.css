@@ -766,30 +766,34 @@ body.grove #gameMenu header .leaveMenu { display: block !important; }
 }
 #volumeValue { color: #efc888; }
 
+body:has(#carriedBag:not([hidden])) {
+  --slot: min(23vw, clamp(48px, 11dvh, 108px));
+  --dock: calc(var(--slot) + 10px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: var(--dock);
+  align-content: center;
+}
+body:has(#carriedBag:not([hidden])) main {
+  max-width: calc((100dvh - var(--dock) - 30px) * 1.616);
+}
+@media (orientation: landscape) and (any-pointer: coarse), (orientation: landscape) and (max-height: 550px) {
+  body:has(#carriedBag:not([hidden])) main {
+    bottom: var(--dock);
+    max-width: none;
+    --h: calc(100dvh - var(--top) - var(--dock));
+  }
+}
 #carriedBag {
   position: fixed;
-  top: max(3.5rem, calc(env(safe-area-inset-top) + 3rem));
-  right: max(.45rem, env(safe-area-inset-right));
+  bottom: calc(5px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 4;
-  display: flex;
-  align-items: center;
 }
-#carriedBag[hidden], #carriedTools[hidden] { display: none; }
-#carriedBagButton {
-  padding: 0;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-#carriedBag canvas {
-  display: block;
+#carriedTools {
+  height: var(--slot);
   width: auto;
-  height: clamp(48px, 8vh, 80px);
-  image-rendering: pixelated;
+  cursor: pointer;
 }
-
-#carriedTools { touch-action: none; }
 .carriedTool {
   position: fixed;
   z-index: 8;
@@ -798,4 +802,124 @@ body.grove #gameMenu header .leaveMenu { display: block !important; }
   transform: translate(-50%, -50%);
   image-rendering: pixelated;
   pointer-events: none;
+}
+
+#zoomGesture {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  width: 144px;
+  height: 100px;
+  border: 2px solid #9d7747;
+  background: #100e14e8;
+  box-shadow: 0 0 0 3px #201916, 0 0 28px #ffbb4938;
+  color: #ffe6aa;
+  pointer-events: none;
+}
+.zoomGestureMouse, .zoomGestureTouch { position: absolute; inset: 0; }
+.zoomGestureTouch { display: none; }
+.zoomGestureMouse::before {
+  content: '';
+  position: absolute;
+  left: 38px;
+  top: 17px;
+  width: 38px;
+  height: 58px;
+  border: 3px solid currentColor;
+  border-radius: 20px;
+}
+.zoomGestureMouse i {
+  position: absolute;
+  left: 57px;
+  top: 27px;
+  width: 7px;
+  height: 13px;
+  border-radius: 4px;
+  background: currentColor;
+  animation: zoomWheel 1.65s ease-in-out infinite;
+}
+.zoomGestureMouse b {
+  position: absolute;
+  left: 96px;
+  top: 31px;
+  width: 3px;
+  height: 26px;
+  background: currentColor;
+  animation: zoomWheel 1.65s ease-in-out infinite;
+}
+.zoomGestureMouse b::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -5px;
+  width: 11px;
+  height: 11px;
+  border: solid currentColor;
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+@keyframes zoomWheel {
+  0%, 15%, 100% { transform: translateY(0); }
+  62%, 78% { transform: translateY(12px); }
+}
+.zoomGestureTouch i {
+  position: absolute;
+  top: 44px;
+  left: 13px;
+  width: 21px;
+  height: 21px;
+  border: 3px solid currentColor;
+  border-radius: 50%;
+  background: #ffd07050;
+  --shift: 28px;
+  animation: zoomPinch 1.85s ease-in-out infinite;
+}
+.zoomGestureTouch i:nth-child(2) { left: auto; right: 13px; --shift: -28px; }
+.zoomGestureTouch b {
+  position: absolute;
+  top: 26px;
+  left: 37px;
+  width: 12px;
+  height: 12px;
+  border: solid currentColor;
+  border-width: 3px 3px 0 0;
+  transform: rotate(45deg);
+}
+.zoomGestureTouch b:last-child { left: auto; right: 37px; transform: rotate(225deg); }
+@keyframes zoomPinch {
+  0%, 15%, 100% { transform: translateX(0); }
+  60%, 78% { transform: translateX(var(--shift)); }
+}
+#zoomGesture[data-direction="in"] .zoomGestureMouse i,
+#zoomGesture[data-direction="in"] .zoomGestureMouse b {
+  animation-name: zoomWheelUp;
+}
+#zoomGesture[data-direction="in"] .zoomGestureMouse b::after {
+  top: 0;
+  bottom: auto;
+  transform: rotate(225deg);
+}
+@keyframes zoomWheelUp {
+  0%, 15%, 100% { transform: translateY(0); }
+  62%, 78% { transform: translateY(-12px); }
+}
+#zoomGesture[data-direction="in"] .zoomGestureTouch i {
+  left: 41px;
+  --shift: -28px;
+}
+#zoomGesture[data-direction="in"] .zoomGestureTouch i:nth-child(2) {
+  left: auto;
+  right: 41px;
+  --shift: 28px;
+}
+#zoomGesture[data-direction="in"] .zoomGestureTouch b { transform: rotate(225deg); }
+#zoomGesture[data-direction="in"] .zoomGestureTouch b:last-child { transform: rotate(45deg); }
+@media (hover: none), (pointer: coarse) {
+  .zoomGestureMouse { display: none; }
+  .zoomGestureTouch { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #zoomGesture * { animation: none; }
 }

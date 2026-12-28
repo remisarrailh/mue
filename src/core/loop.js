@@ -104,74 +104,128 @@ function endFrame(dt) {
 }
 
 let carriedBagStamp = '';
-let carriedTool = null;
-function startCarriedTool(e) {
-  const panel = e.currentTarget;
-  const bounds = panel.getBoundingClientRect();
-  const slot = (e.clientX - bounds.left) / bounds.width * panel.width;
-  const kind = slot <= 33 ? 'driver' : slot <= 63 ? 'poker' : slot <= 94 ? 'tape' : slot <= 127 ? 'cloth' : null;
-  const available = kind === 'cloth'
-    ? lens.target === 3 && net.forge?.nerve?.clothTaken
-    : kind && (lens.target === 2 || kind === 'driver' && lens.target === 3) && net.tools[kind];
-  if (e.button || !available || !wide || carriedTool) return;
-  panel.setPointerCapture(e.pointerId);
+let selectedTool = null, spongeStroke = null;
+const inventoryKinds = ['driver', 'poker', 'tape', 'sponge'];
+function toolIcon(kind) {
   const icon = document.createElement('canvas');
   icon.width = icon.height = 38;
   icon.className = 'carriedTool';
   group[2].paintCarriedTool(icon, kind);
   document.body.append(icon);
-  carriedTool = { id: e.pointerId, icon, kind };
-  moveCarriedTool(e);
+  return icon;
 }
-function moveCarriedTool(e) {
-  if (carriedTool?.id !== e.pointerId) return;
-  carriedTool.icon.style.left = e.clientX + 'px';
-  carriedTool.icon.style.top = e.clientY + 'px';
-  if (carriedTool.kind === 'cloth') wipeEyeGlass(e, carriedTool);
+function collectIcon(kind, cv, a, b, height = 198) {
+  const from = cv.getBoundingClientRect();
+  const to = $('carriedTools').getBoundingClientRect();
+  const icon = toolIcon(kind);
+  icon.style.left = to.left + (inventoryKinds.indexOf(kind) + .5) * to.height + 'px';
+  icon.style.top = to.top + to.height / 2 + 'px';
+  icon.animate([
+    {left: from.left + a * from.width / cv.width + 'px', top: from.top + b * from.height / height + 'px'},
+    {filter: 'drop-shadow(0 0 10px #ffc86a)', offset: .8},
+    {opacity: 0}
+  ], {duration: 580, easing: 'ease-out'}).onfinish = () => icon.remove();
 }
-function finishCarriedTool(e) {
-  if (carriedTool?.id !== e.pointerId) return;
-  const { kind } = carriedTool;
-  stopClothRub(carriedTool);
-  carriedTool.icon.remove();
-  carriedTool = null;
-  if (e.type === 'pointerup' && kind !== 'cloth') {
-    if (kind === 'driver' && lens.target === 3) turnEyeScrew(e);
-    else releaseSpineLeg(e, kind);
-  }
-}
-function toggleCarriedBag() {
-  const panel = $('carriedTools');
-  panel.hidden = !panel.hidden;
-  $('carriedBagButton').setAttribute('aria-expanded', String(!panel.hidden));
-  if (sound) clank(panel.hidden ? 104 : 171, .18);
+function selectTool(e) {
+  if (e.button || paused || fly || devMode || spongeStroke) return;
+  const bounds = e.currentTarget.getBoundingClientRect();
+  const kind = inventoryKinds[Math.floor((e.clientX - bounds.left) / bounds.height)];
+  const owned = kind === 'sponge' ? net.forge?.nerve?.clothTaken : net.tools[kind];
+  selectedTool = owned && selectedTool !== kind ? kind : null;
+  clank(selectedTool ? 230 : 130, .12);
   updateCarriedBag();
 }
-function updateCarriedBag() {
-  const bag = $('carriedBag');
-  const panel = $('carriedTools');
-  const tools = net.tools;
-  bag.hidden = (inEye() && ending().walk) || !(net.h.ready || inEye()) || !Object.values(tools).some(Boolean);
-  if (bag.hidden) {
-    panel.hidden = true;
-    $('carriedBagButton').setAttribute('aria-expanded', 'false');
-    carriedBagStamp = '';
-    return;
+let lastToolError = -Infinity;
+function rejectTool(e) {
+  const now = performance.now();
+  const touch = e.pointerType === 'touch';
+  const mark = document.createElement('canvas');
+  mark.id = 'toolError';
+  mark.width = mark.height = 21;
+  mark.className = 'carriedTool';
+  mark.setAttribute('aria-hidden', 'true');
+  mark.style.left = Math.max(30, Math.min(innerWidth - 30, e.clientX)) + 'px';
+  mark.style.top = Math.max(32, Math.min(innerHeight - 32, e.clientY - (touch ? 48 : 0))) + 'px';
+  const ctx = mark.getContext('2d');
+  for (const [radius, color] of [[4, '#170c13'], [3, '#991f2c'], [2, '#ff463a'], [1, '#ffdfaf']]) {
+    ctx.fillStyle = color;
+    for (let i = -6; i <= 6; i++) for (const side of [-1, 1])
+      ctx.fillRect(10 + i - radius, 10 + side * i - radius, 2 * radius + 1, 2 * radius + 1);
   }
-  const cloth = !!net.forge?.nerve?.clothTaken;
-  const stamp = [panel.hidden, tools.driver, tools.poker, tools.tape, cloth].join('/');
-  if (stamp === carriedBagStamp) return;
-  carriedBagStamp = stamp;
-  group[2].paintCarriedBag($('carriedBagIcon'), false);
-  if (!panel.hidden) {
-    panel.width = cloth ? 130 : 100;
-    group[2].paintCarriedBag(panel, true);
-    panel.setAttribute('aria-label', [
-      tools.driver && 'Tournevis', tools.poker && 'Tisonnier', tools.tape && 'Scotch', cloth && 'Tissu',
-    ].filter(Boolean).join(', '));
+  $('toolError')?.remove();
+  document.body.append(mark);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  mark.animate({
+    transform: [.55, 1.16, 1, 1, 1].map(s => 'translate(-50%, -50%) scale(' + (still ? 1 : s) + ')'),
+    opacity: [1, 1, 1, 1, 0],
+    offset: [0, .13, .24, .65, 1]
+  }, {duration: 580}).onfinish = () => mark.remove();
+  if (!sound || !window.AudioContext || now - lastToolError < 180) return;
+  lastToolError = now;
+  fxAudio ??= new AudioContext();
+  if (fxAudio.state === 'suspended') fxAudio.resume();
+  const start = fxAudio.currentTime;
+  for (const [freq, delay, length] of [[310, 0, .09], [185, .095, .16]]) {
+    const osc = fxAudio.createOscillator(), gain = fxAudio.createGain(), t = start + delay;
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(freq * .8, t + length);
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(.085, t + .008);
+    gain.gain.exponentialRampToValueAtTime(.0001, t + length);
+    osc.connect(gain).connect(soundOutput(fxAudio));
+    osc.start(t);
+    osc.stop(t + length);
   }
 }
+function useRoomTool(e) {
+  if (!selectedTool || lens.anim || inEye()) return false;
+  if (lens.target === 2 && selectedTool !== 'sponge') return releaseSpineLeg(e, selectedTool);
+  if (lens.target !== 3) return false;
+  if (selectedTool === 'driver') return turnEyeScrew(e);
+  if (selectedTool !== 'sponge' || limbs().glassClean || spongeStroke) return false;
+  const [a,b] = pointerHall(e);
+  if (Math.hypot(a-eyeGlass.x,b-eyeGlass.y) > 165) return false;
+  world.setPointerCapture(e.pointerId);
+  spongeStroke = {id:e.pointerId, icon:toolIcon('sponge')};
+  moveSponge(e);
+  return true;
+}
+function moveSponge(e) {
+  if (spongeStroke?.id !== e.pointerId) return;
+  spongeStroke.icon.style.left = e.clientX + 'px';
+  spongeStroke.icon.style.top = e.clientY + 'px';
+  wipeEyeGlass(e, spongeStroke);
+}
+function finishSponge(e) {
+  if (spongeStroke?.id !== e.pointerId) return;
+  stopSpongeRub(spongeStroke);
+  spongeStroke.icon.remove();
+  spongeStroke = null;
+  if (limbs().glassClean) selectedTool = null;
+}
+world.addEventListener('pointermove', moveSponge);
+for (const type of ['pointerup','pointercancel','lostpointercapture'])
+  world.addEventListener(type, finishSponge);
+function updateCarriedBag() {
+  const bar = $('carriedBag');
+  bar.hidden = inEye() && ending().walk;
+  if (bar.hidden) return;
+  const panel = $('carriedTools');
+  const sponge = !!net.forge?.nerve?.clothTaken;
+  const owned = {...net.tools, sponge};
+  if (!owned[selectedTool]) selectedTool = null;
+  const stamp = inventoryKinds.map(kind => !!owned[kind]).join('/') + selectedTool;
+  if (stamp === carriedBagStamp) return;
+  carriedBagStamp = stamp;
+  panel.width = (sponge ? 4 : 3) * 44;
+  group[2].paintInventory(panel, owned);
+  const labels = ['Tournevis', 'Lime', 'Scotch', 'Éponge'];
+  panel.setAttribute('aria-label', labels.filter((_, i) => owned[inventoryKinds[i]]).join(', ') || 'Inventaire vide');
+}
 
+let overviewTime = 0;
+let solvedView = null, solvedViewTime = 0;
 function frame(t) {
   if ($('gameMenu').open) {
     forestRockRoll(0);
@@ -212,24 +266,30 @@ function frame(t) {
     step(slice);
     dt -= slice;
   }
-  if (!paused && !fly && !grip && !orbit && !group.some((machine) => machine.dragging)) {
-    if (net.revealHall && active === 2 && !wide) {
-      zoom(true, active, true);
-      if (wide) net.revealHall = false;
-    } else if (machineTransition && wide) {
-      machineTransition.remaining -= elapsed;
-      if (machineTransition.remaining <= 0) {
-        zoom(false, machineTransition.next, true);
-        if (!wide) machineTransition = null;
-      }
-    } else if (!demo && !net.autonomous && !net.visitedLung && !wide && active < 2 && net.unlocked[active + 1] &&
-        !$('dev').open && !group[0].covered) {
-      const next = active + 1;
-      zoom(true, active, true);
-      if (wide) machineTransition = { next, remaining: 3 };
-    }
+  const zoomHint = $('zoomGesture');
+  const overview = wide && lens.target <= 0 && mag <= 1.035 && !orbit;
+  const busy = paused || fly || grip || orbit || devMode || lens.anim || lens.spongeFollow ||
+    fingers.size > 0 || group.some(machine => machine.dragging);
+  if (!overview) overviewTime = 0;
+  else if (!busy) overviewTime += elapsed;
+  const remindZoomIn = overview && overviewTime >= 7 && overviewTime < 10.8;
+  const solved = canLeaveSolvedPuzzle();
+  const viewKey = solved && !overview ? (wide ? 'room' + lens.target : 'machine' + active) : null;
+  if (viewKey !== solvedView || busy) {
+    solvedView = viewKey;
+    solvedViewTime = 0;
   }
-  hullTick(elapsed);
+  if (viewKey && !busy) solvedViewTime += elapsed;
+  const showZoomOut = !busy && solved && (overview || (solvedViewTime >= 5 && solvedViewTime < 8.8));
+  const direction = remindZoomIn && !showZoomOut ? 'in' : 'out';
+  if (zoomHint.dataset.direction !== direction) {
+    zoomHint.dataset.direction = direction;
+    zoomHint.setAttribute('aria-label', direction === 'in'
+      ? 'Zoomer avec la molette vers le haut ou en écartant deux doigts'
+      : 'Dézoomer avec la molette vers le bas ou en rapprochant deux doigts');
+  }
+  zoomHint.hidden = busy || (!showZoomOut && !remindZoomIn);
+  hullTick();
   $('rail').hidden = !!net.awakening?.walk;
   if (orbit || net.awakening?.walk) {
     $('zoom').hidden = true;

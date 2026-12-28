@@ -29,7 +29,7 @@ function workshopVoice(bus, name, rate, level, loop = false, when = 0) {
 }
 
 // Une seule voûte pour les instruments et les mécanismes, avant le volume général.
-function caveRoom(a, output) {
+function caveRoom(a, output, dryLevel = 1, wetLevel = .52) {
   const input = a.createGain(), room = a.createConvolver();
   const ir = a.createBuffer(2, Math.floor(2.85*a.sampleRate), a.sampleRate);
   for (let side = 0; side < 2; side++) {
@@ -49,14 +49,18 @@ function caveRoom(a, output) {
   const cut = a.createBiquadFilter(), wet = a.createGain();
   cut.type = 'highpass';
   cut.frequency.value = 145;
-  wet.gain.value = .52;
-  input.connect(output);
+  wet.gain.value = wetLevel;
+  if (dryLevel) {
+    const dry = a.createGain();
+    dry.gain.value = dryLevel;
+    input.connect(dry).connect(output);
+  }
   input.connect(cut).connect(room).connect(wet).connect(output);
   return input;
 }
 
-// Le grain du tissu défile avec le geste. Une enveloppe courte amortit les arrêts.
-function stopClothRub(stroke) {
+// Le frottement de l’éponge défile avec le geste. Une enveloppe courte amortit les arrêts.
+function stopSpongeRub(stroke) {
   const rub = stroke.rub;
   if (!rub) return;
   const now = rub.source.context.currentTime;
@@ -66,7 +70,7 @@ function stopClothRub(stroke) {
   delete stroke.rub;
 }
 
-function clothRub(stroke, speed) {
+function spongeRub(stroke, speed) {
   if (!sound || !fxAudio || fxAudio.state !== 'running') return;
   const a = fxAudio, now = a.currentTime;
   if (!stroke.rub) {

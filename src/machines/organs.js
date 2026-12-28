@@ -24,8 +24,13 @@ function look(i, slow = false) {
     return;
   }
   if (!net.h.ready || !wide || grip || paused || fly) return;
+  if (i === 1 && lens.target === -1 && !net.matrixZoomLearned) {
+    net.matrixZoomLearned = true;
+    write();
+  }
   let n = rooms();
   fitGame();
+  delete lens.spongeFollow;
   lens.target = i;
   lens.anim = {
     t: 0,
@@ -146,15 +151,16 @@ function develop() {
   let ctx = c.getContext('2d');
   return { scans, c, ctx, map: ctx.createImageData(128, 128) };
 }
+const focusTolerance = .34, mirrorTolerance = .35, eyeExposureTime = .65;
 function rayError(o, j) {
   let d = o.focus[j] - o.focal[j],
     e = o.mirror[j] - o.aim[j];
   return {
     d,
     e,
-    spread: Math.min(10, Math.abs(d) * 2.8),
-    shift: Math.round(e * 10),
-    scale: 1 + d * 0.08,
+    spread: Math.min(10, Math.abs(d) * 4.5),
+    shift: e * 18,
+    scale: 1 + d * .12,
   };
 }
 function expose(ctx, o) {
@@ -200,7 +206,7 @@ function expose(ctx, o) {
 
 function aligned(o, j) {
   let { d, e } = rayError(o, j);
-  return Math.abs(d) < 0.34 && Math.abs(e) < 0.36;
+  return Math.abs(d) < focusTolerance && Math.abs(e) < mirrorTolerance;
 }
 function columnOutput(f) {
   let amount = (f.nerve?.alive ? 6 : 3) * f.bones * 2 ** net.moult;
@@ -229,6 +235,7 @@ function contact(o, j) {
   const load = (o.cord[j] - targetGrip(o, j)) * padTravel[j] + 7 + shift;
   return { gap: Math.max(0, -load), squeeze: Math.max(0, load - 14), load };
 }
+let handSlip = null;
 function holdState(o) {
   let loose = false;
   for (let j = 0; j < 5; j++) {
@@ -274,19 +281,48 @@ function glassSound(kind, finger = 2) {
   function snap(delay, gain, len) {
     let src = a.createBufferSource();
     src.buffer = glassNoise;
-    play(src, delay, gain, len, 0);
+    src.playbackRate.value = .87 + Math.random() * .28;
+    const edge = a.createBiquadFilter();
+    edge.type = 'bandpass';
+    edge.frequency.value = 3400 + Math.random() * 2100;
+    edge.Q.value = .82;
+    src.connect(edge);
+    play({
+      connect: node => edge.connect(node),
+      start: at => src.start(at, Math.random() * .11),
+      stop: at => src.stop(at),
+    }, delay, gain, len, 0);
   }
   if (kind === 'touch') {
     let f = 690 + finger * 48;
     ping(f, 0, 0.097, 0.38, finger * 0.22 - 0.44);
     ping(f * 2.68, 0.003, 0.035, 0.15);
   } else if (kind === 'strain') {
-    for (let j = 0; j < 4; j++) {
-      snap(j * 0.032, 0.045, 0.02);
-      ping(1560 + 334 * j, j * 0.032, 0.04, 0.074);
+    const pan = finger * .16 - .32;
+    for (const [delay, level, pitch] of [[0, .22, 2340], [.019, .096, 3710], [.052, .037, 2980]]) {
+      const onset = delay + (delay ? Math.random() * .014 : 0);
+      snap(onset, level, .013);
+      ping(pitch, onset + .001, level * .14, .025, pan);
+      ping(pitch * 1.77, onset + .001, level * .055, .019, pan);
     }
   } else if (kind === 'break') {
-    workshopVoice(glassBus, 'shatter', .97 + Math.random() * .06, .4);
+    // Impact de la sphère, puis éclats qui rebondissent de plus en plus vite.
+    const impact = a.createBiquadFilter();
+    impact.type = 'lowpass';
+    impact.frequency.value = 980;
+    impact.connect(glassBus);
+    workshopVoice(impact, 'shatter', .72, .29, false, t);
+    workshopVoice(glassBus, 'shatter', .94 + Math.random() * .11, .56, false, t + .012);
+    for (let j = 0; j < 19; j++) {
+      const travel = j / 18;
+      const delay = .07 + .73 * (1 - (1 - travel) ** 1.65) + Math.random() * .025;
+      const pitch = 1450 + 3300 * Math.random();
+      const level = .037 * (1 - .84 * travel) * (.55 + .45 * Math.random());
+      const pan = (Math.random() * 2 - 1) * .75;
+      ping(pitch, delay, level, .045 + .11 * (1 - travel), pan);
+      ping(pitch * 1.64, delay + .001, level * .33, .037, pan);
+    }
+    setTimeout(() => impact.disconnect(), 1500);
   } else {
     ping(275, 0, 0.08, 0.28);
     ping(550, 0.065, 0.09, 0.43);
@@ -327,6 +363,7 @@ function replaceGlass(o, dt) {
 }
 
 const eyeGlass = { x: 2665, y: -304 };
+let cleanGlassGlint = null;
 // Une couche par passage. Les cellules gardent leur usure entre deux gestes.
 const dustCells = [];
 const dustTexture = document.createElement('canvas');
@@ -403,8 +440,8 @@ function wipeEyeGlass(e, stroke) {
   stroke.lastWipe = {x, y, time: e.timeStamp};
   if (Math.hypot(x, y) <= 165) {
     const seconds = Math.max(.004, (e.timeStamp - old.time) / 1000);
-    clothRub(stroke, length / seconds);
-  } else stopClothRub(stroke);
+    spongeRub(stroke, length / seconds);
+  } else stopSpongeRub(stroke);
   let changed = false;
   for (let i = 0; i < dustCells.length; i++) {
     if (!o.dust[i]) continue;
@@ -424,15 +461,18 @@ function wipeEyeGlass(e, stroke) {
   }
   if (!changed) return;
   if (o.dust.reduce((total, layers) => total + layers, 0) < dustCells.length * .22) {
-    stopClothRub(stroke);
+    stopSpongeRub(stroke);
     o.glassClean = true;
-    clank(292, .12);
+    cleanGlassGlint = { glass: o, start: performance.now() };
+    clank(640, .25);
     write();
   }
   dirty = true;
 }
-const eyeScrewX = 567;
-const eyeGaugeX = 582;
+const eyeScrewX = 424;
+const eyeScrewY = j => 92 + 155 * j;
+const eyeGaugeX = 274;
+let eyeStrain = null;
 const eyeGaugeWidth = 112;
 let eyeGauge = -1;
 function eyeTight(o, j) {
@@ -446,10 +486,11 @@ function turnEyeScrew(e) {
   const [a, b] = pointerHall(e);
   const x = a - 1920, y = b + 594;
   const j = Math.round((y - 135) / 155);
-  if (limbs().done[1] || j < 0 || j > 2 || Math.hypot(x - eyeScrewX, y - 135 - 155 * j) > 25) return;
+  if (limbs().done[1] || j < 0 || j > 2 || Math.hypot(x - eyeScrewX, y - eyeScrewY(j)) > 25) return;
   eyeGauge = j;
   clank(188, .18);
   dirty = true;
+  return true;
 }
 
 function projector(o) {
@@ -504,15 +545,13 @@ function organTick(dt) {
   if (!o.done[1]) {
     if (o.power[1] > 0) for (let j = 0; j < 3; j++) {
       if (!eyeLoose(o, j) || (grip?.organ && grip.index === j)) continue;
-      const speed = (.15 + (o.tensionTarget[j] - o.tension[j]) * 2.8) * dt;
+      const speed = (1.4 + (o.tensionTarget[j] - o.tension[j]) * 2.8) * dt;
       const end = o.aim[j] <= 2 ? 5 : 0;
       o.mirror[j] += Math.sign(end - o.mirror[j]) * Math.min(speed, Math.abs(end - o.mirror[j]));
     }
     let clear = o.glassClean && o.power[1] > 0 && o.level[1] >= 1 && o.focal.every((_, j) => !eyeLoose(o, j) && aligned(o, j));
     o.exposure = clear && !grip ? (o.exposure || 0) + dt : 0;
-    if (o.exposure > 0.65) {
-      o.focus = o.focal.slice();
-      o.mirror = o.aim.slice();
+    if (o.exposure >= eyeExposureTime) {
       finishOrgan(1);
     }
   }
@@ -522,10 +561,7 @@ function finishOrgan(i) {
   if (o.done[i]) return;
   o.done[i] = true;
   if (i === 0 && grip?.part === 'pull') grip = null;
-  if (wide && lens.target === (i === 1 ? 3 : 4)) {
-    eyeGauge = -1;
-    look(-1, true);
-  }
+  if (i === 1) eyeGauge = -1;
   clank(244, 0.68);
   score(3, i + 2);
   dirty = true;
@@ -549,11 +585,11 @@ function branchHit(x, y) {
     if (Math.abs(x - lamp.x) < 48 && Math.abs(y - lamp.y) < 40) return 'projector';
   }
   if (id && !o.done[1]) {
-    const row = eyeGauge < 0 ? 0 : 135 + 155 * eyeGauge;
+    const row = eyeScrewY(eyeGauge);
     if (eyeGauge >= 0 && x >= eyeGaugeX - 10 && x <= eyeGaugeX + eyeGaugeWidth + 10 &&
-        Math.abs(y - row - 49) <= 23) return 'torque' + eyeGauge;
+        Math.abs(y - row) <= 20) return 'torque' + eyeGauge;
     const j = Math.round((y - 135) / 155);
-    if (j >= 0 && j < 3 && Math.hypot(x - eyeScrewX, y - 135 - 155 * j) < 22) return 'screw' + j;
+    if (j >= 0 && j < 3 && Math.hypot(x - eyeScrewX, y - eyeScrewY(j)) < 22) return 'screw' + j;
   }
   if (o.level[id] < 0.97 || o.power[id] <= 0 || o.done[id]) return '';
   if (id) {
@@ -579,18 +615,14 @@ function organStart(d) {
     d.lampY = projector(o).y;
   }
   if (d.part.startsWith('torque')) organMove(d);
+  else if (lens.target === 3) eyeGauge = -1;
   if ((d.part.startsWith('glass') || d.part.startsWith('lens')) && eyeTight(o, j)) {
+    eyeStrain = {drag: d, start: roomTime};
     clank(92, .17);
     return;
   }
-  if (d.part.startsWith('lens')) {
-    d.base = o.focus[j];
-    d.mirrorStart = o.mirror.slice();
-  }
-  if (d.part.startsWith('glass')) {
-    d.base = o.mirror[j];
-    d.mirrorStart = o.mirror.slice();
-  }
+  if (d.part.startsWith('lens')) d.base = o.focus[j];
+  if (d.part.startsWith('glass')) d.base = o.mirror[j];
   if (d.part.startsWith('cord')) d.base = o.cord[j];
 }
 function organMove(d) {
@@ -607,8 +639,12 @@ function organMove(d) {
   }
   if (d.part === 'pull') {
     const previous = holdState(o);
+    const previousLift = o.test;
     o.test = Math.max(0, Math.min(1, dy / 98));
     const condition = holdState(o);
+    if (previous === 'held' && condition === 'slip' && o.test > previousLift) {
+      handSlip = {hand: o, at: net.age, height: Math.max(5, previousLift * 36)};
+    } else if (condition !== 'slip') handSlip = null;
     if (condition !== previous && o.test > .15) {
       if (condition === 'crush') glassSound('strain');
       else clank(condition === 'held' ? 182 : 88, .18);
@@ -642,18 +678,6 @@ function organMove(d) {
   }
   let next = Math.max(0, Math.min(5, d.base + (rail ? dx / 44 : dy / 20)));
   if (Math.floor(next) !== Math.floor(a[j])) clank(153, 0.075);
-  if (rail && d.mirrorStart) {
-    // Le chariot de mise au point entraîne le miroir de sa voie.
-    o.mirror[j] = Math.max(0, Math.min(5, d.mirrorStart[j] + (next - d.base) * .72));
-  }
-  if (mirror && d.mirrorStart) {
-    const travel = next - d.base;
-    for (let k = 0; k < o.mirror.length; k++) {
-      if (k === j || eyeTight(o, k)) continue;
-      const linked = d.mirrorStart[k] - travel * .43;
-      o.mirror[k] = Math.max(0, Math.min(5, linked));
-    }
-  }
   a[j] = next;
 }
 function organRelease(d, x, y) {
@@ -662,9 +686,7 @@ function organRelease(d, x, y) {
   d.y = y;
   organMove(d);
   if (d.part === 'source' && Math.hypot(x - d.a, y - d.b) < 30) {
-    let i = lens.target === 3 ? 1 : 0;
-    lens = { x: 480, z: 1, target: 0 };
-    zoom(false, i);
+    look(-1);
     return;
   }
   if (d.part === 'return') {

@@ -18,7 +18,7 @@ function touchGame(e) {
       current().release();
       grip = null;
       pinch = { ...pair(), mag, tx, ty };
-      if (wide && net.awakening?.walk && mag === 1 && !lens.anim) {
+      if (wide && mag === 1 && !lens.anim) {
         const [a, b] = fingers.values();
         const point = { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 };
         if (lens.target === -1) pinch.room = zoneAt(...pointerHall(point));
@@ -36,7 +36,7 @@ function touchGame(e) {
     if (e.type === 'pointermove' && fingers.size === 2) {
       let m = pair(),
         z = Math.min(4, Math.max(1, (pinch.mag * m.d) / pinch.d));
-      if ((!wide || exteriorReady()) && pinch.mag <= 1.035 && pinch.d - m.d > 32 && m.d < pinch.d * 0.73)
+      if (pinch.mag <= 1.035 && pinch.d - m.d > 32 && m.d < pinch.d * 0.73)
         pinch.out = true;
       if (m.d > pinch.d * 0.86) pinch.out = false;
       adjust(
@@ -53,7 +53,7 @@ function touchGame(e) {
         const enter = mag >= 1.32 && e.type !== 'pointercancel';
         pinch = null;
         if (mag < 1.035) adjust();
-        if (out && mag === 1) {
+        if (out && mag === 1 && (!wide || lens.target !== -1 || exteriorReady())) {
           if (wide) stepOut();
           else zoom(true);
         }

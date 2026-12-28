@@ -7,13 +7,13 @@ function boot() {
   if (resumed) {
     if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
     $('demo').hidden = !demo;
-  } else if (chapter === '#machine3') {
+  } else if (['#machine3', '#dezoom-central', '#tuto-dezoom'].includes(chapter)) {
     group[0].test();
     step(0.02);
     group[1].test();
     step(0.02);
     $('demo').hidden = false;
-  } else if (location.hash === '#convoyeur') {
+  } else if (['#machine2', '#convoyeur'].includes(chapter)) {
     group[0].test();
     step(0.02);
     for (let j = 0; j < 330; j++) step(0.025);
@@ -29,7 +29,6 @@ function boot() {
     message('Démo · Cette session ne sera pas enregistrée.', 5);
   } else if (demo) {
     group[0].test();
-    group[0].state.fast = true;
     step(0.02);
     group[1].test();
     step(0.02);
@@ -48,7 +47,7 @@ function boot() {
     for (let j = 0; j < 620; j++) step(0.025);
     if (chapter === '#colonne-chute') {
       Object.assign(net.h, {
-        bolted: true, lift: 1, cell: net.params[10], split: net.h.splitTarget,
+        bolted: true, lift: 1, cell: net.params[10],
         teeth: net.params[12], ready: true, valves: [true, true, true],
       });
       Object.assign(forge(), { locks: 3, power: 90 });
@@ -56,7 +55,7 @@ function boot() {
     }
     if (chapter === '#dosage' || chapter === '#matrice') {
       Object.assign(net.h, {
-        bolted: true, lift: 1, cell: net.params[10], split: chapter === '#matrice' ? net.h.splitTarget : 1,
+        bolted: true, lift: 1, cell: net.params[10],
         teeth: net.params[12], ready: true, valves: [true, true, true],
       });
       lens = chapter === '#matrice' ? { x: 1440, z: 1, target: 1 } : { x: 480, z: 1, target: 0 };
@@ -75,7 +74,7 @@ function boot() {
         '#tendons',
         '#volume',
         '#oeil-3d', '#transition-3d',
-        '#oeil',
+        '#oeil', '#oeil-eteint',
         '#main',
         '#organes',
       ].includes(chapter)
@@ -103,7 +102,7 @@ function boot() {
           '#tendons',
           '#volume',
           '#oeil-3d', '#transition-3d',
-          '#oeil',
+          '#oeil', '#oeil-eteint',
           '#main',
           '#organes',
         ].includes(chapter)
@@ -131,19 +130,19 @@ function boot() {
           limbs().cord = grasp.map((_, j) => targetGrip(limbs(), j));
           lens = { x: 2400, y: 891, z: 1, target: 4 };
         }
-        if (location.hash === '#oeil') {
+        if (chapter === '#oeil' || chapter === '#oeil-eteint') {
           nerves().clothTaken = true;
           let o = limbs();
-          o.feed[1] = true;
-          o.level[1] = 1;
+          o.feed[1] = chapter === '#oeil';
+          o.level[1] = Number(o.feed[1]);
           step(0.025);
           lens = { x: 2400, y: -297, z: 1, target: 3 };
         }
         if (location.hash === '#main') {
           nerves().clothTaken = true;
           let o = limbs();
-          o.feed[0] = true;
-          o.level[0] = 1;
+          o.feed[0] = false;
+          o.level[0] = 0;
           step(0.025);
           lens = { x: 2400, y: 891, z: 1, target: 4 };
         }
@@ -274,7 +273,7 @@ function boot() {
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
     if (['#chenille', '#envol', '#revers'].includes(chapter)) {
-      Object.assign(group[0].state, { off: true, door: 1, vent: 2.12, fast: false });
+      Object.assign(group[0].state, { off: true, door: 1, vent: 2.12 });
       group[0].load({ ...group[0].stash, mode: 'ready' });
       net.input = net.serum = 0;
       Object.assign(net.mine, {
@@ -325,8 +324,13 @@ function boot() {
     lens = { x: 1440, z: 1 / 3, target: -1 };
     openHull();
   }
-  if (chapter === '#convoyeur') zoom(false, 1);
-  if (chapter === '#machine3') zoom(false, 2);
+  if (['#machine2', '#convoyeur'].includes(chapter)) zoom(false, 1);
+  if (['#machine3', '#dezoom-central', '#tuto-dezoom'].includes(chapter)) zoom(false, 2);
+  if (['#dezoom-central', '#tuto-dezoom'].includes(chapter)) {
+    group[2].test();
+    net.autonomous = true;
+    net.revealHall = true;
+  }
   if (['#yeux', '#tiroir', '#eau', '#auto'].includes(chapter)) zoom(false, 0);
   if (restoredView && !orbit && exteriorReady()) {
     lastView = restoredView;
