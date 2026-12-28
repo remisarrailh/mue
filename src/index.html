@@ -6,7 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="d8e3617586087defefdf" />
+    <meta name="mue-build" content="cf0a8de56f4c2ec239a0" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -34,6 +34,9 @@
       <canvas id="carriedTools" onpointerdown="selectTool(event)" width="132" height="44" role="img" aria-label="Inventaire"></canvas>
     </div>
     <canvas id="camera" width="960" height="594" hidden></canvas>
+    <dialog id="portraitGate" aria-label="Jouer en paysage">
+      <button onclick="fullGame(true)">⛶ Plein écran</button>
+    </dialog>
     <div id="fullTip" hidden>
       <button onclick="fullGame()">⛶ Jouer en plein écran</button>
       <button aria-label="Ignorer" onclick="$('fullTip').hidden = true">×</button>

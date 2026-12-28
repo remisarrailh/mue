@@ -29,7 +29,7 @@ SOFTWARE.
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="d8e3617586087defefdf" />
+    <meta name="mue-build" content="cf0a8de56f4c2ec239a0" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -735,6 +735,22 @@ body.grove header button {
   height: 2px;
   box-shadow: 0 -6px, 0 6px;
 }
+#portraitGate {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ffe4ab;
+}
+#portraitGate::backdrop { background: #0a090deb; }
+#portraitGate button {
+  min-height: 48px;
+  padding: 10px 24px;
+  border: 2px solid #e8ad61;
+  font-weight: bold;
+}
 #fullTip {
   position: fixed;
   top: max(8px, env(safe-area-inset-top));
@@ -1075,6 +1091,9 @@ body:has(#carriedBag:not([hidden])) main {
       <canvas id="carriedTools" onpointerdown="selectTool(event)" width="132" height="44" role="img" aria-label="Inventaire"></canvas>
     </div>
     <canvas id="camera" width="960" height="594" hidden></canvas>
+    <dialog id="portraitGate" aria-label="Jouer en paysage">
+      <button onclick="fullGame(true)">⛶ Plein écran</button>
+    </dialog>
     <div id="fullTip" hidden>
       <button onclick="fullGame()">⛶ Jouer en plein écran</button>
       <button aria-label="Ignorer" onclick="$('fullTip').hidden = true">×</button>
@@ -18473,14 +18492,15 @@ function updateCarriedBag() {
 let overviewTime = 0;
 let solvedView = null, solvedViewTime = 0;
 function frame(t) {
-  if ($('gameMenu').open) {
+  updateCarriedBag();
+  if ($('gameMenu').open || portraitGate.open) {
+    if (woodsAudio?.active) breeze(0);
     forestRockRoll(0);
     stamp = t;
     requestAnimationFrame(frame);
     return;
   }
   fitHull();
-  updateCarriedBag();
   rebuildPanel();
   if (paused || !inEye() || underground()) forestRockRoll(0);
   if (inEye()) {
@@ -20713,6 +20733,19 @@ function fullState() {
   return document.fullscreenElement || document.webkitFullscreenElement;
 }
 const mobileScreen = matchMedia('(any-pointer: coarse)');
+const portraitPhone = matchMedia('(pointer: coarse) and (hover: none) and (orientation: portrait)');
+const portraitGate = $('portraitGate');
+function syncPortraitGate() {
+  if (portraitPhone.matches && !portraitGate.open) {
+    interruptTouch();
+    portraitGate.showModal();
+  } else if (!portraitPhone.matches && portraitGate.open) {
+    portraitGate.close();
+  }
+}
+portraitGate.addEventListener('cancel', e => e.preventDefault());
+portraitPhone.addEventListener('change', syncPortraitGate);
+syncPortraitGate();
 const installedGame = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
 const immersive = () => !!fullState() || installedGame.matches || !!navigator.standalone;
 let wakeToken, requestingWake = false;
@@ -20749,18 +20782,21 @@ function fullLabel() {
   syncWake();
   $('full').textContent = fullState() ? '↙ Quitter' : '⛶ Plein écran';
 }
-async function fullGame() {
+async function fullGame(fromPortrait = false) {
   $('fullTip').hidden = true;
   const root = document.documentElement;
   try {
-    if (fullState()) {
+    if (fullState() && !fromPortrait) {
       await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
       return;
     }
-    await (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' });
+    if (!immersive())
+      await (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' });
     try {
       await screen.orientation.lock('landscape');
-    } catch {}
+    } catch {
+      if (fromPortrait && portraitPhone.matches) alert('Tourne ton téléphone en paysage pour jouer.');
+    }
   } catch {
     $('full').textContent = 'Mode paysage';
     alert(
@@ -20946,6 +20982,7 @@ function boot() {
     o.setSound(sound);
   });
   window.onkeydown = (e) => {
+    if (portraitGate.open) return;
     if ($('gameMenu').open) {
       if (e.key === 'd' && !e.repeat) openDev();
       return;

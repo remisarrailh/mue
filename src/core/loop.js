@@ -240,14 +240,15 @@ function updateCarriedBag() {
 let overviewTime = 0;
 let solvedView = null, solvedViewTime = 0;
 function frame(t) {
-  if ($('gameMenu').open) {
+  updateCarriedBag();
+  if ($('gameMenu').open || portraitGate.open) {
+    if (woodsAudio?.active) breeze(0);
     forestRockRoll(0);
     stamp = t;
     requestAnimationFrame(frame);
     return;
   }
   fitHull();
-  updateCarriedBag();
   rebuildPanel();
   if (paused || !inEye() || underground()) forestRockRoll(0);
   if (inEye()) {

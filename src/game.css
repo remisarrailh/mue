@@ -685,6 +685,22 @@ body.grove header button {
   height: 2px;
   box-shadow: 0 -6px, 0 6px;
 }
+#portraitGate {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ffe4ab;
+}
+#portraitGate::backdrop { background: #0a090deb; }
+#portraitGate button {
+  min-height: 48px;
+  padding: 10px 24px;
+  border: 2px solid #e8ad61;
+  font-weight: bold;
+}
 #fullTip {
   position: fixed;
   top: max(8px, env(safe-area-inset-top));

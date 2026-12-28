@@ -171,6 +171,7 @@ function boot() {
     o.setSound(sound);
   });
   window.onkeydown = (e) => {
+    if (portraitGate.open) return;
     if ($('gameMenu').open) {
       if (e.key === 'd' && !e.repeat) openDev();
       return;

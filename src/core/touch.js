@@ -108,6 +108,19 @@ function fullState() {
   return document.fullscreenElement || document.webkitFullscreenElement;
 }
 const mobileScreen = matchMedia('(any-pointer: coarse)');
+const portraitPhone = matchMedia('(pointer: coarse) and (hover: none) and (orientation: portrait)');
+const portraitGate = $('portraitGate');
+function syncPortraitGate() {
+  if (portraitPhone.matches && !portraitGate.open) {
+    interruptTouch();
+    portraitGate.showModal();
+  } else if (!portraitPhone.matches && portraitGate.open) {
+    portraitGate.close();
+  }
+}
+portraitGate.addEventListener('cancel', e => e.preventDefault());
+portraitPhone.addEventListener('change', syncPortraitGate);
+syncPortraitGate();
 const installedGame = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
 const immersive = () => !!fullState() || installedGame.matches || !!navigator.standalone;
 let wakeToken, requestingWake = false;
@@ -144,18 +157,21 @@ function fullLabel() {
   syncWake();
   $('full').textContent = fullState() ? '↙ Quitter' : '⛶ Plein écran';
 }
-async function fullGame() {
+async function fullGame(fromPortrait = false) {
   $('fullTip').hidden = true;
   const root = document.documentElement;
   try {
-    if (fullState()) {
+    if (fullState() && !fromPortrait) {
       await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
       return;
     }
-    await (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' });
+    if (!immersive())
+      await (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' });
     try {
       await screen.orientation.lock('landscape');
-    } catch {}
+    } catch {
+      if (fromPortrait && portraitPhone.matches) alert('Tourne ton téléphone en paysage pour jouer.');
+    }
   } catch {
     $('full').textContent = 'Mode paysage';
     alert(
