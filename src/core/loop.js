@@ -34,13 +34,18 @@ function endFrame(dt) {
       if (behind()) rearStep(Math.min(left, 0.012));
       else mineStep(Math.min(left, 0.012));
     }
-    pitResolution(Math.min(6, Math.max(3, Math.ceil((world.clientWidth * devicePixelRatio) / 320))));
+    const width=document.body.classList.contains('mine-wide')
+      ? Math.max(320,Math.round(198*world.clientWidth/Math.max(1,world.clientHeight))) : 320;
+    pitResolution(Math.min(6,Math.max(3,Math.ceil(world.clientWidth*devicePixelRatio/width))),width);
     pen.save();
     pen.scale(pitScale, pitScale);
     if (onSilkRoad()) silkFrame(pen, dt);
     else if (behind() && crossing(net.rear)) drawCrossing(pen, net.rear, dt);
     else if (behind()) drawRear(pen, worldClock);
-    else if (hero) drawPit(pen, worldClock);
+    else if (hero) {
+      pen.translate((width-320)/2,0);
+      drawPit(pen, worldClock);
+    }
     pen.restore();
     return;
   }
@@ -144,6 +149,7 @@ function selectTool(e) {
   selectedTool = owned && selectedTool !== kind ? kind : null;
   clank(selectedTool ? 230 : 130, .12);
   updateCarriedBag();
+  fitMineViewIII();
 }
 let lastToolError = -Infinity;
 function rejectTool(e) {
@@ -241,6 +247,7 @@ let overviewTime = 0;
 let solvedView = null, solvedViewTime = 0;
 function frame(t) {
   updateCarriedBag();
+  updateMineScoreIII(paused || document.hidden || $('gameMenu').open || portraitGate.open);
   if ($('gameMenu').open || portraitGate.open) {
     if (woodsAudio?.active) breeze(0);
     forestRockRoll(0);

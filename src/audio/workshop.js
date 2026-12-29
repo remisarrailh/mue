@@ -25,7 +25,7 @@ function workshopVoice(bus, name, rate, level, loop = false, when = 0) {
   gain.gain.value = level;
   src.connect(gain).connect(bus);
   src.start(when);
-  return { rate: src.playbackRate, volume: gain.gain };
+  return { source: src, rate: src.playbackRate, volume: gain.gain };
 }
 
 // Une seule voûte pour les instruments et les mécanismes, avant le volume général.

@@ -4875,7 +4875,8 @@ function build(id) {
       const roomVolume = 1 - hullMusicBlend();
       machineTone.frequency.setTargetAtTime([3500, 1150, 540][distance], ac.currentTime, .18);
       master.gain.setTargetAtTime(
-        !paused && sound && mode === 'run' && (near || distance)
+        !paused && sound && mode === 'run' && !inEye() && !underground() &&
+          (id !== 0 || !s.off) && (near || distance)
           ? [.085, .032, .011][distance] * (near ? 1 : .45) * roomVolume
           : 0,
         ac.currentTime,

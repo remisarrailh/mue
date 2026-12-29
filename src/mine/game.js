@@ -33,20 +33,21 @@ const toolsIII = [
     'Foreuse',
     'Traverse les os et le métal',
     [
-      [5, 5],
-      [4, 2],
-      [3, 2],
-      [7, 1],
+      [5, 25],
+      [4, 15],
+      [3, 30],
+      [7, 10],
     ],
   ],
   ['Pelle','Terre et racines vertes',[[0,2]]],
   ['Hache','Coupe le bois et le bois dur',[[0,2],[1,10]]],
   ['Pioche améliorée','Brise la pierre dure',[[2,10],[0,10]]],
   ['Four','Transforme le bois en charbon',[[2,30]]],
+  ['Atelier électronique','Pour fabriquer la foreuse',[[2,62],[5,50],[4,20],[0,20]]],
 ];
 // Gear bits retain their original meanings in saves and chapter shortcuts.
-const recipeOrderIII=m=>[4,5,m.gear&1?6:0,1,2,3];
-const needsIII=[32,1,65,71,0,16,1,1];
+const recipeOrderIII=m=>[4,5,m.gear&1?6:0,1,2,8];
+const needsIII=[32,1,65,327,0,16,1,1,71];
 const readyIII=(m,i)=>(m.gear & needsIII[i])===needsIII[i];
 const nextToolIII=m=>recipeOrderIII(m).find(i=>!(m.gear & (1<<i)));
 // Each blueprint is cut into nine independently rotating tiles.
@@ -124,6 +125,7 @@ function geology(x, y) {
     // Green root beds extend outwards from the workshop, above the hardwood.
     if(y===10 && x%9!==0)return 2;
     if(y<11 && k===2) return 7;
+    if(y>=16 && x%15<4)return 1;
     if (x % 15 === 4 || x % 15 === 5) return 1;
     if (x % 15 === 10 || x % 15 === 11) return 2;
     if (y < 11) return k < 2 ? k+1 : 7;
@@ -131,6 +133,7 @@ function geology(x, y) {
     return k < 3 ? k + 1 : q % 11 === 1 ? 4 : 7;
   }
   if (y < 41) {
+    if(y>=24 && y<=25 && x%11<3)return 3;
     if (x % 19 === 7 || x % 19 === 8) return 5;
     if (x % 19 === 13 || x % 19 === 14) return 4;
     return k < 3 ? 4 : k < 6 ? 5 : q % 12 === 1 ? 6 : 9;
@@ -141,11 +144,12 @@ function geology(x, y) {
 function cellIII(x, y) {
   if (x < 1 || x >= pitW - 1 || y >= pitFloor) return 12;
   if (y < 0) return 0;
-  if (y===7 && ((x>=35 && x<=40)||(x>=26 && x<=29))) return 15; // Reinforced workshop footing
+  if (y===7 && ((x>=35 && x<=40)||(x>=26 && x<=29)||(x>=51 && x<=54))) return 15; // Reinforced workshop footing
   if (net.mine.blocks?.[y * pitW + x]) return 7;
   return net.mine.holes[y * pitW + x] ? 0 : mineCache[y * pitW + x];
 }
 function enterMine() {
+  stopPWMIII(blueprintIII);
   net.mine ??= { holes: {}, bag: Array(8).fill(0), gear: 0, x: 332, y: 56 };
   delete ending().walker;
   net.mine.inside = true;
@@ -158,6 +162,7 @@ function enterMine() {
   write();
 }
 function toForest() {
+  stopPWMIII(blueprintIII);
   buildingIII=false;
   net.mine.inside = false;
   clearHands();
@@ -178,27 +183,46 @@ let joineryIII, buildingIII = false;
 function completedIII(id){
   hero.crafted={id,at:worldClock};
   hero.until=0;
-  forestFoley('forestStone',.87,.85);
-  [ .85,1.07,1.28,1.70 ].forEach((rate,i)=>forestFoley('forestPickup',rate,.72,.07+i*.095));
+  craftVictoryIII();
   haptic([34,55,75]);
   write();
 }
 const canBuildIII = m => !(m.gear & 2);
+function soilButtonXIII(h){
+  return h.x-pitCam[0]>205?3:244;
+}
+let soilAimIII=null;
+function soilCellsIII(h,m,x,y){
+  if(!canBuildIII(m))return [];
+  const free=[[x,y],[x+1,y],[x,y-1],[x+1,y-1]].filter(([col,row])=>{
+    const center=col*8+4;
+    return row>=4 && row<69 && !cellIII(col,row) &&
+      !(row<7 && (Math.abs(center-304)<22 || Math.abs(center-224)<16 || Math.abs(center-labXIII)<16)) &&
+      !(Math.abs(center-h.x)<8 && row*8<h.y && row*8+8>h.y-20);
+  });
+  const result=[];
+  while(result.length<m.soil){
+    const i=free.findIndex(([col,row])=>[[col-1,row],[col+1,row],[col,row-1],[col,row+1]]
+      .some(([a,b])=>cellIII(a,b) || result.some(([c,d])=>a===c && b===d)));
+    if(i<0)break;
+    result.push(free.splice(i,1)[0]);
+  }
+  return result;
+}
 function placeIII(h,m,x,y) {
   if (!canBuildIII(m)) return;
-  if (!m.soil) return mineTip('Creuse pour récupérer de la terre');
-  if (y<4 || y>=69 || cellIII(x,y) || (y<7 && (Math.abs(x*8+4-304)<22 || Math.abs(x*8+4-224)<16))) return;
-  if (Math.hypot(x*8+4-h.x,y*8+4-h.y+10)>60 ||
-      (Math.abs(x*8+4-h.x)<8 && y*8<h.y && y*8+8>h.y-20)) return;
-  if (![cellIII(x-1,y),cellIII(x+1,y),cellIII(x,y-1),cellIII(x,y+1)].some(Boolean)) return;
-  (m.blocks ??= {})[y*pitW+x]=1;
-  m.soil--;
+  if(!m.soil)return mineTip('Creuse pour récupérer de la terre');
+  const cells=soilCellsIII(h,m,x,y);
+  if(!cells.length)return;
+  for(const [col,row] of cells)(m.blocks ??= {})[row*pitW+col]=1;
+  m.soil-=cells.length;
   forestFoley('forestPickup',.68,.28);
   h.delay=.16;
 }
 function buildModeIII(){
   if (!canBuildIII(net.mine)) return;
   buildingIII=!buildingIII;
+  soilAimIII=null;
   clearHands();
   mineTip(buildingIII ? 'Vise le sol ou saute et pose' : 'Creuser');
 }
@@ -379,6 +403,9 @@ function fireIII(){
   if(!(m.gear&1) || !hero)return;
   if(Math.abs(hero.x-furnaceIII)>42 || Math.abs(hero.y-56)>10)return mineTip('Approche du four');
   const built=!!(m.gear&128);
+  // The wood supply is finite. Avoid burning the last workshop timber for surplus fuel.
+  if(built && !m.burn && !(m.gear&256) && m.bag[7]>=(m.gear&4?10:11))
+    return mineTip('Charbon suffisant · Garde le bois pour l’atelier');
   if(built ? !m.burn && m.bag[0]<10 : m.bag[2]<30){
     hero.shortAt=worldClock;
     return;
@@ -528,7 +555,7 @@ function kilnInputIII(e,x,y){
       b.drag=null;
       m.bag[7]++;
       hero.found=8;hero.foundAt=worldClock;
-      forestPickupSound(2);
+      craftVictoryIII();
       haptic([30,60,55]);
     }
     write();
@@ -588,6 +615,7 @@ function mineRecipe(i) {
     clank(70);
     return;
   }
+  if(i===8)return openAssemblyIII(i);
   if(i===2){
     blueprintIII={id:i,angle:-.55,drag:null,litUntil:0,ignited:0};
     return;
@@ -620,6 +648,7 @@ function toggleBench() {
   if(blueprintIII?.ignited)return;
   const m=net.mine;
   if(hero) hero.crafted=null;
+  if(bench && blueprintIII?.id===3){stopPWMIII(blueprintIII);blueprintIII=null;bench=false;clearHands();return;}
   if(bench && blueprintIII && blueprintIII.id!==7){blueprintIII=null;return;}
   if(bench && blueprintIII?.id===7){blueprintIII=null;bench=false;clearHands();return;}
   if(!bench){
@@ -642,9 +671,35 @@ function toggleBench() {
   clank(173, 0.22);
   if (hero) hero.until = 0;
 }
+function interactMineStation(){
+  if(!hero || Math.abs(hero.y-56)>=10 || buildingIII)return false;
+  if((net.mine.gear&256) && Math.abs(hero.x-labXIII)<35){openLabIII();return true;}
+  if((net.mine.gear&1) && Math.abs(hero.x-furnaceIII)<=42){
+    fireIII();
+    return true;
+  }
+  if(!nearBenchIII(hero))return false;
+  toggleBench();
+  return true;
+}
+
 function mineInput(e, x, y) {
   if(hero?.recovering || hero?.caught)return;
   let id = e.pointerId;
+  if(!bench && buildingIII && hero){
+    if(soilAimIII?.id===id){
+      if(e.type==='pointermove')soilAimIII={id,x,y};
+      if(e.type==='pointerup'){
+        soilAimIII=null;
+        if(x>=0 && x<320 && y>=0 && y<198)
+          placeIII(hero,net.mine,Math.floor((x+pitCam[0])/8),Math.floor((y+pitCam[1])/8));
+      }
+      if(e.type==='pointercancel')soilAimIII=null;
+      return;
+    }
+    if(e.type==='pointermove' && e.pointerType==='mouse')soilAimIII={x,y};
+  }
+  if(bench && isElectronicsIII() && e.type!=='pointerdown')return electronicsInputIII(e,x,y);
   if(bench && blueprintIII?.id===2 && e.type!=='pointerdown')return lanternInputIII(e,x,y);
   if(bench && blueprintIII?.id===7 && e.type!=='pointerdown')return kilnInputIII(e,x,y);
   if(bench && blueprintIII?.id===1 && e.type!=='pointerdown')return braidIII(e,x,y);
@@ -668,11 +723,12 @@ function mineInput(e, x, y) {
   }
   if (bench) {
     if(hero?.crafted && worldClock-hero.crafted.at<1.6){
-      if(hero.crafted.id===7)toggleBench();
+      if([3,7,8].includes(hero.crafted.id))toggleBench();
       else hero.crafted=null;
       return;
     }
     if (!hasBenchIII(net.mine)) return fitIII(e,x,y);
+    if(isElectronicsIII())return electronicsInputIII(e,x,y);
     if (blueprintIII?.id===2)return lanternInputIII(e,x,y);
     if (blueprintIII?.id===7)return kilnInputIII(e,x,y);
     if (blueprintIII?.id===1)return braidIII(e,x,y);
@@ -686,17 +742,26 @@ function mineInput(e, x, y) {
     toForest();
     return;
   }
-  if (canBuildIII(net.mine) && x>=244 && y>=64 && y<87) return buildModeIII();
+  if (hero && canBuildIII(net.mine) && Math.abs(x-soilButtonXIII(hero)-36.5)<=37 && y>=64 && y<87) return buildModeIII();
   if (showPads && y >= 150 && (x < 103 || x > 217)) {
-    pads.set(id, x < 51 ? 'left' : x < 103 ? 'right' : x < 270 ? 'dig' : 'jump');
+    const action=x < 51 ? 'left' : x < 103 ? 'right' : x < 270 ? 'dig' : 'jump';
+    if(action!=='dig' || !interactMineStation())pads.set(id,action);
     return;
   }
   if(!hero) return;
   const a=x+pitCam[0], b=y+pitCam[1];
+  if((net.mine.gear&256) && b>=24 && b<56 && Math.abs(a-labXIII)<21)return openLabIII();
   if((net.mine.gear&1) && b>=25 && b<56 && a>=furnaceIII-72 && a<=furnaceIII+18)return fireIII();
   if(b>=26 && b<56 && (Math.abs(a-304)<23 ||
      (!hasBenchIII(net.mine) && Math.abs(a-258)<21 && b<50))) return toggleBench();
-  if(buildingIII) return placeIII(hero,net.mine,Math.floor(a/8),Math.floor(b/8));
+  if(buildingIII){
+    if(e.pointerType!=='mouse'){
+      if(soilAimIII?.id===undefined)soilAimIII={id,x,y};
+      return;
+    }
+    soilAimIII={x,y};
+    return placeIII(hero,net.mine,Math.floor(a/8),Math.floor(b/8));
+  }
   // A second finger can turn a hold into a pinch before the first block breaks.
   digHand = { id, x, y, start: worldClock + (e.pointerType === 'touch' ? 0.12 : 0) };
 }
@@ -732,17 +797,25 @@ function mineKey(e, down) {
   }
   if (e.repeat || hero?.recovering || hero?.caught) return true;
   showPads = false;
-  if (k === 'bench' || (k === 'esc' && bench)) toggleBench();
+  if (e.code === 'KeyE' && bench) {
+    if(blueprintIII?.ignited)return true;
+    stopPWMIII(blueprintIII);
+    blueprintIII=null;
+    toggleBench();
+  } else if (k === 'bench' || (k === 'esc' && bench)) toggleBench();
   else if (k === 'esc') toForest();
   else if(k==='fire' && !bench)fireIII();
   else if (bench) {
-    if(hero?.crafted?.id===7)return true;
+    if([3,7,8].includes(hero?.crafted?.id))return true;
     if (+k) { hero.crafted=null; mineRecipe(recipeOrderIII(net.mine)[+k - 1]); }
   } else if(k==='build') buildModeIII();
-  else forestKeys.add(k);
+  else if(k!=='dig' || !interactMineStation())forestKeys.add(k);
   return true;
 }
 function digIII(h, m, dx, dy) {
+  if(finalCavernIII(h))return;
+  const hasDrill = !!(m.gear & 8);
+  if(hasDrill){dx=0;dy=1;}
   let l = Math.hypot(dx, dy) || 1,
     ux = dx / l,
     uy = dy / l;
@@ -758,7 +831,7 @@ function digIII(h, m, dx, dy) {
     let rows = horizontal
       ? [Math.floor((h.y - 1) / 8), Math.floor((h.y - 9) / 8), Math.floor((h.y - 17) / 8)]
       : [y];
-    let cols = horizontal
+    let cols = hasDrill ? [Math.floor(h.x/8)] : horizontal
       ? [x]
       : [Math.floor((h.x - 4 + d * ux) / 8), Math.floor((h.x + 4 + d * ux) / 8)];
     for (let Y of rows)
@@ -775,41 +848,55 @@ function digIII(h, m, dx, dy) {
     h.hit=[x,y,worldClock,true];
     h.delay=.38;
     h.strikes=0;
-    forestFoley('forestStone',.72,.56);
+    digSoundIII(k,false);
     for(let n=0;n<5;n++) sparksIII.push([x*8+4,y*8,Math.random()*60-30,-18-Math.random()*38,worldClock,n%2?'#ffcd76':'#fff4d0']);
     return;
   }
   const required = ({2:4, 3:0, 9:6, 10:3, 11:3, 13:2, 14:5})[k];
-  const missing = required !== undefined && !(m.gear & (1 << required));
+  const missing = !hasDrill && required !== undefined && !(m.gear & (1 << required));
   if (missing || k===12) {
     h.hit=[x,y,worldClock,true,required];
     h.delay=.35;
     h.strikes=0;
-    clank(66,.14);
+    digSoundIII(k,false);
     return;
   }
-  const toolId=(k===7 || k===2) ? 4 : (k===1 || k===14) ? 5 : k>=10 ? 3 : (m.gear&64) ? 6 : 0;
+  const toolId=hasDrill ? 3 : (k===7 || k===2) ? 4 : (k===1 || k===14) ? 5 : (k===10 || k===11) ? 3 : (m.gear&64) ? 6 : 0;
   h.tool=m.gear & (1<<toolId) ? toolId : -1;
   h.hit=[x,y,worldClock,false];
   const key=y*pitW+x;
   // The first hit lands immediately. Ten further hits take three seconds.
   const byHand=h.tool===-1 && (k===7 || k===1);
   const blows=byHand ? (k===1 ? 21 : 11) :
-    h.tool===6 ? (k===9?4:2) : h.tool===0 ? 3 : k===14 ? 4 : h.tool===-1 && k!==2 ? 5 : 1;
+    h.tool===3 ? (({1:3,2:2,7:2,9:5,10:8,11:11,13:5,14:4})[k]??4) : h.tool===6 ? (k===9?4:2) : h.tool===0 ? 3 : k===14 ? 4 : h.tool===-1 && k!==2 ? 5 : 1;
   h.delay=byHand ? .30 : h.tool===4 ? .14 : h.tool===0 ? .19 :
-    h.tool===3 ? .095 : h.tool===-1 ? .21 : .17;
+    h.tool===3 ? .28/3 : h.tool===-1 ? .21 : .17;
   h.blows=blows;
   if(blows>1){
     h.strikes=h.lastCell===key ? h.strikes+1 : 1;
     h.lastCell=key;
     if(h.strikes<blows){
-      if(byHand) forestFoley('forestStone',.8+.35*h.strikes/blows,.22);
-      else clank(97+h.strikes*12,.08);
+      digSoundIII(k,false);
       sparksIII.push([x*8+4,y*8,12,-32,worldClock,'#d7ad73']);
       return;
     }
   }
   h.strikes=0;
+  const strip=[[x,y,k]];
+  if(hasDrill){
+    for(const side of [-1,1]){
+      const col=x+(horizontal?0:side);
+      const row=y+(horizontal?side:0);
+      const material=cellIII(col,row);
+      if(material && material!==12 && material!==15)strip.push([col,row,material]);
+    }
+  }
+  if(hasDrill)h.quakeAt=worldClock;
+  digSoundIII(k,true);
+  for(const [col,row,material] of strip)breakMineCellIII(h,m,col,row,material);
+}
+function breakMineCellIII(h,m,x,y,k){
+  const key=y*pitW+x;
   if(m.blocks?.[key]) delete m.blocks[key];
   else m.holes[key]=1;
   if (canBuildIII(m)) m.soil=(m.soil||0)+1;
@@ -824,7 +911,14 @@ function digIII(h, m, dx, dy) {
     h.found = k;
     h.foundAt = worldClock;
   }
-  clank(k <= 6 ? 282 + k * 55 : 128, 0.085);
+  if(h.tool===3){
+    for(let i=0;i<14;i++){
+      const side=Math.random()<.5?-1:1;
+      const color=i%4===0?'#ffe89b':oreColors[k===14?6:k-1]||'#b89579';
+      sparksIII.push([x*8+4,y*8,side*(26+Math.random()*88),-45-Math.random()*105,worldClock,color,1+i%4]);
+    }
+    return;
+  }
   for (let j = 0; j < 5; j++)
     sparksIII.push([
       x * 8 + 4,
@@ -839,6 +933,7 @@ function prepareTerrain() {
   if (!mineCache)
     mineCache = Array.from({ length: pitW * pitH }, (_, i) => geology(i % pitW, Math.floor(i / pitW)));
 }
+const finalCavernIII=h=>h?.y>=69*8;
 const darkDepthIII=(23+6)*8;
 function darknessIII(h,m,dt){
   if(h.recovering){
@@ -894,8 +989,9 @@ function mineStep(dt) {
     delete m.lanternMask;
     finishToolIII(2);
   }
+  if(bench && isElectronicsIII())electronicsStepIII(m);
   burnIII(m,h,dt);
-  if(bench && hero.crafted?.id===7 && worldClock-hero.crafted.at>=1.6)toggleBench();
+  if(bench && [3,7,8].includes(hero.crafted?.id) && worldClock-hero.crafted.at>=1.6)toggleBench();
   if (bench || darknessIII(h,m,dt)) return;
   const collector = group[0].state;
   if (collector.off) advanceGate(collector, dt);
@@ -914,23 +1010,33 @@ function mineStep(dt) {
   if (h.buffer > 0 && h.ledge > 0) {
     h.vy = -157;
     h.buffer = h.ledge = 0;
-    clank(318, 0.12);
+    if(!finalCavernIII(h))forestJumpSound();
   }
   h.climb = h.jump && !!(m.gear & 2);
   if (h.climb) h.vy = -93;
   else h.vy = Math.min(170, h.vy + dt * 462);
   h.vx += (dir * 81 - h.vx) * Math.min(1, dt * 22);
+  // The drill is aimed under the player. Hand tools still need a solid pointer target.
+  const aimX=digHand ? digHand.x+pitCam[0] : 0;
+  const aimY=digHand ? digHand.y+pitCam[1] : 0;
+  const pointerDigs=digHand && worldClock>=digHand.start &&
+    ((m.gear&8) || cellIII(Math.floor(aimX/8),Math.floor(aimY/8)));
   if (h.delay <= 0) {
-    if (digHand && worldClock >= digHand.start)
-      digIII(h, m, digHand.x + pitCam[0] - h.x, digHand.y + pitCam[1] - h.y + 10);
+    if (pointerDigs)
+      digIII(h,m,aimX-h.x,aimY-h.y+10);
     else if (down('dig')) {
       if(buildingIII){
         const X=Math.floor((h.x+(h.ground?h.face*12:0))/8);
         const Y=h.ground?Math.floor(h.y/8)-1:Math.ceil(h.y/8);
-        for(let j=0;j<4;j++) if(cellIII(X,Y+j+1)){placeIII(h,m,X,Y+j);break;}
+        for(let row=Y;row<69;row++){
+          if(cellIII(X,row))break;
+          if(cellIII(X,row+1)){placeIII(h,m,X-(h.face<0?1:0),row);break;}
+        }
       } else digIII(h, m, dir, dir ? 0 : 1);
     }
   }
+  h.drilling=h.tool===3 && h.delay>0 && !h.hit?.[3] &&
+    (down('dig') || pointerDigs);
   function solid(x, y) {
     for (let X = Math.floor((x - 4) / 8); X <= Math.floor((x + 3.99) / 8); X++)
       for (let Y = Math.floor((y - 20) / 8); Y <= Math.floor((y - 0.01) / 8); Y++)
@@ -986,15 +1092,11 @@ function mineStep(dt) {
   }
   if (h.y >= 579 && !m.reached) {
     m.reached = true;
-    clank(47, 1.8);
+
     write();
   }
   if (h.y > 560 && !group[0].state.off) {
     group[0].run(dt);
-    let beat = Math.floor(group[0].state.phase / 3);
-    if (h.beat !== beat) {
-      h.beat = beat;
-      clank(72, 0.43);
-    }
+
   }
 }

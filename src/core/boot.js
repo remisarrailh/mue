@@ -1,7 +1,7 @@
 function boot() {
   const treeCheckpoint = location.hash === '#reveil-arbre';
   const craftCheckpoint = location.hash === '#lanterne' ? 2 : location.hash === '#hache' ? 5 : location.hash === '#corde' ? 1 : location.hash === '#pioche-amelioree' ? 6 : null;
-  const workshopCheckpoint = craftCheckpoint !== null || location.hash === '#atelier' || location.hash === '#noir' || location.hash === '#four' || location.hash === '#profondeurs';
+  const workshopCheckpoint = labDemoIII() || craftCheckpoint !== null || location.hash === '#atelier' || location.hash === '#noir' || location.hash === '#terre' || location.hash === '#four' || location.hash === '#profondeurs';
   const chapter = workshopCheckpoint ? '#mine' : treeCheckpoint ? '#foret' : location.hash === '#boyau' ? '#chenille' : location.hash;
   net = factoryNet();
   group = [0, 1, 2].map(build);
@@ -277,6 +277,11 @@ function boot() {
     Object.assign(ending(), { seeds: 7, x: 1364, y: 171 });
     Object.assign(grove(), { gate: true, cleared: true, tree: 3, awake: true, rock: 603 });
     enterMine();
+    if(labDemoIII())startLabDemoIII();
+    if(location.hash==='#terre'){
+      Object.assign(net.mine,{workshop:true,gear:16,soil:40});
+      for(let y=7;y<=10;y++)for(let x=45;x<=51;x++)net.mine.holes[y*pitW+x]=1;
+    }
     if(location.hash==='#four'){
       Object.assign(net.mine,{workshop:true,gear:115,x:248,ground:true,bag:[20,0,30,12,7,5,0,0]});
     }

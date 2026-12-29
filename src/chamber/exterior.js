@@ -1059,7 +1059,8 @@ function hullInput(e) {
     if (e.type === 'pointerdown') world.setPointerCapture(id);
     if (onSilkRoad()) return silkInput(e, (x * 2) / 3, (y * 2) / 3);
     if (screenGesture(e, o, x, y)) return;
-    eyeControl(e, x / 3, y / 3);
+    const eyeX=underground() && !behind() ? x*pitViewWidth/960-(pitViewWidth-320)/2 : x/3;
+    eyeControl(e,eyeX,y/3);
     return;
   }
   if (e.type === 'wheel') {

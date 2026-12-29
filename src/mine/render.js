@@ -1,9 +1,14 @@
 // Keep gameplay in 320 × 198 units, but rasterise text and scenery at display density.
-let pitScale = 0;
-function pitResolution(scale) {
-  if (scale === pitScale) return;
+let pitScale = 0, pitViewWidth=320;
+function fitMineViewIII(){
+  const wide=inEye() && underground() && !behind() && immersive() && innerWidth/innerHeight>=320/198;
+  document.body.classList.toggle('mine-wide',wide);
+}
+function pitResolution(scale,width=320) {
+  if (scale === pitScale && width===pitViewWidth) return;
+  pitViewWidth=width;
   pitScale = scale;
-  world.width = 320 * (scale || 3);
+  world.width = width * (scale || 3);
   world.height = 198 * (scale || 3);
   world.style.imageRendering = scale ? 'auto' : '';
   pen.imageSmoothingEnabled = false;
@@ -289,6 +294,93 @@ function woodIconIII(g,id,x,y,height){
   g.drawImage(cv,x-width/2,y-height/2,width,height);
 }
 
+// Smooth, world-anchored mist. Only the moving boundary and the lamp need noise.
+const mineMistIII = (() => {
+  const surface = document.createElement('canvas');
+  surface.width = 320;
+  surface.height = 198;
+  const ctx = surface.getContext('2d');
+  let frame = ctx.createImageData(320,198);
+  const values = Float32Array.from({length:65536}, (_,i) => pitHash(i,97)/4294967296);
+  function noise(x,y){
+    const ix=Math.floor(x), iy=Math.floor(y);
+    let u=x-ix, v=y-iy;
+    u=u*u*(3-2*u);
+    v=v*v*(3-2*v);
+    const a=(iy&255)*256, b=((iy+1)&255)*256;
+    const left=ix&255, right=(ix+1)&255;
+    return (values[a+left]*(1-u)+values[a+right]*u)*(1-v)
+      +(values[b+left]*(1-u)+values[b+right]*u)*v;
+  }
+  function ramp(v){
+    if(v<=0)return 0;
+    if(v>=1)return 1;
+    return v*v*(3-2*v);
+  }
+  return function(g,cx,cy,lx,ly,lamp,t,edge=0,width=320){
+    if(surface.width!==width){
+      surface.width=width;
+      frame=ctx.createImageData(width,198);
+    }
+    const top=darkDepthIII-48-cy;
+    if(top>216)return;
+    const pixels=frame.data;
+    const start=Math.max(0,top-18);
+    const pulse=1+.025*Math.sin(t*5)+.013*Math.sin(t*11);
+    for(let y=start;y<198;y++){
+      const depth=y-top, dy=y-ly;
+      for(let column=0;column<width;column++){
+        const x=column+edge;
+        const index=(y*width+column)*4;
+        const dx=x-lx;
+        const distance=lamp?Math.sqrt(dx*dx+dy*dy):1000;
+        if(depth>61 && distance>86){
+          pixels[index]=pixels[index+1]=pixels[index+2]=0;
+          pixels[index+3]=255;
+          continue;
+        }
+        // Bend the drifting filaments outwards and upwards near the hot glass.
+        const heat=ramp(1-distance/70);
+        const u=(x+cx+dx*heat*.8)*.026;
+        const v=(depth+dy*heat*.55+heat*14)*.048;
+        const drift=noise(u-t*.39,v+t*.22)-.5;
+        const curl=noise(u*.78+t*.23,v*1.25+drift*2.7+t*.47)-.5;
+        const a=u+curl*.92+drift*.55, b=v+drift*1.3-curl*.54;
+        const plume=noise(a*1.9-t*.53,b*1.7+t*.63);
+        const detail=noise(a*4+plume,b*3.6+t*.84);
+        const density=plume*.65+detail*.24+drift*.44+curl*.22;
+        const boundary=depth+drift*28+curl*18+(density-.45)*12;
+        const black=ramp((boundary+5)/34);
+        const fade=ramp((depth+18)/18);
+        const mist=fade*ramp((boundary+17)/21)*ramp((61-depth)/36);
+        const light=ramp((59*pulse-distance+7*curl)/41);
+        const silk=ramp(1-Math.abs(density-.54)*5);
+        const scatter=(.12+.67*density+.42*silk)*(.94-heat*.7);
+        const cold=mist*scatter;
+        const warm=fade*ramp((82-distance)/53)*scatter;
+        const alpha=Math.min(1,black*(1-light)+cold*.42+warm*.39);
+        const tint=1/Math.max(.001,alpha);
+        pixels[index]=(cold*35+warm*167)*tint;
+        pixels[index+1]=(cold*56+warm*105)*tint;
+        pixels[index+2]=(cold*83+warm*48)*tint;
+        pixels[index+3]=255*alpha;
+      }
+    }
+    ctx.putImageData(frame,0,0,0,start,width,198-start);
+    g.save();
+    g.imageSmoothingEnabled=true;
+    if(top<0){
+      g.fillStyle='#000';
+      g.fillRect(-640,-640,1600,640);
+      g.fillRect(-640,198,1600,640);
+      g.fillRect(edge-640,0,640,198);
+      g.fillRect(edge+width,0,640,198);
+    }
+    g.drawImage(surface,0,start,width,198-start,edge,start,width,198-start);
+    g.restore();
+  };
+})();
+
 function drawPit(g, t, preview = false) {
   let m = net.mine,
     h = hero ?? {
@@ -398,17 +490,29 @@ function drawPit(g, t, preview = false) {
     if(i===0||i===4||i===5||i===6)return woodIconIII(g,i,x,y,18);
     if(i===1)return ropeIcon(x,y,20);
     if(i===2)return lanternIconIII(g,x,y,20);
+    if(i===8){
+      g.save();g.translate(x,y+8);g.scale(.48,.48);labSpriteIII(g,t);g.restore();return;
+    }
     if (i === 3) {
-      r(x - 7, y - 5, 9, 9, rust);
-      r(x - 6, y + 2, 4, 6, c);
-      for (let j = 0; j < 4; j++) r(x + 2 + j * 2, y - 4 + j, 2, 8 - j * 2, j % 2 ? '#95847a' : c);
+      r(x-5,y-7,10,10,ink);r(x-4,y-8,8,2,rust);
+      r(x-5,y-6,10,2,amber);r(x-4,y-3,8,4,'#31898c');r(x-3,y-3,6,1,blue);
+      for(const side of [-1,1]){
+        r(x+side*6-1,y-3,3,2,amber);r(x+side*8-1,y-4,2,6,rust);
+      }
+      for(let j=0;j<4;j++)r(x-4+j,y+2+j*2,9-2*j,2,j%2?blue:amber);
     }
   }
+  const width=preview?320:pitViewWidth,edge=(320-width)/2;
   g.imageSmoothingEnabled = false;
-  r(0, 0, 320, 198, ink);
+  r(edge, 0, width, 198, ink);
   let reveal = smoothHull((h.y - 675) / 145),
     scale = 1 - 0.474 * reveal;
   g.save();
+  if(!preview && !bench && !finalCavernIII(h)){
+    const impact=Math.max(0,1-(t-(h.quakeAt??-1))/.18);
+    const shake=(h.drilling?1.35:0)+impact*2.4;
+    g.translate(Math.round(shake*Math.sin(t*173)),Math.round(shake*Math.cos(t*137)));
+  }
   let approach = smoothHull((h.x - 382) / 139) * reveal;
   scale += approach * 0.23;
   g.translate(
@@ -424,7 +528,7 @@ function drawPit(g, t, preview = false) {
     for (let j = 0; j < 6; j++) r(X + 1, Y + 48 * j, 11, 3, '#493039');
   }
   if (cy < 56) {
-    r(0, 0, 320, 56 - cy, '#264645');
+    r(edge, 0, width, 56 - cy, '#264645');
     for (let i = 0; i < 30; i++) {
       let a = i * 13 - (cx % 38),
         b = 25 + (pitHash(i, 4) % 27) - cy;
@@ -479,7 +583,7 @@ function drawPit(g, t, preview = false) {
   let lamp = !!(m.gear & 4),
     tiles = document.getElementById(lamp ? 'mine-lit' : 'mine-dark');
   for (let j = Math.floor(cy / 8) - Math.ceil(17 * reveal); j < Math.ceil((cy + 198) / 8) + 6; j++)
-    for (let i = reveal ? 0 : Math.floor(cx / 8); i < (reveal ? pitW : Math.ceil((cx + 320) / 8)); i++) {
+    for (let i = reveal ? 0 : Math.floor((cx+edge) / 8); i < (reveal ? pitW : Math.ceil((cx+edge+width) / 8)); i++) {
       let k = cellIII(i, j),
         x = i * 8 - cx,
         y = j * 8 - cy,
@@ -551,8 +655,17 @@ function drawPit(g, t, preview = false) {
     shadow.addColorStop(0, 'rgba(13,11,20,0)');
     shadow.addColorStop(1, 'rgba(13,11,20,.93)');
     g.globalAlpha = Math.min(1, (h.y - 160) / 140);
-    r(0, 0, 320, 198, shadow);
+    r(edge, 0, width, 198, shadow);
     g.globalAlpha = 1;
+  }
+  if(cy<60 && m.gear&256){
+    g.save();g.translate(labXIII-cx,56-cy);
+    labSpriteIII(g,t);
+    if(!(m.gear&8)){
+      panel(23,-28,25,25,blue);
+      tool(35,-16,3,ivory);
+    }
+    g.restore();
   }
   if(cy<60 && m.gear&1){
     const built=!!(m.gear&128),burn=m.burn||0;
@@ -664,10 +777,38 @@ function drawPit(g, t, preview = false) {
     g.strokeStyle = locked ? rust : ivory;
     g.strokeRect(X + 0.5, Y + 0.5, 8, 8);
     line(x, y - 8, x + (X + 4 - x) * 0.54, y - 8 + (Y + 12 - y) * 0.54, 2, '#c8864b');
-    if (h.tool>=0 && !locked) tool(x + (X + 4 - x) * 0.5, y - 8 + (Y + 12 - y) * 0.5, h.tool, ivory);
+    if (h.tool>=0 && h.tool!==3 && !locked) tool(x + (X + 4 - x) * 0.5, y - 8 + (Y + 12 - y) * 0.5, h.tool, ivory);
   }
-  sparksIII = sparksIII.filter(([a, b, v, w, start, c]) => {
+  if(h.drilling){
+    const phase=t*20;
+    const a=Math.round(x+(h.face||1)*4),b=Math.round(y-13);
+    line(x,y-9,a,b+3,2,'#b67a46');
+    r(a-6,b-1,12,9,ink);
+    r(a-5,b,10,6,'#a14830');
+    r(a-5,b,10,2,amber);
+    r(a-3,b+3,6,2,blue);
+    r(a-1,b+7,2,11,'#627e89');
+    for(let j=0;j<5;j++){
+      const width=Math.max(2,8-j);
+      const shine=Math.sin(phase-j*1.6);
+      r(a-width/2,b+7+j*2,width,2,shine>0?'#60c2ca':'#2e555e');
+      r(a+shine*(width-2)/2,b+7+j*2,2,1,'#c7f7e5');
+    }
+  }
+  sparksIII = sparksIII.filter(([a, b, v, w, start, c, size]) => {
     let age = t - start;
+    if(size){
+      if(age>.52)return false;
+      const px=a+age*v-cx,py=b+age*w+age*age*230-cy;
+      const width=Math.max(1,Math.round(size*(1-age*1.7)));
+      if(size===1)line(px,py,px-v*.035,py-(w+460*age)*.035,1,c);
+      else{
+        r(px,py,width+1,width+1,ink);
+        r(px,py,width,width,c);
+        r(px,py,1,1,ivory);
+      }
+      return true;
+    }
     if (age > 0.38) return false;
     r(a + age * v - cx, b + w * age + age * age * 175 - cy, 2, 2, c);
     return true;
@@ -680,69 +821,42 @@ function drawPit(g, t, preview = false) {
     panel(a-12,b-12,24,24,amber);
     if(id===0||id===4||id===5||id===6)woodIconIII(g,id,a,b,20);
     else if(id===2)lanternIconIII(g,a,b,20);
+    else if(id===3)tool(a,b,3,ivory);
     else mosaic(plansIII[id].join(''),a-9,b-9,12,1.5);
     r(a-2,b+12,5,1,amber);
     r(a-1,b+13,3,1,amber);
     g.restore();
   }
   // Darkness belongs to the terrain, regardless of the player's depth.
-  const darkTop=darkDepthIII-16-cy;
-  g.save();
-  // Fade into the dark over a few rows, with slow, uneven wisps.
-  const lx=x+8*(h.face??1),ly=y-8;
-  function darkMineEdge(fill){
-    r(-640,darkTop+29,1600,1600,fill);
-    if(darkTop>198 || darkTop+29<0)return;
-    for(let i=0;i<29;i++){
-      const opacity=smoothHull((i+.5)/29);
-      for(let a=0;a<320;a+=8){
-        const worldX=a+cx;
-        const drift=worldX-t*13;
-        const curl=Math.sin(drift*.04+(i+t*5)*.24);
-        const veil=Math.sin(drift*.071-i*.17+curl*1.6);
-        const wisp=.16*veil+.1*Math.sin(worldX*.027+t*.53+i*.21);
-        g.globalAlpha=Math.max(0,Math.min(1,opacity+4*opacity*(1-opacity)*wisp));
-        r(a,darkTop+i,8,1,fill);
-      }
+  if(!finalCavernIII(h))mineMistIII(g,cx,cy,x+8*(h.face??1),y-8,lamp,t,edge,width);
+  if(!preview && !bench && buildingIII && soilAimIII){
+    const col=Math.floor((soilAimIII.x+cx)/8),row=Math.floor((soilAimIII.y+cy)/8);
+    for(const [a,b] of soilCellsIII(h,m,col,row)){
+      const left=a*8-cx,top=b*8-cy;
+      r(left,top,8,8,'#ce9e6480');
+      r(left,top,8,1,'#ffdea9bc');
+      r(left,top,1,8,'#ffdea9bc');
     }
-    g.globalAlpha=1;
   }
-  if(lamp){
-    const shade=g.createRadialGradient(lx,ly,0,lx,ly,54);
-    shade.addColorStop(0,'#0000');
-    shade.addColorStop(.33,'#0000');
-    shade.addColorStop(.65,'#000a');
-    shade.addColorStop(1,'#000');
-    darkMineEdge(shade);
-    const glow=g.createRadialGradient(lx,ly,0,lx,ly,40);
-    glow.addColorStop(0,'#ffb34e75');
-    glow.addColorStop(1,'#ff7b2300');
-    g.globalCompositeOperation='screen';
-    const top=Math.max(darkTop,ly-40);
-    if(top<ly+40)r(lx-40,top,80,ly+40-top,glow);
-  }else{
-    darkMineEdge('#000');
-  }
-  g.restore();
   // The deep cavern also scales the camera as the collector comes into view.
   const focus = preview && g.getTransform().transformPoint({ x, y: y - 18 });
   g.restore();
   if (group[0].state.door === 1 && h.x > 550 && h.y > 804) {
     g.globalAlpha = hullUnit((h.x - 550) / 42) * 0.88;
-    r(0, 0, 320, 198, '#ffefbf');
+    r(edge, 0, width, 198, '#ffefbf');
     g.globalAlpha = 1;
   }
   if (preview) return focus;
   if(h.returnFade>0){
     g.globalAlpha=h.returnFade/.45;
-    r(0,0,320,198,'#000');
+    r(edge,0,width,198,'#000');
     g.globalAlpha=1;
   }
   if(h.dark>0 && !lamp){
     const age=h.dark;
     g.save();
     g.globalAlpha=Math.min(.978,age*2.7);
-    r(0,0,320,198,'#000');
+    r(edge,0,width,198,'#000');
     g.globalAlpha=1;
     if(age<2.9){
       g.globalAlpha=Math.min(1,age*4,(2.9-age)*3);
@@ -775,7 +889,7 @@ function drawPit(g, t, preview = false) {
       }
     }
     g.restore();
-    if(h.caught){if(age>=4.47)r(0,0,320,198,'#000');return;}
+    if(h.caught){if(age>=4.47)r(edge,0,width,198,'#000');return;}
   }
   panel(3, 3, 57, 20, '#6c8c68');
   text(31, 16, '↑ Forêt', ivory, 10);
@@ -784,9 +898,10 @@ function drawPit(g, t, preview = false) {
     text(236,16,blueprintIII?'‹ Retour':'× Fermer',amber,10);
   }
   if(!bench && canBuildIII(m)){
-    panel(244,65,73,21,buildingIII?blue:'#89664e');
-    r(250,71,9,9,'#9b5934');r(250,71,9,2,'#edb974');
-    text(286,79,(showPads?'':'B ')+'Terre '+(m.soil||0),buildingIII?blue:ivory,8);
+    const left=soilButtonXIII(h);
+    panel(left,65,73,21,buildingIII?blue:'#89664e');
+    r(left+6,71,9,9,'#9b5934');r(left+6,71,9,2,'#edb974');
+    text(left+42,79,(showPads?'':'B ')+'Terre '+(m.soil||0),buildingIII?blue:ivory,8);
   }
   panel(63, 3, bench?144:202, 20, '#53463d');
   for (let j = 0; j < 8; j++) {
@@ -987,7 +1102,7 @@ function drawPit(g, t, preview = false) {
     const age=t-(h.crafted?.at??-10);
     if(age<1.6){
       const id=h.crafted.id, done=id===-1;
-      const title=done?'Établi assemblé':id===7?'Four construit':toolsIII[id][0]+' fabriquée';
+      const title=done?'Établi assemblé':id===8?'Atelier électronique':id===7?'Four construit':toolsIII[id][0]+' fabriquée';
       const glow=g.createRadialGradient(160,94,5,160,94,100);
       glow.addColorStop(0,'#c18642');
       glow.addColorStop(1,'#211d26');
@@ -1016,13 +1131,17 @@ function drawPit(g, t, preview = false) {
         g.scale(.51,.51);
         g.translate(-150,-100);
         drawKiln({angle:-.55,drop:-1},true);
+      }else if(id===3 || id===8){
+        g.scale(.68,.68);g.translate(-150,-97);
+        electronicsModelIII(g,poly,id,-.55+t*.35,-1,-1,id===3?10:0);
       }else if(id===1)ropeIcon(0,0,80);
       else mosaic(plansIII[id].join(''),-30,-30,12,5);
       g.restore();
       text(160,148,title,ivory,15);
-      text(160,168,done?'Atelier prêt':id===7?'10 bois · 1 charbon':'Outil équipé',blue,10);
+      text(160,168,done?'Atelier prêt':id===8?'À droite de l’établi':id===7?'10 bois · 1 charbon':'Outil équipé',blue,10);
       return;
     }
+    if(isElectronicsIII())return drawElectronicsIII(g,blueprintIII,m,t,{panel,text,gem,poly,tool});
     if(blueprintIII?.id===2)return lanternPuzzle(blueprintIII);
     if(blueprintIII?.id===7){
       const b=blueprintIII;
@@ -1190,7 +1309,7 @@ function drawPit(g, t, preview = false) {
       tool(30,y+11,i,ivory);
       text(44,y+10,name,built?blue:ivory,9,'left');
       text(44,y+19,desc,'#dfd1c5',8,'left');
-      if(built)text(269,y+15,'ÉQUIPÉ',blue,9);
+      if(built)text(269,y+15,i===8?'CONSTRUIT':'ÉQUIPÉ',blue,9);
       else cost.forEach(([id,n],j)=>{
         const a=188+j*(cost.length===4?29:37);
         gem(a,y+11,id);
@@ -1203,7 +1322,7 @@ function drawPit(g, t, preview = false) {
     return;
   }
   let depth = Math.max(0, Math.floor(h.y / 8) - 7);
-  if (!h.dark && reveal < 0.65 && h.y>64) {
+  if (!mobileScreen.matches && !showPads && !h.dark && reveal < 0.65 && h.y>64) {
     let labelX = y < 64 ? 67 : 160;
     r(labelX - 57, 23, 114, 14, '#110e18df');
     text(
@@ -1238,7 +1357,7 @@ function drawPit(g, t, preview = false) {
       panel(x - 16, 157, 33, 34, '#977655');
       if(k==='dig' && buildingIII){
         r(x-7,167,14,14,'#b5794d');r(x-7,167,14,3,amber);
-      } else if (k === 'dig') tool(x,174,h.tool>=0?h.tool:m.gear&64?6:m.gear&1?0:m.gear&32?5:4,amber);
+      } else if (k === 'dig') tool(x,174,m.gear&8?3:h.tool>=0?h.tool:m.gear&64?6:m.gear&1?0:m.gear&32?5:4,amber);
       else {
         let dx = k === 'left' ? 1 : -1;
         g.beginPath();

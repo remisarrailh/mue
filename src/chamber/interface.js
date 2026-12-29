@@ -38,7 +38,9 @@ function rebuildPanel() {
     el.style.visibility = off ? 'hidden' : '';
     el.inert = off;
   });
+  const wasWalking=document.body.classList.contains('grove');
   document.body.classList.toggle('grove', !!walking);
+  if(wasWalking!==!!walking)fitGame();
   document.body.classList.toggle('closing', inside && !!night && !walking);
   group.forEach((m) => m.setSound(sound && !inside));
   if (!inside) {

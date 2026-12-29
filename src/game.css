@@ -605,9 +605,37 @@ body.closing footer {
 body.grove {
   background: #102e2a;
 }
+/* Centre the playable frame in the live viewport, even after returning
+   from the machine view with a different browser or fullscreen size. */
+body.grove main,
+body.grove.wide main {
+  position: fixed;
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  width: auto;
+  max-width: none;
+  margin: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  --grove-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+body.grove #layout {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
 body.grove #game {
+  width: min(calc(100% - 8px), calc((var(--grove-height) - 8px) * 1.61616), 1450px);
   border-color: #28453e;
   outline-color: #71927a;
+}
+:fullscreen body.grove #game {
+  width: min(100%, calc(var(--grove-height) * 1.61616));
+}
+@media (display-mode: fullscreen), (display-mode: standalone) {
+  body.grove #game {
+    width: min(100%, calc(var(--grove-height) * 1.61616));
+  }
 }
 body.grove footer {
   display: none !important;
@@ -1030,4 +1058,14 @@ body:has(#carriedBag:not([hidden])) main {
 }
 @media (prefers-reduced-motion: reduce) {
   #zoomGesture * { animation: none; }
+}
+
+html body.grove.mine-wide #game {
+  width: 100%;
+  height: var(--grove-height);
+  border: 0;
+  outline: 0;
+}
+body.grove.mine-wide #world {
+  height: 100%;
 }

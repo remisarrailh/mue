@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id),
     '#chenille',
     '#envol',
     '#revers',
-    '#mine', '#atelier', '#profondeurs', '#lanterne', '#four', '#noir', '#hache', '#corde', '#pioche-amelioree',
+    '#forage', '#electronique', '#foreuse', '#pwm', '#reservoir', '#mine', '#terre', '#atelier', '#profondeurs', '#lanterne', '#four', '#noir', '#hache', '#corde', '#pioche-amelioree',
     '#foret', '#reveil-arbre',
     '#eveil', '#ouverture',
     '#tendons',
@@ -95,7 +95,7 @@ function current() {
 }
 function write() {
   if (booting || !group || group.some((o) => o.dragging)) return;
-  if (location.hash === '#profondeurs' || location.hash === '#lanterne' || location.hash === '#four' || location.hash === '#noir' || location.hash === '#pioche-amelioree' || location.hash === '#corde' || location.hash === '#hache' || location.hash === '#atelier' || location.hash === '#reveil-arbre' || (demo && !net.awakening?.walk)) return;
+  if (labDemoIII() || location.hash === '#terre' || location.hash === '#profondeurs' || location.hash === '#lanterne' || location.hash === '#four' || location.hash === '#noir' || location.hash === '#pioche-amelioree' || location.hash === '#corde' || location.hash === '#hache' || location.hash === '#atelier' || location.hash === '#reveil-arbre' || (demo && !net.awakening?.walk)) return;
   rememberWalker();
   const view =
     orbit?.mode === 'free'

@@ -9,7 +9,7 @@ try {
 } catch {}
 function wakeMusic() {
   if (!sound || !window.AudioContext) return;
-  if (inEye() && (loose(1) || ending().walk)) {
+  if (underground() || (inEye() && (loose(1) || ending().walk))) {
     let a = (fxAudio ??= new AudioContext());
     if (a.state === 'suspended') a.resume();
     return;

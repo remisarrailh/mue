@@ -26,9 +26,10 @@ function fluidRun(rect, x, y, dx, dy, length, radius, phase, colors) {
 }
 function clank(freq, duration = 0.16) {
   if (!sound || !window.AudioContext || hullMusicBlend() > 0) return;
-  if (inEye() && ending().walk && !underground()) return;
-  fxAudio ??= new AudioContext();
-  if (fxAudio.state === 'suspended') fxAudio.resume();
+  if (inEye() && ending().walk && (!underground() || (!behind() && finalCavernIII(hero)))) return;
+  // Boot can advance scripted machines before the browser unlocks audio.
+  // Discard those transient cues instead of replaying them on the first click.
+  if (fxAudio?.state !== 'running') return;
   let t = fxAudio.currentTime;
   const heavy = freq < 115 || duration > .4;
   const speed = Math.max(.62, Math.min(1.65, Math.sqrt(freq / (heavy ? 105 : 230))));

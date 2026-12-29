@@ -155,6 +155,7 @@ syncWake();
 function fullLabel() {
   if (immersive()) $('fullTip').hidden = true;
   syncWake();
+  fitGame();
   $('full').textContent = fullState() ? '↙ Quitter' : '⛶ Plein écran';
 }
 async function fullGame(fromPortrait = false) {
