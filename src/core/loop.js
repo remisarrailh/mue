@@ -149,7 +149,6 @@ function selectTool(e) {
   selectedTool = owned && selectedTool !== kind ? kind : null;
   clank(selectedTool ? 230 : 130, .12);
   updateCarriedBag();
-  fitMineViewIII();
 }
 let lastToolError = -Infinity;
 function rejectTool(e) {
@@ -247,6 +246,7 @@ let overviewTime = 0;
 let solvedView = null, solvedViewTime = 0;
 function frame(t) {
   updateCarriedBag();
+  fitMineViewIII();
   updateMineScoreIII(paused || document.hidden || $('gameMenu').open || portraitGate.open);
   if ($('gameMenu').open || portraitGate.open) {
     if (woodsAudio?.active) breeze(0);
