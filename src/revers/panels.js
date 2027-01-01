@@ -177,7 +177,8 @@ function drawStation(g, r, t, art) {
     label(51, 161, '+2 PV max', mint, 9);
   } else if (u.kind === 'load') {
     label(66, 39, r.gun === 2 ? 'FUSIL' : 'CLOUEUR', gold, 11);
-    for (let j = 0; j < 6; j++) box(50 + j * 11, 46, 9, 4, j < r.ammo ? gold : steel);
+    const capacity = magazineSize(r), spacing = 66 / capacity;
+    for (let j = 0; j < capacity; j++) box(50 + j * spacing, 46, spacing - 2, 4, j < r.ammo ? gold : steel);
     plate(10, 55, 144, 48, '#292a32');
     plate(17, 61, 130, 38, steel);
     plate(51, 64, 62, 32, ink);
@@ -190,16 +191,23 @@ function drawStation(g, r, t, art) {
       line(82, 79 + j * 4, 87, 84 + j * 4, 1, gold);
     }
     const n = reserves(r);
+    const nailer = r.gun === 1;
+    if (nailer) {
+      const accent = u.insert > 0 ? mint : gold;
+      plate(19, 110, 125, 31, ink, accent);
+      if (u.insert > 0) glow(82, 79, 32, mint);
+      label(82, 151, showPads ? 'Touche un clou' : 'Clique sur un clou', cream, 8);
+    }
     for (let j = 0; j < Math.min(n, 6); j++) {
-      if (!d?.round || Math.floor((d.sx - 22) / 20) !== j) shell(32 + j * 20, 124);
+      if (r.gun === 1 || !d?.round || Math.floor((d.sx - 22) / 20) !== j) shell(32 + j * 20, 124);
     }
     if (u.insert > 0) {
       shell(82, 80 - 8 * (1 - u.insert / 0.18));
       glow(82, 80, 22, gold);
     }
-    label(51, 155, r.ammo + ' / 6', cream, 11);
-    label(51, 168, 'Stock ' + n, gold, 8);
-    if (d?.round) shell(d.x, d.y);
+    label(nailer ? 40 : 51, nailer ? 169 : 155, r.ammo + ' / ' + capacity, cream, 11);
+    label(nailer ? 115 : 51, 168, 'Stock ' + n, gold, 8);
+    if (r.gun === 2 && d?.round) shell(d.x, d.y);
   } else {
     const a = u.a,
       p = r.cuts[a.eye];

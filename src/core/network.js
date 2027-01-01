@@ -5,9 +5,9 @@ const $ = (id) => document.getElementById(id),
   gameVersion = document.querySelector('meta[name="mue-build"]').content,
   demo = [
     '#boyau',
-    '#chenille',
+    '#chenille', '#tribus', '#bataille', '#bataille-orso', '#bataille-silo', '#bataille-iri', '#conseil', '#oasis', '#phares', '#crise', '#pistes', '#fresque', '#naissance',
     '#envol',
-    '#revers',
+    '#revers', '#fusil',
     '#forage', '#electronique', '#foreuse', '#pwm', '#reservoir', '#mine', '#terre', '#atelier', '#profondeurs', '#lanterne', '#four', '#noir', '#hache', '#corde', '#pioche-amelioree',
     '#foret', '#reveil-arbre',
     '#eveil', '#ouverture',
@@ -93,9 +93,12 @@ function message(t, sec = 5) {
 function current() {
   return group[active];
 }
+const siegeTests=['#bataille','#bataille-orso','#bataille-silo','#bataille-iri'];
+const siegeDemo=siegeTests.includes(location.hash);
 function write() {
+  if(siegeDemo)return;
   if (booting || !group || group.some((o) => o.dragging)) return;
-  if (labDemoIII() || location.hash === '#terre' || location.hash === '#profondeurs' || location.hash === '#lanterne' || location.hash === '#four' || location.hash === '#noir' || location.hash === '#pioche-amelioree' || location.hash === '#corde' || location.hash === '#hache' || location.hash === '#atelier' || location.hash === '#reveil-arbre' || (demo && !net.awakening?.walk)) return;
+  if (location.hash === '#fusil' || labDemoIII() || location.hash === '#terre' || location.hash === '#profondeurs' || location.hash === '#lanterne' || location.hash === '#four' || location.hash === '#noir' || location.hash === '#pioche-amelioree' || location.hash === '#corde' || location.hash === '#hache' || location.hash === '#atelier' || location.hash === '#reveil-arbre' || (demo && !net.awakening?.walk)) return;
   rememberWalker();
   const view =
     orbit?.mode === 'free'
@@ -115,6 +118,7 @@ function write() {
   }
 }
 function resume() {
+  if(siegeDemo)return;
   try {
     if (localStorage.getItem(buildKey) !== gameVersion) {
       // Only campaign and chapter saves belong to this alpha reset.

@@ -31,9 +31,9 @@ function crossingAudio(a, b) {
   }
   const cue = (t) => a <= t && b > t;
   for (let i = 0; i < 8; i++) {
-    if (cue(0.38 + i * 0.19)) clank(260 + i * 49, 0.9);
+    if (cue(0.38 + i * 0.19)) rearActionSound('rearLatch', 0.24);
     if (cue(3.6 + i * 0.55)) {
-      clank(103, 0.52);
+      rearActionSound('rearExtract', 0.34);
       note(100, 31, 0.56, 0.14);
     }
   }
@@ -41,15 +41,7 @@ function crossingAudio(a, b) {
     note(48, 170, 2.4, 0.065, 'sawtooth');
     note(89, 29, 3, 0.18);
   }
-  if (cue(10.2) || cue(12.4)) clank(350, 0.55);
-  const beat = Math.floor(b * 2);
-  if (beat !== Math.floor(a * 2)) {
-    const scale = [0, 7, 12, 15, 19, 15, 12, 7, 3, 10, 15, 19, 22, 19, 15, 10];
-    const f = 55 * 2 ** (scale[beat % 16] / 12);
-    note(f * 2, f * 2, 2, 0.043, 'triangle');
-    if (beat % 4 === 0) note(f / 2, f / 2, 3.8, 0.075);
-    if (b > 13 && b < 31) note(78, 30, 0.32, 0.11);
-  }
+  if (cue(10.2) || cue(12.4)) rearActionSound('rearDoor', 0.42);
   for (const time of [14.1, 15.55, 17, 21.3, 22.1, 23.2, 24.5, 25.4, 26.3, 27.5]) {
     if (!cue(time)) continue;
     note(148, 24, 1.8, 0.24);
@@ -459,7 +451,10 @@ function drawCrossing(out, r, dt) {
       }
       at(x, y, z, (u, v, s) => {
         const w = s * rad * (outside ? 0.65 + 0.35 * ease(209, 278, x) : 1);
-        drawCarapace({ g, glow, rand, ease }, u, v, w, i, t, true);
+        // The head faces along the spine. Account for the camera offset near the head.
+        const view = Math.atan2(sa * distance + (x - tx) * cp, ca * distance + z * cp);
+        const turn = outside ? Math.PI / 2 + view : 0;
+        drawCarapace({ g, glow, rand, ease }, u, v, w, i, t, true, turn);
       });
     }
     // The miner follows the moving anchor on the second segment, including the landing.

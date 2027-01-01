@@ -38,13 +38,16 @@ function caterpillarSpike(g, cell, x, y, tipX, tipY, endX, endY) {
   g.restore();
 }
 
-function drawCarapace({ g, glow, rand, ease }, u, v, w, segment, t, revealEyes = false) {
+function drawCarapace({ g, glow, rand, ease }, u, v, w, segment, t, revealEyes = false, turn = 0) {
   const { sin, cos, sqrt, PI } = Math;
   if (u < -w * 2 || u > 640 + 2 * w) return;
   const scale = w / 40;
   g.imageSmoothingEnabled = false;
+  const facing = cos(turn);
+  const sideView = sin(turn);
+  const tile = !segment && facing < 0 ? 9 : segment;
   g.drawImage(
-    caterpillarSegments, (segment % 5) * 128, Math.floor(segment / 5) * 128, 128, 128,
+    caterpillarSegments, (tile % 5) * 128, Math.floor(tile / 5) * 128, 128, 128,
     u - 64 * scale, v - 64 * scale, 128 * scale, 128 * scale,
   );
   if (segment) {
@@ -75,17 +78,28 @@ function drawCarapace({ g, glow, rand, ease }, u, v, w, segment, t, revealEyes =
         u + w * 0.91 * cos(a + 0.1), v + w * 0.91 * sin(a + 0.1),
       );
     }
+    if (facing < -0.95) return;
     const open = ease(7.7, 8.5);
     for (let j = 0; j < 120; j++) {
       const a = j * 2.39996 + 0.05 * t,
         q = sqrt((j + 0.5) / 120) * 0.94;
       if (q < 0.32) continue;
-      const xx = u + w * q * cos(a),
+      const localX = q * cos(a);
+      const depth = sqrt(1 - q * q);
+      const visibility = depth * facing - localX * sideView;
+      if (visibility <= 0) continue;
+      const xx = u + w * (localX * facing + depth * sideView),
         yy = v + w * q * sin(a);
       const lid = 0.08 + 0.92 * ease(4.5 + q * 2, 5.3 + q * 2) * (0.86 + 0.14 * sin(t * 4 + j));
-      caterpillarEye(g, xx, yy, w * (0.047 + 0.037 * rand(j)), j % 5 ? 20 : 21, lid);
+      caterpillarEye(g, xx, yy, w * (0.047 + 0.037 * rand(j)) * Math.min(1, visibility * 4), j % 5 ? 20 : 21, lid);
     }
-    glow(u, v, w * 0.6, '#ff482666');
-    caterpillarEye(g, u, v, w * 0.34, 21, 0.05 + open * 0.95);
+    if (facing > 0) {
+      g.save();
+      g.translate(u + w * 0.94 * sideView, v);
+      g.scale(facing, 1);
+      glow(0, 0, w * 0.6, '#ff482666');
+      caterpillarEye(g, 0, 0, w * 0.34, 21, 0.05 + open * 0.95);
+      g.restore();
+    }
   }
 }

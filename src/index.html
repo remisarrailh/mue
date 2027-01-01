@@ -6,7 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#100f11" />
-    <meta name="mue-build" content="74bf5af8fa305002024d" />
+    <meta name="mue-build" content="27329bfabf76363e4e84" />
     <title>La Mue · Le collecteur</title>
     <link rel="canonical" href="https://mue.libre.ovh/" />
     <meta name="description" content="Une machine inconnue, des commandes cachées. Observe les mouvements, écoute les rythmes et résous les énigmes de La Mue." />
@@ -27,6 +27,33 @@
     <link rel="stylesheet" href="game.css" />
   </head>
   <body>
+    <audio id="revers-refuge" src="assets/revers-refuge.mp3" preload="none"></audio>
+    <audio id="revers-combat" src="assets/revers-combat.mp3" preload="none"></audio>
+    <audio id="revers-alerte" src="assets/revers-alerte.mp3" preload="none"></audio>
+    <audio id="revers-oeil" src="assets/revers-oeil.mp3" preload="none"></audio>
+    <audio id="revers-envol" src="assets/revers-envol.mp3" preload="none"></audio>
+    <audio id="revers-nurserie" src="assets/revers-nurserie.mp3" preload="none"></audio>
+    <audio id="revers-batailletisseuses" src="assets/revers-batailletisseuses.mp3" preload="none"></audio>
+    <audio id="revers-bataillecarriers" src="assets/revers-bataillecarriers.mp3" preload="none"></audio>
+    <audio id="revers-batailleglaneurs" src="assets/revers-batailleglaneurs.mp3" preload="none"></audio>
+    <audio id="revers-batailleveilleurs" src="assets/revers-batailleveilleurs.mp3" preload="none"></audio>
+    <audio id="revers-tisseuses" src="assets/revers-tisseuses.mp3" preload="none"></audio>
+    <audio id="revers-carriers" src="assets/revers-carriers.mp3" preload="none"></audio>
+    <audio id="revers-glaneurs" src="assets/revers-glaneurs.mp3" preload="none"></audio>
+    <audio id="revers-veilleurs" src="assets/revers-veilleurs.mp3" preload="none"></audio>
+    <audio id="siege-fleches" src="assets/siege-fleches.mp3" preload="none"></audio>
+    <audio id="siege-eboulement" src="assets/siege-eboulement.mp3" preload="none"></audio>
+    <audio id="siege-entraves" src="assets/siege-entraves.mp3" preload="none"></audio>
+    <audio id="siege-terreur" src="assets/siege-terreur.mp3" preload="none"></audio>
+    <audio id="siege-ronces" src="assets/siege-ronces.mp3" preload="none"></audio>
+    <audio id="siege-pollen" src="assets/siege-pollen.mp3" preload="none"></audio>
+    <audio id="siege-javelots" src="assets/siege-javelots.mp3" preload="none"></audio>
+    <audio id="siege-eclat" src="assets/siege-eclat.mp3" preload="none"></audio>
+    <audio id="siege-impact" src="assets/siege-impact.mp3" preload="none"></audio>
+    <audio id="siege-cri" src="assets/siege-cri.mp3" preload="none"></audio>
+    <audio id="siege-repli" src="assets/siege-repli.mp3" preload="none"></audio>
+    <audio id="revers-ruee" src="assets/revers-ruee.mp3" preload="none"></audio>
+    <audio id="revers-fusil" src="assets/revers-fusil.mp3" preload="none"></audio>
     <audio id="musique-foreuse" src="assets/musique-foreuse.mp3" preload="auto" loop></audio>
     <audio id="riviere" src="assets/riviere.mp3" preload="auto" loop></audio>
     <audio id="ambiance-foret" src="assets/ambiance-foret.mp3" preload="auto" loop></audio>
@@ -186,6 +213,7 @@
     <script src="mine/render.js"></script>
     <script src="forest/game.js"></script>
     <script src="forest/render.js"></script>
+    <script src="audio/revers.js"></script>
     <script src="revers/game.js"></script>
     <script src="revers/pack.js"></script>
     <script src="revers/panels.js"></script>
@@ -193,6 +221,22 @@
     <script src="revers/render.js"></script>
     <script src="silk/art.js"></script>
     <script src="revers/crossing.js"></script>
+    <script src="silk/council.js"></script>
+    <script src="silk/tribes.js"></script>
+    <script src="silk/emblems.js"></script>
+    <script src="silk/desert.js"></script>
+    <script src="silk/tableaux.js"></script>
+    <script src="silk/audience.js"></script>
+    <script src="silk/territories.js"></script>
+    <script src="silk/battle.js"></script>
+    <script src="silk/caravan.js"></script>
+    <script src="silk/beacons.js"></script>
+    <script src="silk/disputes.js"></script>
+    <script src="silk/discovery.js"></script>
+    <script src="silk/trails.js"></script>
+    <script src="silk/patrols.js"></script>
+    <script src="silk/road.js"></script>
+    <script src="silk/grotto.js"></script>
     <script src="silk/game.js"></script>
     <script src="silk/render.js"></script>
     <script src="core/loop.js"></script>

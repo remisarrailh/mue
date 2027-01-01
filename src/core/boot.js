@@ -2,11 +2,12 @@ function boot() {
   const treeCheckpoint = location.hash === '#reveil-arbre';
   const craftCheckpoint = location.hash === '#lanterne' ? 2 : location.hash === '#hache' ? 5 : location.hash === '#corde' ? 1 : location.hash === '#pioche-amelioree' ? 6 : null;
   const workshopCheckpoint = labDemoIII() || craftCheckpoint !== null || location.hash === '#atelier' || location.hash === '#noir' || location.hash === '#terre' || location.hash === '#four' || location.hash === '#profondeurs';
-  const chapter = workshopCheckpoint ? '#mine' : treeCheckpoint ? '#foret' : location.hash === '#boyau' ? '#chenille' : location.hash;
+  const shotgunCheckpoint = location.hash === '#fusil';
+  const chapter = shotgunCheckpoint ? '#revers' : workshopCheckpoint ? '#mine' : treeCheckpoint ? '#foret' : ['#boyau', '#tribus', '#bataille', '#bataille-orso', '#bataille-silo', '#bataille-iri', '#conseil', '#oasis', '#phares', '#crise', '#pistes', '#fresque', '#naissance'].includes(location.hash) ? '#chenille' : location.hash;
   net = factoryNet();
   group = [0, 1, 2].map(build);
   group.forEach(eyeEvents);
-  const resumed = treeCheckpoint || workshopCheckpoint ? false : resume();
+  const resumed = shotgunCheckpoint || treeCheckpoint || workshopCheckpoint ? false : resume();
   if (resumed) {
     if (net.h.ready && net.forge) lens = { x: 480 * rooms(), z: 1 / rooms(), target: -1 };
     $('demo').hidden = !demo;
@@ -313,11 +314,89 @@ function boot() {
         crossed: true,
       });
       enterRear();
+      if (shotgunCheckpoint) {
+        const r = net.rear;
+        r.banked = [0, 1, 2];
+        r.starterDoorsLocked = false;
+        r.bag = true;
+        r.y = 121;
+        r.pack = fillSlots([item('nailer', 12), item('ammo', 6), item('pliers'), item('eye', 3)]);
+        r.boxes.kit = { slots: fillSlots([]), elapsed: 6 };
+        packSync(r);
+      }
       if (location.hash === '#envol' || chapter === '#chenille') {
         net.rear.banked = [0, 1, 2, 3, 4, 5, 6, 7];
         if (chapter === '#chenille') {
           net.rear.crossingTime = 42;
-          if (location.hash === '#boyau') silkState().stage = 3;
+          if(location.hash==='#fresque'){
+            const h=net.hollows=newHollows();
+            h.stores=[12,10,8];
+            h.trip={id:0,to:0,days:1,event:{...trailDraw(h,0,'painting'),at:3.1}};
+          }
+          if (location.hash === '#tribus') net.hollows = nurseryArrival();
+          if (['#oasis','#phares'].includes(location.hash)) {
+            const h=net.hollows=newHollows();
+            h.here=2;
+            h.stores=[12,10,0];
+            h.clans[2].open=h.clans[3].open=true;
+            hollowSchedule(h);
+            if(location.hash==='#phares'){
+              h.clans[2].heard=h.clans[3].heard=true;
+              h.proposal='mirrors';
+              h.slide=3;
+              h.sceneTime=0;
+              nightAct(h);
+            }else hollowCouncil(h);
+          }
+          if(location.hash==='#pistes'||location.hash==='#naissance'){
+            const h=net.hollows=newHollows();
+            if(location.hash==='#pistes'){
+              h.stores=[12,10,8];
+              h.page='map';
+              const bossId=Number(new URLSearchParams(location.search).get('boss'))-1;
+              if(Number.isInteger(bossId)&&bossId>=0&&bossId<4){
+                h.trip={id:bossId,to:bossId,days:1,event:null};
+                net.silk=null;
+                const s=silkState();
+                s.time=silkBossTime();
+                s.wave=silkLastWave();
+                s.nextBonus=s.time+6;
+                s.called=true;
+              }
+            }else{
+              h.clans.forEach(c=>Object.assign(c,{open:true,allied:true,guards:1}));
+              h.stores=hollowCocoon.slice();
+              h.page='brood';
+            }
+          }
+          if (siegeDemo) {
+            const h=net.hollows=newHollows();
+            h.here=siegeTests.indexOf(location.hash);
+            h.stores=[8,6,6];
+            h.clans.forEach((c,i)=>{
+              const allied=i!==h.here&&i!==hollowClans[h.here].rival;
+              Object.assign(c,{open:true,heard:true,allied,guards:Number(allied)});
+            });
+            if(h.here<2)h.night='mirrors';
+            else {h.pact='escort';h.clans[0].rebuilt=true;}
+            hollowSchedule(h);
+            siegePrepare(h);
+          }
+          if (location.hash === '#crise') {
+            const h=net.hollows=newHollows();
+            h.here=0;
+            h.clans.forEach(c=>{c.open=c.heard=true;});
+            h.stores=[10,8,2];
+            caravanSettle(h,'escort');
+          }
+          if (location.hash === '#conseil') {
+            const h = net.hollows = newHollows();
+            h.here = 0;
+            h.clans[0].open = true;
+            h.clans[1].open = true;
+            hollowSchedule(h);
+            hollowCouncil(h);
+          }
         } else restartCrossing(net.rear);
       }
     }

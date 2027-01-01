@@ -1,546 +1,428 @@
-const silkPasses = [
-  {
-    name: 'La faille',
-    gesture: 'Tire sur le corps. Où ses pattes prennent-elles appui ?',
-    hint: 'Enfonce sa queue dans la roche, puis étire sa tête vers la rive.',
-  },
-  {
-    name: 'Le vent de verre',
-    gesture: 'Maintiens la carapace pour la faire se recroqueviller.',
-    hint: 'Ses antennes se couchent avant la rafale. Relâche dès le calme.',
-  },
-  {
-    name: 'La paroi',
-    gesture: 'Déplace les pinces. Celle qui porte son poids se crispe.',
-    hint: 'La pince ouverte peut saisir une prise proche de l’autre.',
-  },
-  {
-    name: 'Le boyau',
-    gesture: 'Fais glisser l’air sous sa peau. Regarde où il s’accumule.',
-    hint: 'Chaque poche tient deux bulles. Évacue-les par les ouïes de la queue.',
-  },
-  {
-    name: 'Le lac de sel',
-    gesture: 'Déplace les débris sur son dos. Observe son reflet.',
-    hint: 'Le gros rouage pèse deux fois le petit. Change aussi de place.',
-  },
-  {
-    name: 'La dernière montagne',
-    gesture: 'Son pouls ralentit. Touche son cœur au retour de l’onde.',
-    hint: 'Attends que le cercle de lumière touche le bord du cœur.',
-  },
-];
-const silkPointers = new Map();
-let silkPinch = 0,
-  silkDir = 0,
-  silkWheel = 0,
-  silkClock = 0,
-  silkDrag = null,
-  silkText = '',
-  silkUntil = 0;
 function onSilkRoad() {
   return behind() && crossing(net.rear) && net.rear.crossingTime >= 41 && location.hash !== '#envol';
 }
-function silkResetPass(s) {
-  Object.assign(s, {
-    version: 2,
-    zoom: 1,
-    rider: 5,
-    target: 5,
-    trail: 0,
-    walk: 0,
-    time: 0,
-    pinned: false,
-    reach: 0,
-    brace: 0,
-    miles: 0,
-    arms: [0, 1],
-    free: 0,
-    flow: [],
-    push: 0,
-    edge: undefined,
-    steam: -10,
-    bump: -10,
-    air: [0, 1, 2, 0, 1, 0, 2, 1],
-    weights: [6, 7],
-    tilt: 0,
-    steady: 0,
-    beats: 0,
-    lastBeat: -1,
-    spin: 0,
-    coil: 0,
-    strands: [],
-  });
-  silkDrag = null;
-  silkDir = 0;
-  silkUntil = 0;
-}
+
+const silkClamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const silkMaxLives = 3;
+let silkPointer = null;
 function silkState() {
-  const s = (net.silk ??= { stage: 0, motion: 0, inside: false });
-  if (s.version !== 2) {
-    silkResetPass(s);
-    if (!s.inside) s.motion = 0;
+  if (net.silk?.version !== 5) {
+    const gifts=net.hollows?.trip?net.hollows.clans.map(c=>c.gear&&hollowActive(c)):[];
+    net.silk = {
+      version: 5, x: 0, y: 58, aimX: 0, aimY: 58, time: 0, wave: 0,
+      lives:silkMaxLives,armor:gifts[1],veil:gifts[0],magnet:gifts[2],extended:gifts[3],score: 0, shield: 0, cooldown: 0, running: false, end: '',
+      enemies: [], bolts: [], sparks: [],
+      trail: Array.from({length: 10}, () => ({x: 0, y: 58})),
+    };
   }
-  return s;
+  return net.silk;
 }
-const silkClamp = (x, a = 0, b = 1) => Math.max(a, Math.min(x, b));
-function silkCamera(s) {
-  const scale = [1.57, 1, 0.86, 0.69][s.zoom];
-  const focus = silkBody(s, s.rider);
-  return [
-    scale,
-    320 - scale * (s.zoom === 0 ? silkClamp(focus[0], 176, 464) : 320),
-    199 - scale * (s.zoom === 0 ? silkClamp(focus[1], 143, 255) : 199),
-  ];
-}
-function silkLocal(s, x, y) {
-  if (s.motion || s.inside) return [x, y];
-  const [f, a, b] = silkCamera(s);
-  return [(x - a) / f, (y - b) / f];
-}
-const silkRocks = [
-  [309, 274],
-  [405, 245],
-  [312, 193],
-  [444, 149],
-  [340, 94],
-  [532, 81],
-  [535, 229],
-  [222, 129],
-];
-function silkLoad(s) {
-  return (s.weights[0] - 3.5) * 2 + (s.weights[1] - 3.5) + (s.rider - 3.5) * 0.8;
-}
-function silkWind(s) {
-  return s.time % 5.2;
-}
-function silkWave(s) {
-  return s.time % 2.1;
-}
-// The logical transfer is atomic. The trailing air front drives the membrane and the hiss.
-function silkPressure(s, j) {
-  if (!Number.isInteger(j)) {
-    const i = Math.floor(j);
-    return silkPressure(s, i) * (i + 1 - j) + silkPressure(s, i + 1) * (j - i);
+function silkStart() {
+  if (silkState().end === 'CHUTE' || silkEscaping(silkState())) return;
+  if (sound && window.AudioContext) {
+    fxAudio ??= new AudioContext();
+    if (fxAudio.state === 'suspended') fxAudio.resume();
   }
-  let n = s.air[j] || 0;
-  for (const f of s.flow || []) {
-    const q = silkClamp((s.time - f.start) / f.duration);
-    if (f.to === j) n -= 1 - silkClamp((q - 0.62) / 0.38);
-    if (f.from === j) n += 1 - silkClamp(q / 0.38);
-  }
-  return silkClamp(n, 0, 2);
+  if (silkState().end) net.silk = null;
+  if (!silkState().running && rearTracks.has('ruee')) rearTracks.get('ruee').media.currentTime = 0;
+  silkState().running = true;
 }
-function silkHiss() {
-  if (!sound || !window.AudioContext) return;
-  const a = (fxAudio ??= new AudioContext()),
-    t = a.currentTime;
-  const noise = a.createBuffer(1, Math.floor(a.sampleRate * 0.72), a.sampleRate),
-    samples = noise.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-  const src = a.createBufferSource(),
-    filter = a.createBiquadFilter(),
-    level = a.createGain();
-  src.buffer = noise;
-  filter.type = 'bandpass';
-  filter.Q.value = 0.85;
-  filter.frequency.setValueAtTime(5050, t);
-  filter.frequency.exponentialRampToValueAtTime(920, t + 0.67);
-  level.gain.setValueAtTime(0, t);
-  level.gain.linearRampToValueAtTime(0.26, t + 0.028);
-  level.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
-  src.connect(filter);
-  filter.connect(level);
-  level.connect(soundOutput(a));
-  src.start();
-}
-function silkTunnel(s, dt) {
-  s.flow ??= [];
-  for (const f of s.flow) {
-    if (s.time < f.start + f.duration || f.done) continue;
-    f.done = true;
-    if (f.to < 0) {
-      s.steam = s.time;
-      silkHiss();
-    } else silkTone(1);
-  }
-  s.flow = s.flow.filter((f) => !f.done);
-  // The foremost inflated segment stops against the lip of the tunnel.
-  const stop = s.air.reduce((last, n, i) => (n ? i : last), -1);
-  const phase = s.time % 3.55;
-  const push = silkClamp((phase - 0.62) / 1.02) * silkClamp((2.35 - phase) / 0.61);
-  s.push = stop < 0 ? 0 : push;
-  const edge = stop < 0 ? 540 : 82 + 53 * stop + 69 - 34 * push;
-  s.edge = (s.edge ?? edge) + (edge - (s.edge ?? edge)) * (1 - Math.exp(-dt * 12));
-  if (stop >= 0 && phase >= 1.68 && phase - dt < 1.68) {
-    s.bump = s.time;
-    clank(73, 0.32);
-  }
-  if (stop < 0 && !s.flow.length && s.time - (s.steam ?? -10) > 0.82) silkWin(s);
-}
-
-function silkBody(s, j) {
-  const q = j / 8,
-    sw = Math.sin(s.time * 3 - j * 0.9) * 3;
-  let x = 74 + j * 59,
-    y = 219 + sw;
-  if (s.stage === 0) {
-    const pull = s.reach;
-    x = 69 + q * 277 + pull * (s.pinned ? q : 0.46 + 0.14 * q);
-    y =
-      222 +
-      sw -
-      34 * Math.sin(q * Math.PI) +
-      (!s.pinned ? pull * 0.21 : 0) * q +
-      (j === 0
-        ? s.pinned
-          ? 17
-          : silkDrag?.slot === 0
-            ? silkClamp((silkDrag.v - silkDrag.y) * 0.65, 0, 17)
-            : 0
-        : 0);
-  } else if (s.stage === 1) {
-    const a = 4.2 + q * 5.4,
-      v = s.brace;
-    x = 45 + s.miles * 2.7 + q * 310 + (Math.cos(a) * 62 + 150 - q * 310) * v;
-    y = 238 + sw - (55 + Math.sin(a) * 61) * v;
-  } else if (s.stage === 2) {
-    const [a, b] = silkRocks[s.arms[1 - s.free]];
-    x = a - 260 * (1 - q) - 24;
-    y = Math.min(288, b + 174 * (1 - q) + 21) + sw;
-  } else if (s.stage === 3) {
-    const n = silkPressure(s, j);
-    x = 82 + 53 * j + (s.push || 0) * (6 + 5 * q);
-    y = 249 + sw * 0.42 - n * 20 + (j === 8 ? 3 : 0);
-  } else if (s.stage === 4) {
-    y = 216 + sw + s.tilt * (q - 0.5) * 122;
-  } else {
-    const u = s.beats / 3;
-    x += Math.sin(q * Math.PI * 2) * 36 * u;
-    y -= Math.sin(q * Math.PI) * 46 * u;
-  }
-  return [x, y];
-}
-function silkNearest(s, x, y) {
-  let d = 53,
-    j = -1;
-  for (let i = 0; i < 9; i++) {
-    const a = silkBody(s, i),
-      r = Math.hypot(a[0] - x, a[1] - y);
-    if (r < d) {
-      d = r;
-      j = i;
-    }
-  }
-  return j;
-}
-function silkWin(s) {
-  if (s.motion) return;
-  s.motion = 0.001;
-  silkSetView(s, 2);
-  clank(68, 1.1);
-  write();
-}
-function silkStartDrag(s, d) {
-  if (s.motion || s.inside || d.y < 52 || d.y > 348) return;
-  const [x, y] = silkLocal(s, d.x, d.y);
-  d.slot = silkNearest(s, x, y);
-  d.start = [x, y];
-  if (s.stage === 1 && d.slot >= 0) d.shield = true;
-  if (s.stage === 2) {
-    const [a, b] = silkRocks[s.arms[s.free]];
-    d.claw = Math.hypot(x - a, y - b) < 40;
-  }
-  if (s.stage === 4)
-    d.cargo = s.weights.findIndex((j) => {
-      const [a, b] = silkBody(s, j);
-      return Math.hypot(x - a, y - (b - 41)) < 34;
-    });
-}
-function silkRelease(s, d, x, y) {
-  if (!d.start) return;
-  const [a, b] = silkLocal(s, x, y),
-    dx = a - d.start[0],
-    dy = b - d.start[1];
-  const tap = Math.hypot(dx, dy) < 16,
-    j = d.slot;
-  if (tap && j >= 0 && j < 8) s.target = j;
-  if (s.stage === 0) {
-    if (j === 0 && dy > 24) {
-      s.pinned = true;
-      clank(93, 0.45);
-    }
-    if (j >= 7 && s.pinned && a > 499 && Math.abs(b - 219) < 67) {
-      silkWin(s);
-      return;
-    }
-    if (j >= 7 && dx > 50 && !s.pinned) {
-      silkSay('Ses pattes arrière dérapent.');
-      clank(64, 0.35);
-    }
-  } else if (s.stage === 2) {
-    const load = s.arms[1 - s.free],
-      anchor = silkRocks[load];
-    const dest = silkRocks.findIndex(([u, v]) => Math.hypot(u - a, v - b) < 33);
-    if (d.claw && dest >= 0 && dest !== load && dest !== s.arms[s.free]) {
-      const h = silkRocks[dest];
-      if (Math.hypot(h[0] - anchor[0], h[1] - anchor[1]) <= 143) {
-        s.arms[s.free] = dest;
-        s.free = 1 - s.free;
-        silkTone(dest % 5);
-        if (dest === 5) silkWin(s);
-      } else {
-        clank(71, 0.38);
-        silkSay('Le tendon se tend puis lâche.');
-      }
-    } else if (!d.claw && !tap) clank(82, 0.19);
-  } else if (s.stage === 3 && j >= 0 && j < 8 && s.air[j] && Math.abs(dx) > 23) {
-    let k = j + Math.sign(dx);
-    while (dx < 0 && k >= 0 && !s.air[k] && a < 82 + 53 * k - 23) k--;
-    if (k < 0 || (k < 8 && s.air[k] < 2)) {
-      s.air[j]--;
-      if (k >= 0) s.air[k]++;
-      s.flow ??= [];
-      s.flow.push({ from: j, to: k, start: s.time, duration: 0.19 + Math.abs(k - j) * 0.064 });
-      clank(185, 0.09);
-    } else {
-      silkSay('La peau est déjà tendue.');
-      clank(98, 0.25);
-    }
-  } else if (s.stage === 4 && d.cargo >= 0) {
-    const to = silkClamp(Math.round((a - 74) / 59), 0, 7);
-    if (!s.weights.includes(to)) {
-      s.weights[d.cargo] = to;
-      clank(113, 0.22);
-    }
-  } else if (s.stage === 5 && j === 4) {
-    const beat = Math.floor(s.time / 2.1);
-    if (beat === s.lastBeat) return;
-    s.lastBeat = beat;
-    if (Math.abs(silkWave(s) - 1.54) < 0.265) {
-      s.beats++;
-      silkTone(s.beats);
-      if (s.beats >= 3) silkWin(s);
-    } else {
-      s.beats = Math.max(0, s.beats - 1);
-      clank(78, 0.28);
-    }
-  }
-  write();
-}
-function silkTrace(s, d, x, y) {
-  const dx = (x - 320) / 156,
-    dy = (y - 191) / 114,
-    r = Math.hypot(dx, dy);
-  if (r < 0.52 || r > 1.47) {
-    d.angle = null;
-    return;
-  }
-  const angle = Math.atan2(dy, dx);
-  if (d.angle != null) {
-    const step = Math.atan2(Math.sin(angle - d.angle), Math.cos(angle - d.angle));
-    if (Math.abs(step) < 1.1) {
-      if (!s.spin && Math.abs(step) > 0.008) s.spin = Math.sign(step);
-      const before = s.coil;
-      s.coil = Math.max(0, s.coil + step * (s.spin || 1));
-      if (!s.coil) s.spin = 0;
-      if (Math.floor(s.coil * 2) !== Math.floor(before * 2)) {
-        silkTone(Math.floor(s.coil * 2) % 5);
-        if (s.coil > before) s.strands.push(angle);
-        else s.strands.pop();
-      }
-      if (s.coil >= Math.PI * 4) {
-        s.motion = 5.001;
-        write();
-      }
-    }
-  }
-  d.angle = angle;
-}
-
-function silkSay(text, seconds = 3) {
-  silkText = text;
-  silkUntil = silkClock + seconds;
-}
-function silkSetView(s, z) {
-  silkOldView = s.zoom;
-  silkChange = silkClock;
-  if (silkCanvas) {
-    silkPrev ??= document.createElement('canvas');
-    silkPrev.width = 640;
-    silkPrev.height = 396;
-    silkPrev.getContext('2d').drawImage(silkCanvas, 0, 0);
-  }
-  s.zoom = Math.max(0, Math.min(3, z));
-  silkUntil = 0;
-  silkDrag = null;
-
-  silkDir = 0;
-
-  write();
-}
-function silkTone(k) {
-  if (!sound || !window.AudioContext) return;
-  const a = (fxAudio ??= new AudioContext());
-  if (a.state === 'suspended') a.resume();
-  const t = a.currentTime,
-    f = [220, 277.18, 329.63, 415.3, 493.88][k];
-  for (const h of [1, 2, 3]) {
-    const o = a.createOscillator(),
-      v = a.createGain();
-    o.type = h === 1 ? 'triangle' : 'sine';
-    o.frequency.value = f * h;
-    v.gain.setValueAtTime(0, t);
-    v.gain.linearRampToValueAtTime(0.108 / (h * h), t + 0.02);
-    v.gain.exponentialRampToValueAtTime(0.0001, t + 1.35);
-    o.connect(v);
-    v.connect(soundOutput(a));
-    o.start();
-    o.stop(t + 1.4);
-  }
-}
-function silkFinish(s) {
-  s.inside = true;
-  s.walk = 0;
-  s.motion = 0;
-  silkDrag = null;
-  silkUntil = 0;
-  write();
-}
-function silkStep(s, dt) {
-  silkClock += dt;
-  if (s.inside) {
-    if (Math.floor(silkClock / 1.26) !== Math.floor((silkClock - dt) / 1.26)) clank(49, 0.6);
-    s.walk = Math.max(-120, Math.min(120, s.walk + silkDir * dt * 100));
-    return;
-  }
-  if (s.motion) {
-    const before = s.motion;
-    s.motion += dt;
-    if (s.stage < 5 && before < 4.64 && s.motion >= 4.64) {
-      clank(73, 0.65);
-      silkTone(s.stage);
-    }
-    if (s.stage === 5 && before < 7.7 && s.motion >= 7.7) clank(50, 1);
-    if (s.stage === 5 && s.motion >= 5) {
-      if (s.coil >= Math.PI * 4) {
-        if (s.motion > 9) silkFinish(s);
-      } else s.motion = 5;
-    } else if (s.motion >= 6) {
-      s.stage++;
-      s.motion = 0;
-
-      silkResetPass(s);
-      clank(158, 0.6);
-      write();
-    }
-    return;
-  }
-  s.time += dt;
-  if (s.stage === 3) silkTunnel(s, dt);
-  s.trail = Math.min(1, s.trail + dt * 0.3);
-  if (silkDir) s.target = silkClamp(s.rider + silkDir, 0, 7);
-  s.rider += Math.sign(s.target - s.rider) * Math.min(Math.abs(s.target - s.rider), dt * 3);
-  const d = silkDrag;
-  if (s.stage === 0) {
-    const wanted =
-      d?.slot >= 7
-        ? silkClamp((d.u - d.x) / [1.57, 1, 0.86, 0.69][s.zoom] + (d.slot === 7 ? -35 : 0), 0, 227)
-        : 0;
-    s.reach += (wanted - s.reach) * (1 - Math.exp(-dt * 17));
-  }
-  if (s.stage === 1) {
-    const wind = silkWind(s);
-    s.brace += silkClamp((d?.shield ? 1 : 0) - s.brace, -dt * 3.4, dt * 3.4);
-    if (wind > 3.32 && wind - dt <= 3.32) clank(97, 0.7);
-    if (wind > 3.32 && s.brace < 0.76) s.miles = Math.max(0, s.miles - dt * 43 * (1 - s.brace));
-    if (wind < 3.32) s.miles += dt * 13 * (1 - s.brace);
-    if (s.miles >= 100) silkWin(s);
-  }
-  if (s.stage === 4) {
-    s.tilt += (silkClamp(silkLoad(s) / 6, -1, 1) - s.tilt) * (1 - Math.exp(-dt * 2.7));
-    s.steady = Math.abs(s.tilt) < 0.105 && Math.abs(silkLoad(s)) < 0.64 && !d ? s.steady + dt : 0;
-    if (s.steady > 2.3) silkWin(s);
-  }
-  if (s.stage === 5 && silkWave(s) >= 1.54 && silkWave(s) - dt < 1.54) clank(63, 0.48);
-}
-function silkAction(s, d, x, y) {
-  if (s.inside) {
-    s.walk = silkClamp(x - 320, -120, 120);
-    write();
-    return;
-  }
-  if (s.motion) {
-    if (s.stage === 5 && s.motion === 5) write();
-    return;
-  }
-  if (d.y < 52 && y < 55) {
-    if (x >= 348) silkSetView(s, Math.min(3, Math.floor((x - 348) / 73)));
-    else if (x > 262) silkSay(silkPasses[s.stage].hint, 6);
-    return;
-  }
-  silkRelease(s, d, x, y);
-}
-
 function silkInput(e, x, y) {
-  const s = silkState(),
-    id = e.pointerId;
-  if (e.type === 'wheel') {
-    if (!s.motion && !s.inside && performance.now() > silkWheel) {
-      silkSetView(s, s.zoom + Math.sign(e.deltaY));
-      silkWheel = performance.now() + 230;
-    }
+  if (inHollows()) {
+    if(net.hollows.page==='beacons'&&!net.hollows.report)return nightInput(e,x,y);
+    if (e.type === 'pointerdown') hollowSelect(x,y);
+    return;
+  }
+  if (net.hollows?.trip && e.type === 'pointerdown' && !silkState().running && x < 166 && y > 320) {
+    hollowRetreat();
     return;
   }
   if (e.type === 'pointerdown') {
-    if (sound && window.AudioContext) {
-      fxAudio ??= new AudioContext();
-      if (fxAudio.state === 'suspended') fxAudio.resume();
-    }
-    silkPointers.set(id, [x, y]);
-    if (silkPointers.size === 1) {
-      silkDrag = { id, x, y, u: x, v: y, slot: -1 };
-      silkStartDrag(s, silkDrag);
-      if (s.stage === 5 && s.motion === 5) silkTrace(s, silkDrag, x, y);
-    } else {
-      silkDrag = null;
-      const [a, b] = silkPointers.values();
-      silkPinch = Math.hypot(a[0] - b[0], a[1] - b[1]);
-    }
-  } else if (e.type === 'pointermove' && silkPointers.has(id)) {
-    silkPointers.set(id, [x, y]);
-    if (silkPointers.size === 2 && !s.motion && !s.inside) {
-      const [a, b] = silkPointers.values(),
-        span = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (Math.abs(span - silkPinch) > 78) {
-        silkSetView(s, s.zoom + (span < silkPinch ? 1 : -1));
-        silkPinch = NaN;
-      }
-    } else if (silkDrag) {
-      silkDrag.u = x;
-      silkDrag.v = y;
-      if (s.stage === 5 && s.motion === 5) silkTrace(s, silkDrag, x, y);
-    }
-  } else if (e.type === 'pointerup' || e.type === 'pointercancel') {
-    silkPointers.delete(id);
-    if (silkDrag?.id === id) {
-      const d = silkDrag;
-      silkDrag = null;
-      if (e.type === 'pointerup') silkAction(s, d, x, y);
-    }
+    silkStart();
+    silkPointer = e.pointerId;
   }
+  if (e.pointerId !== silkPointer) return;
+  if (e.type === 'pointerup' || e.type === 'pointercancel') {
+    silkPointer = null;
+    return;
+  }
+  const s = silkState();
+  s.aimX = silkClamp(x / 2 - 160, -124, 124);
+  s.aimY = silkClamp(y / 2 - 89 - (e.pointerType === 'touch' ? 23 : 0), -59, 63);
 }
 function silkKey(e, down) {
-  const s = silkState();
-  if (e.key === 'p') return false;
-  const k = e.key.toLowerCase();
-  if (['arrowleft', 'arrowright', 'a', 'q', 'd'].includes(k)) {
-    silkDir = down ? (['arrowright', 'd'].includes(k) ? 1 : -1) : 0;
-    if (!down && !s.inside) s.target = Math.round(s.rider);
-  }
-  if (down && !e.repeat && !s.motion && !s.inside) {
-    if (['+', '=', '-'].includes(k)) silkSetView(s, s.zoom + (k === '-' ? 1 : -1));
-    if (/^[1-4]$/.test(k)) silkSetView(s, +k - 1);
-  }
+  if (inHollows()) return true;
+  const key = e.key.toLowerCase();
+  if (!['arrowleft','arrowright','arrowup','arrowdown','q','a','d','w','z','s',' ','enter'].includes(key)) return false;
+  e.preventDefault();
+  if (down && !e.repeat) {
+    if (!silkState().end || key === ' ' || key === 'enter') silkStart();
+    forestKeys.add(key);
+  } else if (!down) forestKeys.delete(key);
   return true;
+}
+function silkFormation(s,ambush=false) {
+  const wave = ambush?0:s.wave++;
+  const road = net.hollows?.trip;
+  const pattern = road ? wave + road.id : wave;
+  const kind = ambush?'wing':wave === silkLastWave() ? 'queen' : road&&wave%4===1 ? roadPatrols[road.id] : ['wing','drone','horn','wing','drone'][pattern % 5];
+  const count = kind === 'queen' ? 1 : kind==='ribbon'?10:kind==='auger'||kind==='spore'?4:6 + Math.floor(wave / 5);
+  const side = wave % 2 ? 1 : -1;
+  for (let j = 0; j < count; j++) {
+    const hp = {wing: 1, drone: 1, horn: 2, ribbon:1,auger:2,spore:1,wisp:1,queen: silkQueenHealth()}[kind];
+    const x = (j - (count - 1) / 2) * (count > 1 ? 220 / (count - 1) : 0);
+    const region=kind==='queen'&&road&&road.mode!=='hunt'?road.id:null;
+    s.enemies.push({kind, region, slot:j,hp, x, y: 0, base: x, phase: wave + j * 0.6,
+      z: 5 + (roadPatrols.includes(kind)?j*.46:(j%4)*.38), age: 0, side, hit: 0, fire: kind === 'queen' ? 0 : 1 + j * 0.22});
+  }
+}
+function silkBurst(s, obj, color) {
+  const scale = 1 / (1 + obj.z);
+  const boss = obj.kind === 'queen';
+  s.shake = Math.max(s.shake || 0, boss ? 9 : 2.8);
+  (s.flashes ??= []).push({x: obj.x * scale, y: obj.y * scale, age: 0, size: (boss ? 76 : 38) * scale});
+  for (let j = 0; j < (boss ? 90 : 34); j++) {
+    const angle = j * 2.4, speed = (35 + Math.random() * 150) * scale;
+    s.sparks.push({x: obj.x * scale, y: obj.y * scale, vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed, life: 0.25 + Math.random() * 0.38, size: j % 4 === 0 ? 4 : 2, color: j % 3 ? color : '#fffad6'});
+  }
+}
+function silkPulse() {
+  if (!sound || fxAudio?.state !== 'running') return;
+  const t = fxAudio.currentTime;
+  const note = fxAudio.createOscillator(), envelope = fxAudio.createGain();
+  note.type = 'triangle';
+  note.frequency.setValueAtTime(810, t);
+  note.frequency.exponentialRampToValueAtTime(172, t + .082);
+  envelope.gain.setValueAtTime(.034, t);
+  envelope.gain.exponentialRampToValueAtTime(.0001, t + .09);
+  note.connect(envelope).connect(soundOutput(fxAudio));
+  note.start(t);
+  note.stop(t + .1);
+}
+function silkDamage(s) {
+  if (s.shield > 0 || s.respawning || s.end) return;
+  if(s.veil){
+    s.veil=false;
+    s.shield=1.2;
+    s.safe=true;
+    silkBurst(s,{x:s.x,y:s.y,z:0},'#81fff6');
+    rearActionSound('rearLatch',.45);
+    return;
+  }
+  s.lives--;
+  s.shield = 1.3; s.safe=false;
+  silkBurst(s, {x: s.x, y: s.y, z: 0}, '#ff3850');
+  s.shake = 8;
+  rearActionSound('rearPlayerHit', 0.76);
+  navigator.vibrate?.(65);
+  if (!s.lives) s.end = 'CHUTE';
+  else s.respawning = true;
+}
+function silkMoveSparks(s, dt) {
+  s.sparks = s.sparks.filter(p => {
+    p.x += dt * p.vx;
+    p.y += dt * p.vy;
+    p.vy += dt * (p.shard ? 330 : 120);
+    return (p.life -= dt) > 0;
+  });
+}
+
+function silkRing(s, i) {
+  const point = i ? s.trail[i - 1] : s;
+  const a = i / 10;
+  return {
+    x: point.x + Math.sin(s.time * 12 - i * .68) * a * 5,
+    y: point.y * (1 - a) + 104 * a,
+  };
+}
+
+function silkBreakup(s, dt) {
+  s.fall = (s.fall || 0) + dt;
+  s.shield = Math.max(0, s.shield - dt);
+  s.broken ??= 0;
+  while (s.broken <= 10 && s.fall >= s.broken * .046) {
+    const i = s.broken++;
+    const ring = silkRing(s, i);
+    silkBurst(s, {...ring, z: 0}, '#ff9038');
+    if (i % 3 === 0) rearActionSound('rearImpact', i ? .34 : .7);
+    for (let j = 0; j < 52; j++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 45 + Math.random() * 175;
+      s.sparks.push({...ring, shard: true, vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 95, size: 1 + Math.random() * 4,
+        life: .65 + Math.random() * .75, color: ['#18515d','#ffac49','#322038'][j % 3]});
+    }
+  }
+  silkMoveSparks(s, dt);
+  if (s.respawning && s.fall >= 1.1) {
+    s.respawning = false;
+    s.fall = s.broken = 0;
+    s.safe = true;
+    s.shield = s.armor ? 4 : 2;
+    s.bolts = s.bolts.filter(b => b.speed >= 0 || b.z > .6);
+    silkBurst(s, {x:s.x, y:s.y, z:0}, '#81fff6');
+    rearActionSound('rearLatch', .45);
+    return;
+  }
+  if (s.fall >= 1.8) {
+    if (net.hollows?.trip) return hollowRetreat();
+    net.silk = null;
+    silkStart();
+    write();
+  }
+}
+
+const silkSprintStart = 28.6;
+const silkSprintSpeed = 1.15;
+const silkSprintDuration = 12 / silkSprintSpeed;
+function silkLastWave() {
+  const trip = net.hollows?.trip;
+  return trip?.mode==='siege'?9:trip ? 5 + trip.id : 20;
+}
+function silkQueenHealth() {
+  const trip = net.hollows?.trip;
+  return trip?.mode==='hunt'?30:trip?.mode==='siege'?22:trip ? 10 + trip.id * 3 : 48;
+}
+function silkBossTime() {
+  return silkLastWave() * 2.8 + .6 + (net.hollows?.trip ? 0 : silkSprintDuration);
+}
+
+function silkSprint(s, elapsed, dt) {
+  if (!s.gates) {
+    s.enemies.length = 0;
+    s.bolts.length = 0;
+    s.shake = 4;
+    s.gates = [-65, 64, -24, -98, 30, 94, -40, 45].map((center, index) => ({
+      center, half: 45, arrival: (1.8 + index * 1.38) / silkSprintSpeed,
+    }));
+  }
+  for (const gate of s.gates) {
+    const remaining = gate.arrival - elapsed;
+    if (remaining <= 0 && remaining > -dt && Math.abs(s.x - gate.center) > gate.half - 9)
+      silkDamage(s);
+  }
+  s.gates = s.gates.filter(gate => gate.arrival > elapsed);
+  silkMoveSparks(s, dt);
+}
+
+function silkEscaping(s) {
+  return s.end === 'TRAVERSEE' && s.escapeTime < 2.65;
+}
+
+function silkFinale(s, queen) {
+  s.end = 'TRAVERSEE';
+  s.escapeTime = 0;
+  s.shield = 0;
+  s.bonuses = [];
+  const scale = bossScale / (1 + queen.z);
+  for (let i = 0; i < 210; i++) {
+    const angle = i * 2.4;
+    const speed = 45 + Math.random() * 225;
+    const wing = (Math.random() - .5) * 55;
+    s.sparks.push({
+      x: (queen.x / bossScale + wing) * scale,
+      y: (queen.y / bossScale + Math.sin(angle) * 10) * scale,
+      vx: Math.cos(angle) * speed + wing * 2,
+      vy: Math.sin(angle) * speed - 86,
+      shard: true, size: 1 + Math.random() * 7 * scale,
+      life: .65 + Math.random() * 1.15,
+      color: ['#ffb438', '#fff2a1', '#a33236', '#411938'][i % 4],
+    });
+  }
+  rearActionSound('rearImpact', .5, .12);
+  rearActionSound('rearImpact', .36, .29);
+}
+
+function silkStep(s, dt) {
+  s.shake = Math.max(0, (s.shake || 0) - dt * 24);
+  s.flashes = (s.flashes || []).filter(f => (f.age += dt) < .42);
+  if (silkEscaping(s)) {
+    s.escapeTime += dt;
+    silkMoveSparks(s, dt);
+    return;
+  }
+  if (s.respawning || s.end === 'CHUTE') return silkBreakup(s, dt);
+  if (!s.running || s.end) return;
+  const held = (...keys) => Number(keys.some(k => forestKeys.has(k)));
+  const dx = held('arrowright','d') - held('arrowleft','a','q');
+  const dy = held('arrowdown','s') - held('arrowup','w','z');
+  s.aimX = silkClamp(s.aimX + dx * dt * 205, -124, 124);
+  s.aimY = silkClamp(s.aimY + dy * dt * 156, -59, 63);
+  s.x += (s.aimX - s.x) * dt * 15;
+  s.y += (s.aimY - s.y) * dt * 15;
+  let previous = s;
+  for (const point of s.trail) {
+    point.x += (previous.x - point.x) * dt * 20;
+    point.y += (previous.y - point.y) * dt * 20;
+    // Keep the rings joined even on a tap across the entire screen.
+    point.x = silkClamp(point.x, previous.x - 10, previous.x + 10);
+    point.y = silkClamp(point.y, previous.y - 5, previous.y + 5);
+    previous = point;
+  }
+  // Allow steering, but keep the track, projectiles and protection timers frozen.
+  if (s.resumeCountdown > 0) {
+    const digit = Math.ceil(s.resumeCountdown);
+    s.resumeCountdown = Math.max(0, s.resumeCountdown - dt);
+    if (Math.ceil(s.resumeCountdown) < digit) trailCountdownBeep(s.resumeCountdown === 0);
+    return;
+  }
+  s.time += dt;
+  const road=net.hollows?.trip;
+  if(road){
+    if(road.event===undefined)road.event=trailDraw(net.hollows,road.id);
+    if(road.event && !road.event.announced && s.time >= Math.max(silkBossTime()/2, road.event.at-1.6)){
+      road.event.announced=s.time;
+      trailCue();
+    }
+    if(road.event&&s.time>=road.event.at){
+      const event=road.event;
+      road.event=null;
+      return trailStop(net.hollows,event);
+    }
+    if(!s.called&&s.time>1){s.called=true;trailCall();}
+    s.dust=Math.max(0,(s.dust||0)-dt);
+    roadBarrier(s,dt,road);
+    if(s.end)return;
+  }
+  const elapsed = net.hollows?.trip ? -1 : s.time - silkSprintStart;
+  s.shield = Math.max(0, s.shield - dt);
+  if (elapsed >= 0 && elapsed < silkSprintDuration) {
+    silkSprint(s, elapsed, dt);
+    if (!s.lives) forestKeys.clear();
+    return;
+  }
+  s.gates = null;
+  const combatTime = s.time - (elapsed >= silkSprintDuration ? silkSprintDuration : 0);
+  s.triple = Math.max(0, (s.triple || 0) - dt);
+  s.bonuses ??= [];
+  s.nextBonus ??= 7;
+  if (combatTime >= s.nextBonus) {
+    const life = s.lives < silkMaxLives && (s.lastBonus !== 'life' || !s.triple);
+    const weapons=['triple','seeker','rapid','burst'];
+    s.lastBonus=life?'life':road?weapons[((s.drop??0)+road.id)%4]:'triple';
+    s.drop=(s.drop??0)+1;
+    s.bonuses.push({kind: s.lastBonus, x: (Math.random() - .5) * 184,
+      y: -37 + Math.random() * 81, z: 4.6});
+    s.nextBonus += 8;
+  }
+  s.bonuses = s.bonuses.filter(b => {
+    b.z = Math.max(0, b.z - dt * 1.65);
+    b.age = (b.age || 0) + dt;
+    if(s.magnet&&b.z<1.6&&Math.hypot(s.x-b.x,s.y-b.y)<76){
+      const f=1-Math.exp(-7*dt);
+      b.x+=(s.x-b.x)*f;b.y+=(s.y-b.y)*f;
+    }
+    if (b.z < .25 && Math.hypot(s.x - b.x, s.y - b.y) < 23) {
+      if (b.kind === 'life') s.lives = Math.min(silkMaxLives, s.lives + 1);
+      else if(b.kind==='triple')s.triple=s.extended?18:9;
+      else {s.weapon=b.kind;s.power=s.extended?18:9;}
+      rearActionSound('rearLatch', .27);
+      return false;
+    }
+    return b.age < 5.2;
+  });
+  if (s.wave <= silkLastWave() && combatTime >= s.wave * 2.8 + 0.6) silkFormation(s);
+  s.power=Math.max(0,(s.power||0)-dt);
+  if(!s.power)s.weapon=null;
+  s.cooldown -= dt;
+  if (s.cooldown <= 0) {
+    s.cooldown += s.weapon==='rapid' ? .045 : .115;
+    silkPulse();
+    for (const spread of s.triple > 0 ? [-36, 0, 36] : [0]) {
+      s.bolts.push({x: s.x, y: s.y, z: 0, speed: 8, vx: spread, weapon:s.weapon});
+    }
+  }
+  for (const e of s.enemies) {
+    e.age += dt;
+    e.hit -= dt;
+    if(e.kind==='queen'){
+      roadBossStep(s,e,dt);
+      continue;
+    }
+    if (e.retreating) {
+      e.z = Math.min(4.6, e.z + dt * 2.8);
+      if (e.z >= 4.6) e.retreating = false;
+    } else {
+      e.z -= dt * (2 + Math.min(0.8, combatTime / 65));
+      if (e.z <= 0.18) {
+        e.z = 0.18;
+        e.retreating = true;
+        if (Math.hypot(e.x - s.x, e.y - s.y) < 23) silkDamage(s);
+      }
+    }
+    const phase = e.age * 2 + e.phase;
+    e.x = e.base + e.side * 27 * Math.sin(phase);
+    e.y = e.kind === 'horn' ? 55 : 44 * Math.cos(phase * 0.72);
+    if(roadPatrols.includes(e.kind))patrolFlight(s,e,dt);
+    e.fire -= dt;
+    if (e.fire <= 0 && !e.retreating && e.kind === 'drone' && e.z > .75 && e.z < 3.5) {
+      e.fire = .85;
+      s.bolts.push({x:e.x,y:e.y,z:e.z,speed:-e.z/.48,vx:(s.x-e.x)/.48,vy:(s.y-e.y)/.48});
+    }
+  }
+  s.bolts = s.bolts.filter(b => {
+    if (s.end) return false;
+    if (s.respawning) return true;
+    b.z += dt * b.speed;
+    if (b.speed < 0) {
+      b.x += dt * b.vx;
+      b.y += dt * b.vy;
+      if(b.z<=0){
+        if(Math.hypot(b.x-s.x,b.y-s.y)<18) silkDamage(s);
+      }
+      return b.z > 0;
+    }
+    b.x += dt * (b.vx || 0);
+    if(b.weapon==='seeker'){
+      let target=null,dist=Infinity;
+      for(const v of s.enemies){
+        const p=v.arms?bossSocket(v,v.weak):v;
+        const d=Math.hypot(p.x-b.x,p.y-b.y);
+        if(v.hp&&v.z>b.z&&d<dist){target=p;dist=d;}
+      }
+      if(target){
+        const f=Math.min(1,dt*260/Math.max(1,dist));
+        b.x+=(target.x-b.x)*f;b.y+=(target.y-b.y)*f;
+      }
+    }
+    if(s.block&&Math.abs(s.block.z-b.z)<.17&&Math.hypot(s.block.x-b.x,s.block.y-b.y)<31){
+      if(--s.block.hp===0){
+        silkBurst(s,s.block,'#ffb74a');
+        rearActionSound('rearImpact',.35);
+        s.block=null;
+        s.score+=300;
+      }
+      return false;
+    }
+    const e = s.enemies.find(v => v.hp && v.z > 0 && Math.abs(v.z - b.z) < 0.16 &&
+      roadTarget(v,b));
+    if (!e) return b.z < 6;
+    if(roadArmor(s,e,b))return false;
+    if(b.weapon==='burst'){
+      silkBurst(s,b,'#ff7737');
+      for(const v of s.enemies){
+        if(v===e||!v.hp||v.kind==='queen'||Math.abs(v.z-e.z)>.9||Math.hypot(v.x-e.x,v.y-e.y)>64)continue;
+        if(--v.hp===0){silkBurst(s,v,'#ff6624');s.score+=150;}
+      }
+    }
+    e.hit = 0.1;
+    if (--e.hp === 0) {
+      silkBurst(s,e,'#ff9944');
+      s.score += e.kind === 'queen' ? 5000 : 150;
+      rearActionSound('rearImpact', e.kind === 'queen' ? 0.63 : 0.29);
+      if (e.kind === 'queen' && s.lives) silkFinale(s, e);
+    }
+    return false;
+  });
+  if (s.escapeTime === 0) {
+    s.bolts = [];
+    s.enemies = [];
+  } else s.enemies = s.enemies.filter(e => e.hp > 0);
+  silkMoveSparks(s, dt);
+  if (s.end) {
+    forestKeys.clear();
+    if (s.lives) rearVictory('fusil');
+    write();
+  }
 }

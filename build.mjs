@@ -20,7 +20,7 @@ ${license}
     const png = readFileSync(new URL('src/' + file, import.meta.url));
     return start + 'data:image/png;base64,' + png.toString('base64') + end;
   })
-  .replace(/src="(assets\/(?:musique-3d|ambiance-foret|riviere|musique-foreuse)\.mp3)"/g, (_, file) => {
+  .replace(/src="(assets\/(?:musique-3d|ambiance-foret|riviere|musique-foreuse|(?:revers|siege)-[a-z]+)\.mp3)"/g, (_, file) => {
     const mp3 = readFileSync(new URL('src/' + file, import.meta.url));
     return 'src="data:audio/mpeg;base64,' + mp3.toString('base64') + '"';
   })

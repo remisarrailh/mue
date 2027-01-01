@@ -247,7 +247,9 @@ let solvedView = null, solvedViewTime = 0;
 function frame(t) {
   updateCarriedBag();
   fitMineViewIII();
-  updateMineScoreIII(paused || document.hidden || $('gameMenu').open || portraitGate.open);
+  const quiet = paused || document.hidden || $('gameMenu').open || portraitGate.open;
+  updateMineScoreIII(quiet);
+  updateRearMusic(quiet);
   if ($('gameMenu').open || portraitGate.open) {
     if (woodsAudio?.active) breeze(0);
     forestRockRoll(0);

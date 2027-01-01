@@ -71,6 +71,8 @@ function rearSay(s, time = 2) {
 }
 function rearReset(r, keep = false) {
   const secured = r.banked.length;
+  r.cleared ??= {};
+  r.extracted ??= [];
   Object.assign(r, {
     room: 4,
     x: 160,
@@ -78,6 +80,7 @@ function rearReset(r, keep = false) {
     face: 1,
     hp: keep ? r.hp : 5,
     shield: 0,
+    damageFlash: 0,
     carried: [],
     tools: r.savedTools,
     ammo: 0,
@@ -89,15 +92,17 @@ function rearReset(r, keep = false) {
     alarm: 0,
     clock: 0,
     guards: {},
-    wave: 4,
+    nextWave: 0,
+    nextReinforcement: 0.6,
     flash: 0,
     notice: 0,
     step: 0,
+    bootDistance: 19,
   });
   rearShots = [];
   rearDust = [];
   // Tools are always reachable. Consumables and weapon positions change each sortie.
-  const loot = ['nails', 'shells', 'med', 'shells', 'ammo', 'nails', 'med', 'ammo'];
+  const loot = ['ammo', 'ammo', 'med', 'ammo', 'ammo', 'ammo', 'med', 'ammo'];
   for (let j = loot.length - 1; j > 0; j--) {
     let k = Math.floor(Math.random() * (j + 1));
     [loot[j], loot[k]] = [loot[k], loot[j]];
@@ -110,8 +115,7 @@ function rearReset(r, keep = false) {
   packStart(r, keep);
   if (secured === 8) {
     restartCrossing(r);
-    clank(330, 1.3);
-    clank(495, 1.6);
+    rearActionSound('rearDoor', 0.42);
   }
 }
 function enterRear() {
@@ -123,7 +127,7 @@ function enterRear() {
   if (r.room == null) rearReset(r);
   rearShots = [];
   rearDust = [];
-  clank(69, 0.8);
+  rearActionSound('rearDoor', 0.36);
   write();
 }
 function leaveRear() {
@@ -133,9 +137,12 @@ function leaveRear() {
   hero = null;
   write();
 }
+const rearRackTarget = { x: 250, y: 116, k: 'rack' };
 function rearTargets(r) {
   if (r.room === 4) {
     const list = [{ x: 246, y: 68, k: 'exit' }];
+    if (r.banked.length >= 4 && r.banked.length < 8)
+      list.push(rearRackTarget);
     if (r.banked.length < 8) list.push({ x: 71, y: 112, k: 'kit' });
     if (r.carried.length || r.tools & ~r.savedTools || r.away) list.push({ x: 160, y: 105, k: 'save' });
     return list;
@@ -155,6 +162,7 @@ function rearNearby(r) {
 }
 function rearLabel(r, a) {
   if (a.k === 'eye') return packLabel(r, a) || 'Libérer · ' + rearTools[a.tool];
+  if (a.k === 'rack') return r.rack ? 'Prendre · ' + packNames[r.rack.kind] : 'Support vide';
   if (a.k === 'save') return r.carried.length ? 'Maintenir · déposer' : 'Maintenir · sécuriser';
   if (a.k === 'exit') return r.carried.length ? 'Dépose les yeux au centre' : 'Maintenir · mine';
   return a.k === 'kit' ? 'Fouiller la caisse' : 'Fouiller';
@@ -171,7 +179,7 @@ function rearUse(r, a, dt) {
   }
   const old = r.search;
   r.search += dt / (a.k === 'save' ? 0.78 : 0.46);
-  if (Math.floor(old * 5) !== Math.floor(r.search * 5)) clank(178 + 80 * r.search, 0.06);
+  if (Math.floor(old * 5) !== Math.floor(r.search * 5)) rearActionSound('rearTick', 0.17);
   if (r.search < 1) return;
   r.search = 0;
   if (a.k === 'exit') {
@@ -185,15 +193,14 @@ function rearUse(r, a, dt) {
     r.pack = r.pack.map((v) => (v?.kind === 'eye' ? null : v));
     rearReset(r, true);
     r.away = false;
-    if (r.banked.length < 8)
-      rearSay(n ? 'Extraction · ' + r.banked.length + ' / 8' : 'Réserves renouvelées');
-    clank(440, 0.6);
-    clank(660, 0.7);
+    if (r.banked.length >= 4 && r.banked.length - n < 4) {
+      closeStation();
+      r.reveal = 3.2;
+    } else if (r.banked.length < 8)
+      rearSay(n ? 'Extraction · ' + r.banked.length + ' / 8' : 'Retour au refuge');
+    if (n) rearVictory(r.reveal > 0 ? 'fusil' : 'oeil');
   }
   write();
-}
-function refugeLocked(r) {
-  return r.banked.length < 8 && !r.carried.length;
 }
 function rearSiren() {
   if (!sound || !window.AudioContext) return;
@@ -215,63 +222,98 @@ function rearSiren() {
   o.start(t);
   o.stop(t + 0.46);
 }
-function rearSpawn(r, reinforcement = false) {
-  const mob = (r.guards[r.room] ??= []);
-  if (mob.length >= (r.carried.length === 2 ? 18 : 14) || r.banked.length === 8) return;
-  const spots = reinforcement
-    ? [
-        [14, 61],
-        [14, 158],
-        [306, 68],
-        [306, 166],
-        [75, 55],
-        [146, 55],
-        [233, 55],
-        [86, 174],
-        [174, 174],
-        [252, 174],
-      ]
-    : [
-        [46, 76],
-        [270, 151],
-        [249, 76],
-        [57, 159],
-        [168, 80],
-        [111, 160],
-        [209, 157],
-        [119, 70],
-        [197, 66],
-        [154, 133],
-      ];
-  const [x, y] =
-    spots
-      .filter(
-        ([x, y]) => rearDist(r, { x, y }) > (reinforcement ? 66 : 87) && !rearWall(r.room, x, y, 6),
-      )
-      .sort(
-        ([x, y], [u, v]) =>
-          mob.filter((e) => rearDist(e, { x, y }) < 24).length -
-          mob.filter((e) => rearDist(e, { x: u, y: v }) < 24).length,
-      )[0] || spots[0];
-  const flying = !reinforcement && mob.length === 1;
-  mob.push({ x, y, hp: flying ? 3 : 2, flying, wait: reinforcement ? 0.23 : 1.15, wind: 0, hit: 0 });
+// Each organ has its own guardian and firing pattern.
+const rearWaveCount = 5;
+const rearBosses = [
+  { name: 'Le Compresseur', angles: [-0.12, 0, 0.12], speed: 144, delay: 1.15 },
+  { name: 'La Cuve', angles: [-0.6, -0.3, 0, 0.3, 0.6], speed: 68, delay: 0.85 },
+  { name: 'Le Cyclone', angles: [0, 1, 2, 3, 4, 5], speed: 94, delay: 0.55 },
+  { name: 'Le Ventricule', angles: [0, 1.57, 3.14, 4.71], speed: 110, delay: 0.38 },
+  { name: 'Le Fondeur', angles: [-0.32, 0.32], speed: 128, delay: 0.48 },
+  { name: 'La Herse', angles: [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54], speed: 88, delay: 1.35 },
+  { name: 'Le Viseur', angles: [0], speed: 225, delay: 0.32 },
+  { name: 'La Griffe', angles: [-0.7, -0.2, 0.2, 0.7], speed: 122, delay: 0.65 },
+];
+function rearCleared(r) {
+  const id = reverseRooms[r.room][1];
+  if (r.banked.includes(id) || r.carried.includes(id) || r.extracted?.includes(id)) return rearWaveCount;
+  return Math.min(rearWaveCount, r.cleared?.[r.room] || 0);
+}
+function rearAttackAngles(e, id) {
+  if (e.boss) return rearBosses[id].angles;
+  return e.kind === 'fork' ? [-0.19, 0.19] : [0];
+}
+function startRearWave(r, reinforcement = false) {
+  const wave = rearCleared(r) + 1;
+  if (r.room === 4) return;
+  const mob = r.guards[r.room] ??= [];
+  if (!reinforcement && (wave > rearWaveCount || mob.some(e => !e.reinforcement))) return;
+  const eyes = r.banked.length;
+  const escalation = (eyes >= 2 ? 1 : 0) + (eyes >= 4 ? 2 : 0) + (eyes >= 6 ? 1 : 0);
+  const spots = [[14,61],[14,158],[306,68],[306,166],[75,55],[146,55],[233,55],
+    [86,174],[174,174],[252,174],[46,76],[270,151],[249,76],[168,80],[111,160],[209,157]]
+    .filter(([x,y]) => rearDist(r,{x,y}) > 70 && !rearWall(r.room,x,y,6));
+  const baseCount = wave === rearWaveCount ? 4 : 2 + Math.floor(wave * 0.7);
+  const count = reinforcement
+    ? Math.max(0, Math.min((r.carried.length === 2 ? 5 : 3) + escalation, 12 + escalation - mob.length, spots.length))
+    : Math.min(baseCount + escalation, spots.length);
+  const types = ['ram', 'fork', 'crusher'];
+  const first = Math.floor(Math.random() * types.length);
+  for (let j = 0; j < count; j++) {
+    const [x,y] = spots.splice(Math.floor(Math.random() * spots.length), 1)[0];
+    const boss = !reinforcement && wave === rearWaveCount && j === 0;
+    const special = !boss && (reinforcement || wave >= 2) && (j % 2 === 0 || eyes >= 4 && j % 3 === 1);
+    const kind = special ? types[(first + j) % types.length] : 'parasite';
+    const flying = boss || kind === 'fork' || (kind === 'parasite' && j % 3 === 1 && wave >= 2);
+    const hp = boss ? 20 + 2 * eyes + (eyes >= 4 ? 4 : 0) : kind === 'crusher' ? 5 : flying ? 3 : 2;
+    const pressure = 1 + eyes * 0.035 + (eyes >= 4 ? 0.15 : 0);
+    mob.push({ x, y, hp, maxHp: hp, pressure, flying, boss, kind, reinforcement, wait: 0.6 + j * 0.09, wind: 0, hit: 0 });
+    rearBurst(x, y, reverseRooms[r.room][3], 5);
+  }
+  if (count) rearActionSound('rearSpit', 0.16);
+}
+function finishRearWave(r) {
+  const cleared = rearCleared(r) + 1;
+  r.cleared[r.room] = cleared;
+  r.nextWave = 2.6;
+  // Leave enough rounds for the guardian and its escort, including armoured variants.
+  const eyes = r.banked.length;
+  const extraStock = 2 * eyes + (eyes >= 4 ? 8 : 0);
+  const target = (cleared === rearWaveCount - 1 ? 40 : 14 + 2 * cleared) + extraStock;
+  const extra = Math.max(0, target - r.ammo - reserves(r));
+  if (extra && r.bag) {
+    const slot = r.pack.find(v => v?.kind === 'ammo');
+    if (slot) slot.n += extra;
+    else if (r.pack.includes(null)) r.pack[r.pack.indexOf(null)] = item('ammo', extra);
+    else {
+      const gun = equipped(r);
+      if (gun) {
+        gun.n = magazineSize(r);
+        packSync(r);
+      }
+    }
+  }
+  if (cleared === rearWaveCount) {
+    rearActionSound('rearLatch', 0.42);
+    rearBurst(...socketsIV[reverseRooms[r.room][1]], '#72efcd', 25);
+  }
+  write();
 }
 function rearMoveRoom(r, dir) {
   const i = rearExits(r.room)[dir];
   if (i < 0) return;
   const leaving = r.room === 4;
-  if ((i === 4 && refugeLocked(r)) || (leaving && !r.bag && r.banked.length < 8)) {
+  if (leaving && (r.starterDoorsLocked || !r.bag) && r.banked.length < 8) {
     if (!r.notice) {
-      rearSay(leaving ? 'Équipe le sac avant de sortir' : 'Abri verrouillé · œil requis', 1);
-      clank(74, 0.25);
+      rearSay('Récupère le matériel dans le coffre', 1.5);
+      rearActionSound('rearDenied', 0.32);
     }
     return;
   }
-  if (leaving && refugeLocked(r)) {
-    clank(52, 0.75);
-    rearSay('Abri verrouillé · œil requis', 1.8);
-  }
+  closeStation();
   r.clock = 0;
+  r.warned = false;
+  r.trapActive = false;
   r.mark = null;
   r.room = i;
   if (dir % 2) r.x = dir === 1 ? 15 : 305;
@@ -282,15 +324,12 @@ function rearMoveRoom(r, dir) {
   rearDust = [];
   if (i === 4) {
     rearSay(r.carried.length ? 'Maintiens au centre pour extraire' : 'Refuge', 1.8);
-    clank(328, 0.32);
+    rearActionSound('rearDoor', 0.34);
   } else {
     r.away = true;
-    if (!r.guards[i] && !r.banked.includes(reverseRooms[i][1])) {
-      const count = i % 2 === 0 ? 5 : 4;
-      for (let j = 0; j < count; j++) rearSpawn(r);
-    }
-    if (r.alarm) r.wave = Math.min(r.wave, 0.32);
-    clank(82, 0.28);
+    r.nextWave = 0;
+    startRearWave(r);
+    rearActionSound('rearDoor', 0.26);
   }
   write();
 }
@@ -307,6 +346,22 @@ function rearBurst(x, y, color, n) {
       life: 0.12 + Math.random() * 0.22,
     });
   }
+}
+function rearShotSound(gun) {
+  const audio = fxAudio;
+  if (!sound || audio?.state !== 'running') return;
+  const nailer = gun === 1;
+  const rate = (nailer ? 1.02 : 0.94) + Math.random() * 0.06;
+  workshopVoice(soundOutput(audio), nailer ? 'rearRifle' : 'rearShotgun', rate, nailer ? 0.42 : 0.63);
+  if (!nailer) {
+    rearActionSound('rearPump', 0.56, 0.17);
+    rearActionSound('rearPump', 0.48, 0.30);
+  }
+}
+function rearActionSound(sample, level, delay = 0) {
+  const audio = fxAudio;
+  if (!sound || audio?.state !== 'running') return;
+  workshopVoice(soundOutput(audio), sample, 0.96 + Math.random() * 0.08, level, false, audio.currentTime + delay);
 }
 function rearFire(r, mob) {
   const aim = [...rearTouches.values()].find((a) => a.k === 'aim');
@@ -333,10 +388,14 @@ function rearFire(r, mob) {
   r.face = Math.cos(a) < 0 ? -1 : 1;
   const gun = r.gun;
   r.cool = gun === 1 ? 0.17 : 0.49;
-  r.flash = 0.1;
+  r.shotGun = gun;
+  r.flash = gun === 2 ? 0.24 : 0.13;
   equipped(r).n--;
   r.ammo--;
-  if (!r.ammo) rearSay(showPads ? 'Vide · touche CHARGE' : 'Vide · R pour recharger');
+  if (!r.ammo) {
+    rearSay(showPads ? 'Vide · touche CHARGE' : 'Vide · R pour recharger');
+    rearActionSound('rearReloadCall', 0.62, 0.16);
+  }
   for (const spread of gun === 2 ? [-0.24, -0.12, 0, 0.12, 0.24] : [0]) {
     rearShots.push({
       x: r.x,
@@ -347,7 +406,7 @@ function rearFire(r, mob) {
       damage: 1,
     });
   }
-  clank(gun === 1 ? 232 : 84, gun === 2 ? 0.25 : 0.11);
+  rearShotSound(gun);
 }
 function rearFight(r, dt) {
   const mob = r.guards[r.room] || [];
@@ -358,43 +417,90 @@ function rearFight(r, dt) {
       rearSiren();
       r.siren = r.carried.length === 2 ? 0.55 : 0.8;
     }
-    r.wave -= dt;
-    if (r.wave <= 0) {
-      const double = r.carried.length === 2;
-      const count = double ? 6 : 4;
-      for (let j = 0; j < count; j++) rearSpawn(r, true);
-      r.wave = double ? 1.15 : 1.65;
-      clank(110, 0.12);
+  }
+  if (r.alarm && r.room !== 4) {
+    r.nextReinforcement = (r.nextReinforcement ?? 0.6) - dt;
+    if (r.nextReinforcement <= 0) {
+      startRearWave(r, true);
+      const interval = r.carried.length === 2 ? 1.4 : 2.1;
+      r.nextReinforcement = interval / (1 + r.banked.length * 0.05 + (r.banked.length >= 4 ? 0.2 : 0));
     }
   }
+  const stage = rearCleared(r);
+  if (mob.length && r.gun && !r.ammo && !reserves(r) && !station) {
+    r.resupply = (r.resupply ?? 2.5) - dt;
+    if (r.resupply <= 0) {
+      const slot = r.pack.indexOf(null);
+      if (slot >= 0) r.pack[slot] = item('ammo', 6);
+      else {
+        equipped(r).n = 6;
+        packSync(r);
+      }
+      rearActionSound('rearAmmo', 0.32);
+      r.resupply = 2.5;
+    }
+  } else r.resupply = 2.5;
+  if (!mob.some(e => !e.reinforcement) && r.room !== 4 && stage < rearWaveCount) {
+    r.nextWave = (r.nextWave || 0) - dt;
+    if (r.nextWave <= 0) startRearWave(r);
+  }
+  const boss = rearBosses[reverseRooms[r.room][1]];
   for (const e of mob) {
     if (e.hp <= 0) continue;
     e.wait -= dt;
     e.hit -= dt;
     const d = rearDist(r, e),
       a = Math.atan2(r.y - e.y, r.x - e.x);
+    const ram = e.kind === 'ram', crusher = e.kind === 'crusher';
+    const pressure = e.pressure ?? 1;
+    if (e.dash > 0) {
+      const x = e.x + Math.cos(e.a) * 220 * pressure * dt;
+      const y = e.y + Math.sin(e.a) * 220 * pressure * dt;
+      e.dash -= dt;
+      if (x < 7 || x > 313 || y < 51 || y > 177 || rearWall(r.room, x, y, 4)) e.dash = 0;
+      else {
+        e.x = x;
+        e.y = y;
+        if (d < 13) {
+          rearHurt(r);
+          e.dash = 0;
+        }
+      }
+      if (e.dash <= 0) e.wait = 0.85;
+      continue;
+    }
     if (e.wait > 0) continue;
     if (e.wind > 0) {
       e.wind -= dt;
       if (e.wind <= 0) {
+        if (ram) {
+          e.dash = 0.48;
+          rearActionSound('rearScrape', 0.32);
+          continue;
+        }
         if (e.flying) {
-          rearShots.push({
-            x: e.x,
-            y: e.y,
-            vx: Math.cos(e.a) * 99,
-            vy: Math.sin(e.a) * 99,
-            life: 2.4,
-            bad: true,
-          });
-          clank(355, 0.16);
+          const speed = e.boss ? boss.speed : 88 + stage * 4;
+          for (const offset of rearAttackAngles(e, reverseRooms[r.room][1])) {
+            rearShots.push({
+              x: e.x, y: e.y,
+              vx: Math.cos(e.a + offset) * speed * pressure,
+              vy: Math.sin(e.a + offset) * speed * pressure,
+              life: 3, bad: true,
+            });
+          }
+          rearActionSound('rearSpit', 0.22);
+        } else if (crusher) {
+          rearBurst(e.x, e.y, '#ffb856', 18);
+          rearActionSound('rearImpact', 0.38);
+          if (d < 39 && rearSight(r.room, e, r)) rearHurt(r);
         } else if (d < 24) rearHurt(r);
-        e.wait = e.flying ? 1.28 : 0.68;
+        e.wait = (e.boss ? boss.delay : e.flying ? 1.45 - stage * 0.06 : 0.68) / pressure;
       }
-    } else if (d < (e.flying ? 158 : 14) && rearSight(r.room, e, r)) {
+    } else if (d < (ram ? 98 : crusher ? 28 : e.flying ? 158 : 14) && rearSight(r.room, e, r)) {
       e.a = a;
-      e.wind = e.flying ? 0.67 : 0.36;
+      e.wind = crusher ? 0.78 : ram ? 0.55 : e.flying ? 0.67 : 0.36;
     } else {
-      const v = dt * driveSpeed(e, dt) * (e.flying ? 30 : 37 + 17 * r.carried.length);
+      const v = dt * driveSpeed(e, dt) * pressure * (crusher ? 23 : e.flying ? 28 + stage : 31 + 2 * stage + 6 * r.carried.length);
       // Parasites crawl over the machinery, while its ribs stop projectiles.
       e.x += Math.cos(a) * v;
       e.y += Math.sin(a) * v;
@@ -412,18 +518,22 @@ function rearFight(r, dt) {
         return false;
       }
     } else {
-      const e = mob.find((e) => e.hp > 0 && rearDist(e, b) < 10);
+      const e = mob.find((e) => e.hp > 0 && rearDist(e, b) < (e.boss ? 15 : 10));
       if (e) {
         e.hp -= b.damage;
         e.hit = 0.09;
         rearBurst(e.x, e.y - 5, '#ffad50', e.hp <= 0 ? 12 : 4);
-        if (e.hp <= 0) clank(60, 0.23);
+        rearActionSound('rearImpact', e.hp <= 0 ? 0.32 : 0.14);
         return false;
       }
     }
     return true;
   });
-  if (r.room !== 4 && mob.some((e) => e.hp <= 0)) r.guards[r.room] = mob.filter((e) => e.hp > 0);
+  if (r.room !== 4 && mob.some(e => e.hp <= 0)) {
+    r.guards[r.room] = mob.filter(e => e.hp > 0);
+    if (!r.down && mob.some(e => !e.reinforcement) &&
+        r.guards[r.room].every(e => e.reinforcement)) finishRearWave(r);
+  }
   rearDust = rearDust.filter((p) => {
     p.life -= dt;
     p.x += p.vx * dt;
@@ -435,10 +545,11 @@ function rearHurt(r) {
   if (r.down || r.shield > 0) return;
   if (station) closeStation();
   r.shield = 1;
+  r.damageFlash = 0.42;
   r.hp--;
   r.search = 0;
   rearBurst(r.x, r.y - 8, '#ff5238', 8);
-  clank(46, 0.45);
+  rearActionSound('rearPlayerHit', 0.68);
   if (!r.hp) {
     r.down = 1;
     r.deaths = (r.deaths ?? 0) + 1;
@@ -452,20 +563,56 @@ function rearHeld(k) {
   return forestKeys.has(k) || [...rearTouches.values()].some((a) => a.k === k);
 }
 function newRearLife(r) {
-  if (!r.down || r.down > 0.1) return;
   closeStation();
+  r.cleared = {};
   rearReset(r);
   r.away = false;
-  rearSay('Enveloppe n° ' + ((r.deaths ?? 1) + 1), 2);
+  r.fadeIn = 0.8;
   write();
 }
 function rearStep(dt) {
   const r = net.rear;
-  if (r.down) {
-    r.down = Math.max(0.1, r.down - dt);
+  if (r.room === 4 && r.starterDoorsLocked && !r.boxes.kit.slots.some(v => v?.starter)) {
+    r.starterDoorsLocked = false;
+    r.doorOpening = 2.4;
+    closeStation();
+    rearActionSound('rearDoor', 0.62, 0.28);
+    rearActionSound('rearLatch', 0.48, 1.42);
+    write();
+  }
+  if (r.doorOpening > 0) {
+    r.doorOpening = Math.max(0, r.doorOpening - dt);
+    if (!r.doorOpening) write();
     return;
   }
+  if (r.reveal > 0) {
+    const before = r.reveal;
+    r.reveal = Math.max(0, before - dt);
+    if (before > 2.45 && r.reveal <= 2.45) rearActionSound('rearDoor', 0.44);
+    if (before > 1.4 && r.reveal <= 1.4) rearActionSound('rearPump', 0.55);
+    if (!r.reveal) write();
+    return;
+  }
+  if (r.down) {
+    r.down -= dt;
+    if (r.down <= 0) newRearLife(r);
+    return;
+  }
+  if (r.fadeIn > 0) {
+    r.fadeIn = Math.max(0, r.fadeIn - dt);
+    return;
+  }
+  r.damageFlash = Math.max(0, (r.damageFlash || 0) - dt);
   for (const k of ['notice', 'shield', 'flash', 'cool']) r[k] = Math.max(0, r[k] - dt);
+  if (r.hp <= 2 && r.room !== 4) {
+    if (r.lastWarningHealth !== r.hp) r.healthWarning = 0;
+    r.healthWarning = (r.healthWarning ?? 0) - dt;
+    if (r.healthWarning <= 0) {
+      rearActionSound('rearDenied', r.hp === 1 ? 0.38 : 0.26);
+      r.healthWarning = r.hp === 1 ? 0.72 : 1.65;
+    }
+  }
+  r.lastWarningHealth = r.room === 4 ? null : r.hp;
   if (station) {
     stationStep(r, dt);
     dt *= 0.25;
@@ -476,7 +623,7 @@ function rearStep(dt) {
   let dy = Number(rearHeld('down')) - Number(rearHeld('up')) + (stick ? stick.y : 0);
   const len = Math.hypot(dx, dy);
   if (len > 0.15) {
-    r.step += dt * 13;
+    const oldX = r.x, oldY = r.y, oldRoom = r.room;
     if (Math.abs(dx) > 0.15) r.face = dx < 0 ? -1 : 1;
     const v = (dt * driveSpeed(r, dt) * (100 - r.carried.length * 8)) / Math.max(1, len);
     const x = r.x + dx * v,
@@ -487,23 +634,29 @@ function rearStep(dt) {
     else if (Math.abs(r.y - 115) < 24 && (r.x < 7 || r.x > 313)) rearMoveRoom(r, r.x < 7 ? 3 : 1);
     r.x = Math.max(7, Math.min(313, r.x));
     r.y = Math.max(51, Math.min(177, r.y));
+    const distance = oldRoom === r.room ? Math.hypot(r.x - oldX, r.y - oldY) : 0;
+    if (distance > 0) {
+      r.step += dt * 13;
+      r.bootDistance = (r.bootDistance ?? 19) + distance;
+      if (r.bootDistance >= 25) {
+        r.bootDistance -= 25;
+        rearActionSound('rearBoot', 0.19);
+      }
+    }
   }
   if (!station) rearUse(r, rearNearby(r), dt);
   if (behind()) driveStep(r, dt);
-  if (behind()) rearFight(r, dt);
+  if (behind() && !r.down && !r.reveal) rearFight(r, dt);
 }
 function rearKey(e, down) {
+  if (net.rear.reveal > 0 || net.rear.doorOpening > 0) return true;
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
   if (onSilkRoad()) return silkKey(e, down);
   if (crossing(net.rear)) {
     if (down && !e.repeat && e.code === 'KeyR' && net.rear.crossingTime > 41) restartCrossing(net.rear);
     return true;
   }
-  if (down && net.rear.down) {
-    e.preventDefault();
-    if (e.code === 'Enter' && !e.repeat) newRearLife(net.rear);
-    return true;
-  }
+  if (net.rear.down || net.rear.fadeIn > 0) return true;
   if (stationKey(e, down)) {
     e.preventDefault();
     return true;
@@ -531,6 +684,7 @@ function rearKey(e, down) {
   return true;
 }
 function rearInput(e, x, y) {
+  if (net.rear.reveal > 0 || net.rear.doorOpening > 0) return;
   const id = e.pointerId;
   if (crossing(net.rear)) {
     if ((e.type === 'pointerdown' || e.type === 'pointerup') && sound && fxAudio?.state === 'suspended')
@@ -539,10 +693,7 @@ function rearInput(e, x, y) {
       restartCrossing(net.rear);
     return;
   }
-  if (net.rear.down) {
-    if (e.type === 'pointerdown' && x >= 72 && x <= 248 && y >= 123 && y <= 158) newRearLife(net.rear);
-    return;
-  }
+  if (net.rear.down || net.rear.fadeIn > 0) return;
   if (station) {
     stationPointer(e, x, y);
     return;

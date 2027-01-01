@@ -79,6 +79,41 @@ function drawRear(g, t, preview = false) {
   g.save();
   g.imageSmoothingEnabled = false;
   box(0, 0, 320, 198, ink);
+  // The deck kicks away from the shot, independently of the HUD.
+  const heavy = r.shotGun === 2;
+  const age = (heavy ? 0.24 : 0.13) - r.flash;
+  const kick = !preview && r.flash > 0 ? (r.flash / (heavy ? 0.24 : 0.13)) ** 2 : 0;
+  g.save();
+  const reveal = !preview && base && r.reveal > 0;
+  const opening = !preview && base && r.doorOpening > 0;
+  const doorAge = opening ? 2.4 - r.doorOpening : 0;
+  const elapsed = reveal ? 3.2 - r.reveal : 4;
+  function ease(v) {
+    v = Math.max(0, Math.min(1, v));
+    return v * v * (3 - 2 * v);
+  }
+  const focus = reveal ? ease(elapsed / 0.8) * ease(r.reveal / 0.7) : 0;
+  if (reveal) {
+    g.translate(160, 99);
+    g.scale(1 + focus * 1.65, 1 + focus * 1.65);
+    g.translate(-160 - (rearRackTarget.x - 160) * focus,
+      -99 - (rearRackTarget.y - 6 - 99) * focus);
+  }
+  const doorSlide = opening ? ease((doorAge - 0.32) / 1.06) : r.starterDoorsLocked ? 0 : 1;
+  if (opening) {
+    const force = 5 * Math.sin(Math.PI * doorSlide) + 2 * Math.max(0, 1 - Math.abs(doorAge - 1.42) * 5);
+    g.translate(Math.round(force * Math.sin(t * 109)), Math.round(force * Math.cos(t * 131)));
+  }
+  const hurt = preview ? 0 : (r.damageFlash || 0) / 0.42;
+  if (hurt > 0) {
+    const force = 6 * hurt * hurt;
+    g.translate(Math.round(force * Math.cos(t * 133)), Math.round(force * Math.sin(t * 157)));
+  }
+  if (kick) {
+    const force = kick * (heavy ? 4 : 1.6);
+    g.translate(Math.round(force * (Math.sin(age * 156) - Math.cos(r.angle))),
+      Math.round(force * (Math.cos(age * 124) - Math.sin(r.angle))));
+  }
   // Riveted deck plates, recessed grates and service tracks.
   for (let a = 0; a < 10; a++)
     for (let b = 0; b < 8; b++) {
@@ -220,7 +255,12 @@ function drawRear(g, t, preview = false) {
       for (const side of [-1, 1])
         plate(x + side * (17 + Math.floor(progress * 8)) - 3, y - 5, 7, 12, steel);
       plate(x - 8, y + 12, 17, 15);
-      tool(x, y + 19, lock, r.tools & (1 << lock) ? mint : gold);
+      if (rearCleared(r) < rearWaveCount) {
+        plate(x - 6, y + 14, 13, 10, steel);
+        box(x - 4, y + 11, 9, 5, rim);
+        box(x - 2, y + 12, 5, 3, ink);
+        box(x - 1, y + 17, 3, 5, red);
+      } else tool(x, y + 19, lock, r.tools & (1 << lock) ? mint : gold);
     } else {
       oval(x, y, 14, 12, ink);
       box(x - 6, y + 7, 2, 8, '#8e3438');
@@ -255,8 +295,7 @@ function drawRear(g, t, preview = false) {
       if (to < 0) return;
       const x = [160, 312, 160, 7][j],
         y = [47, 115, 179, 115][j],
-        locked = to === 4 && refugeLocked(r),
-        c = locked ? red : to === 4 ? mint : reverseRooms[to][3];
+        c = to === 4 ? mint : reverseRooms[to][3];
       if (j % 2) {
         box(x - 8, y - 22, 17, 44, '#141520');
         for (let v of [-1, 1]) {
@@ -270,15 +309,24 @@ function drawRear(g, t, preview = false) {
           box(x + u * 20, j === 0 ? 27 : 177, 2, 18, c);
         }
       }
-      if (locked) {
-        const cy = j === 2 ? 176 : y;
-        for (let k = -2; k <= 2; k++) {
-          if (j % 2) plate(x - 7, cy + k * 8 - 4, 15, 8, steel, rim);
-          else plate(x + k * 8 - 4, cy - 7, 8, 15, steel, rim);
+      if (base && doorSlide < 1) {
+        const offset = Math.round(23 * doorSlide);
+        g.save();
+        g.beginPath();
+        g.rect(x - (j % 2 ? 8 : 22), y - (j % 2 ? 22 : 9), j % 2 ? 17 : 44, j % 2 ? 44 : 18);
+        g.clip();
+        for (const sign of [-1, 1]) {
+          if (j % 2) {
+            const edge = y + sign * offset - (sign < 0 ? 22 : 0);
+            plate(x - 8, edge, 17, 22, steel, rim);
+            box(x - 5, edge + 8, 11, 3, red);
+          } else {
+            const edge = x + sign * offset - (sign < 0 ? 22 : 0);
+            plate(edge, y - 9, 22, 18, steel, rim);
+            box(edge + 8, y - 5, 3, 11, red);
+          }
         }
-        plate(x - 8, cy - 8, 17, 17, ink, red);
-        eye(x, cy, 6, red);
-        line(x - 6, cy + 6, x + 6, cy - 6, 2, red);
+        g.restore();
       } else arrow(x, y, j, c);
       glow(x, y, 18, c);
       if (base)
@@ -290,7 +338,7 @@ function drawRear(g, t, preview = false) {
           7,
         );
       else if (to === 4)
-        label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, locked ? 'FERMÉ' : 'ABRI', c, 7);
+        label(j === 1 ? 294 : j === 3 ? 26 : x, j === 0 ? 32 : y - 9, 'ABRI', c, 7);
     });
   drawCover(r, art);
   // Use a soft pool of light around the explorer and drifting sparks.
@@ -307,6 +355,41 @@ function drawRear(g, t, preview = false) {
   const targets = rearTargets(r),
     near = rearNearby(r);
   for (const a of targets) {
+    if (a.k === 'rack') {
+      const open = ease((elapsed - 0.72) / 0.68);
+      const rise = ease((elapsed - 1.35) / 0.54);
+      g.save();
+      g.translate(a.x, a.y);
+      g.globalAlpha *= ease(elapsed / 0.52);
+      plate(-26, -10, 52, 17, ink, rim);
+      glow(0, -3, 35, gold);
+      for (const side of [-1, 1]) {
+        const edge = side * Math.round(21 * open);
+        plate(edge + (side < 0 ? -23 : 0), -9, 23, 15, steel);
+        for (let j = 0; j < 4; j++) box(edge + side * (4 + 4*j), -6, 2, 8, dark);
+        box(edge + side * 2, -7, 1, 10, gold);
+      }
+      if (rise && r.rack) {
+        const pump = r.rack.kind === 'gun';
+        g.translate(0, -3 - 9 * rise + Math.sin(t * 3) * 0.8);
+        g.globalAlpha *= rise;
+        glow(0, 0, 22, pump ? gold : mint);
+        box(-18, -2, 36, 4, ink);
+        box(-18, -1, 11, 5, '#90492e');
+        box(-18, -1, 10, 1, '#ffc17a');
+        box(-8, -3, 11, 6, steel);
+        box(-8, -3, 11, 1, cream);
+        box(3, -2, 15, 1, rim);
+        box(16, -3, 2, 1, red);
+        box(-5, 2, 3, 4, '#633529');
+        if (pump) {
+          box(3, 0, 12, 2, steel);
+          for (let j = 3; j < 12; j += 2) box(j, 0, 1, 3, gold);
+        } else box(0, 1, 4, 7, mint);
+      }
+      g.restore();
+      continue;
+    }
     if (['eye', 'save', 'exit'].includes(a.k)) continue;
     const x = a.x,
       y = a.y;
@@ -329,24 +412,65 @@ function drawRear(g, t, preview = false) {
     const x = e.x,
       y = e.y - (e.flying ? 14 + Math.sin(t * 8) * 2 : 6);
     oval(x, e.y, 9, 3, '#090913aa');
-    if (e.wind > 0 && !e.flying) {
-      const size = Math.round(24 - e.wind * 26);
+    const ram = e.kind === 'ram', crusher = e.kind === 'crusher';
+    if (e.wind > 0 && !e.flying && !ram) {
+      const size = crusher ? 39 : Math.round(24 - e.wind * 26);
       for (let j = 0; j < 32; j++)
         box(
           x + size * Math.cos((j * Math.PI) / 16),
-          y + size * 0.7 * Math.sin((j * Math.PI) / 16),
+          (crusher ? e.y : y) + size * (crusher ? 1 : 0.7) * Math.sin((j * Math.PI) / 16),
           2,
           1,
           red,
         );
     }
-    if (e.wind > 0 && e.flying) {
-      for (let j = 0; j < 200; j += 5) {
-        const u = x + j * Math.cos(e.a),
-          v = e.y + j * Math.sin(e.a);
-        if (rearWall(i, u, v) || v > 178 || v < 49) break;
-        box(u, v - 8, 3, 1, red);
+    if (e.wind > 0 && (e.flying || ram)) {
+      const angles = rearAttackAngles(e, id);
+      for (const offset of angles) {
+        const angle = e.a + offset;
+        for (let j = 0; j < (ram ? 106 : 200); j += 5) {
+          const u = x + j * Math.cos(angle), v = e.y + j * Math.sin(angle);
+          if (rearWall(i, u, v) || v > 178 || v < 49 || u < 4 || u > 316) break;
+          box(u, v - 8, 3, 1, red);
+        }
       }
+    }
+    const shine = e.hit > 0 || e.wind > 0 && Math.sin(t * 32) > 0;
+    if (ram) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(e.wind > 0 || e.dash > 0 ? e.a : Math.atan2(r.y - e.y, r.x - x));
+      for (const side of [-1, 1]) {
+        line(-8, side * 6, 12, side * 3, 4, ink);
+        line(-8, side * 6, 12, side * 3, 2, gold);
+        if (e.dash > 0) line(-22, side * 4, -7, side * 4, 2, '#ff733a');
+      }
+      oval(0, 0, 8, 5, ink);
+      oval(0, 0, 6, 3, shine ? cream : '#cf5822');
+      box(3, -2, 2, 5, cream);
+      g.restore();
+      continue;
+    }
+    if (crusher) {
+      for (const side of [-1, 1]) {
+        const height = e.wind > 0 ? 9 : 0;
+        plate(x + side * 11 - 5, y - 5 - height, 10, 11, steel, gold);
+        box(x + side * 11 - 3, y + 2 - height, 6, 2, '#db773f');
+      }
+      plate(x - 9, y - 11, 18, 19, '#403746', rim);
+      for (let j = 0; j < 3; j++) box(x - 6, y - 9 + j * 3, 12, 2, '#98888b');
+      box(x - 6, y + 1, 12, 3, shine ? cream : gold);
+      continue;
+    }
+    if (e.kind === 'fork') {
+      for (const side of [-1, 1]) {
+        const tip = y - 8 + Math.sin(t * 19) * 4;
+        line(x, y, x + side * 16, tip, 4, '#413454');
+        line(x + side * 16, tip, x + side * 9, y + 5, 2, '#bd93fb');
+        oval(x + side * 5, y, 5, 7, ink);
+        oval(x + side * 5, y, 3, 4, shine ? cream : '#cc82ff');
+      }
+      continue;
     }
     for (let side of [-1, 1]) {
       for (let j = -1; j < 2; j++) {
@@ -355,6 +479,22 @@ function drawRear(g, t, preview = false) {
         line(a, y + j * 5, a + side * 2, y + 4 + j * 5, 1, ink);
       }
       if (e.flying) plate(x + side * 11 - 3, y - 6, 6, 11, '#974d46');
+    }
+    if (e.boss) {
+      const arms = 4 + id;
+      for (let j = 0; j < arms; j++) {
+        const a = t * (id % 2 ? -1 : 1) + j * 2 * Math.PI / arms;
+        const u = x + Math.cos(a) * 18, v = y + Math.sin(a) * 13;
+        line(x, y, u, v, 4, ink);
+        line(x, y, u, v, 2, tint);
+        plate(u - 2, v - 2, 5, 5, steel, tint);
+      }
+      oval(x, y, 14, 11, ink);
+      oval(x, y, 12, 9, e.hit > 0 ? cream : tint);
+      eye(x, y, 8, e.wind > 0 ? cream : red);
+      box(x - 14, y - 20, 28, 4, ink);
+      box(x - 13, y - 19, 26 * e.hp / (e.maxHp ?? 20), 2, red);
+      continue;
     }
     oval(x, y, 8, 7, ink);
     oval(x, y, 6, 5, e.hit > 0 ? cream : '#7b2634');
@@ -368,7 +508,7 @@ function drawRear(g, t, preview = false) {
     eye(x, y, 5, gold);
   }
   oval(r.x, r.y, 9, 3, '#080810bb');
-  if (!r.down && (r.shield < 0.1 || Math.floor(t * 13) % 2)) {
+  if (!r.down && (kick || r.shield < 0.1 || Math.floor(t * 13) % 2)) {
     drawMiner(
       g,
       { x: r.step * 3, ground: true, face: r.face },
@@ -377,16 +517,63 @@ function drawRear(g, t, preview = false) {
       t,
       true,
     );
-    const a = r.flash ? r.angle : r.face === 1 ? 0 : Math.PI;
-    const x = r.x + Math.cos(a) * 12,
-      y = r.y - 9 + Math.sin(a) * 12;
+    const a = kick ? r.angle : r.face === 1 ? 0 : Math.PI;
+    const pump = r.gun === 2;
+    const length = pump ? 23 : 19;
+    const barrel = length - kick * (heavy ? 6 : 3);
+    const lift = kick * (heavy ? 4 : 2);
+    const x = r.x + Math.cos(a) * barrel, y = r.y - 9 + Math.sin(a) * barrel - lift;
     if (r.gun) {
-      line(r.x, r.y - 9, x, y, 4, ink);
-      line(r.x, r.y - 9, x, y, 2, r.gun === 2 ? gold : rim);
+      g.save();
+      g.translate(Math.round(x), Math.round(y));
+      g.rotate(a);
+      g.scale(1, Math.cos(a) < 0 ? -1 : 1);
+      g.translate(-length, 0);
+      // Stock, receiver, barrel and raised front sight.
+      box(-3, -2, 10, 5, ink);
+      box(-2, -1, 7, 3, pump ? '#a55731' : steel);
+      box(-2, -1, 6, 1, pump ? '#ed9957' : rim);
+      box(5, -3, 8, 6, ink);
+      box(6, -2, 6, 4, '#59535a');
+      box(6, -2, 6, 1, cream);
+      box(7, 0, 3, 1, pump ? gold : mint);
+      box(12, -2, length - 12, 4, ink);
+      box(12, -1, length - 13, 1, '#acb1ae');
+      box(length - 3, -3, 2, 1, red);
+      if (pump) {
+        box(12, 1, 9, 2, ink);
+        const slide = 13 - Math.round(3 * Math.max(0, 1 - Math.abs(r.cool - 0.2) / 0.12));
+        box(slide, 0, 6, 3, '#98452b');
+        for (let j = 0; j < 6; j += 2) box(slide + j, 0, 1, 2, gold);
+      } else {
+        box(8, 2, 5, 5, ink);
+        box(9, 2, 3, 4, '#367e79');
+        box(9, 5, 3, 1, mint);
+        box(7, -5, 5, 2, ink);
+        box(8, -4, 3, 1, mint);
+        box(13, 0, 3, 2, rim);
+      }
+      box(3, 1, 4, 4, ink);
+      box(4, 1, 3, 2, cream);
+      box(12, 2, 3, 2, cream);
+      g.restore();
     }
-    if (r.flash) {
-      glow(x, y, 19, gold);
-      box(x - 2, y - 2, 6, 4, cream);
+    const flare = kick && 1 - age / (heavy ? 0.095 : 0.062);
+    if (flare > 0) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(a);
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha *= Math.sqrt(flare);
+      glow(5, 0, heavy ? 56 : 33, '#ff822a');
+      const length = (heavy ? 26 : 16) * (0.45 + flare * 0.55);
+      for (const side of [-1, 1]) {
+        line(1, 0, length * 0.44, side * length * 0.38, 3, '#ff8424');
+        line(3, 0, length * 0.32, side * length * 0.22, 2, cream);
+      }
+      line(0, 0, length, 0, 3, gold);
+      line(1, 0, length * 0.66, 0, heavy ? 6 : 4, cream);
+      g.restore();
     }
   }
   for (const b of rearShots) {
@@ -394,6 +581,20 @@ function drawRear(g, t, preview = false) {
     if (b.bad) glow(b.x, b.y - 8, 11, red);
   }
   for (const p of rearDust) box(p.x, p.y, 2, 2, p.color);
+  g.restore();
+  if (opening) {
+    const bars = 10 * ease(doorAge / 0.26) * ease(r.doorOpening / 0.35);
+    box(0, 0, 320, bars, ink);
+    box(0, 198 - bars, 320, bars, ink);
+    g.restore();
+    return;
+  }
+  if (reveal) {
+    box(0, 0, 320, 16 * focus, ink);
+    box(0, 198 - 16 * focus, 320, 16 * focus, ink);
+    g.restore();
+    return;
+  }
   if (preview) {
     g.restore();
     return { x: r.x, y: r.y - 10 };
@@ -408,17 +609,25 @@ function drawRear(g, t, preview = false) {
   }
   box(0, 0, 320, 15, ink);
   for (let j = 0; j < 5; j++) {
-    box(5 + j * 7, 4, 5, 7, j < r.hp ? red : '#472b35');
+    const lost = hurt > 0 && j === r.hp;
+    box(5 + j * 7, 4, 5, 7, lost ? cream : j < r.hp ? red : '#472b35');
   }
   label(
     44,
     11,
-    r.gun ? (r.gun === 1 ? 'Clous ' : 'Fusil ') + r.ammo + '/6' : 'Sans arme',
+    r.gun ? (r.gun === 1 ? 'Clous ' : 'Fusil ') + r.ammo + '/' + magazineSize(r) : 'Sans arme',
     gold,
     8,
     'left',
   );
   label(151, 11, name, tint, 9);
+  if (!base) {
+    const cleared = rearCleared(r);
+    let title = 'Vague ' + (cleared + 1) + '/' + rearWaveCount;
+    if (cleared === rearWaveCount - 1) title = rearWaveCount + '/' + rearWaveCount + '  ' + rearBosses[id].name;
+    if (cleared === rearWaveCount) title = rearWaveCount + '/' + rearWaveCount;
+    label(160, 25, title, cleared === rearWaveCount ? mint : gold, 8);
+  }
   label(
     214,
     11,
@@ -441,9 +650,7 @@ function drawRear(g, t, preview = false) {
       5,
       5,
       j === 4
-        ? !base && refugeLocked(r)
-          ? red
-          : mint
+        ? mint
         : r.banked.includes(k)
           ? ink
           : r.carried.includes(k)
@@ -452,6 +659,11 @@ function drawRear(g, t, preview = false) {
     );
     if (i === j) box(x + 2, y + 2, 3, 3, cream);
   });
+  if (r.gun && !r.ammo && reserves(r) && !station && !r.down) {
+    const color = Math.sin(t * 11) > 0 ? gold : red;
+    plate(112, 31, 96, 14, ink, color);
+    label(160, 41, showPads ? 'CHARGE' : 'R  RECHARGER', color, 8);
+  }
   if (near && !station && !r.down) {
     const text = (showPads ? 'AGIR · ' : '[E] ') + rearLabel(r, near),
       w = Math.ceil(g.measureText(text).width) + 10;
@@ -505,17 +717,16 @@ function drawRear(g, t, preview = false) {
   box(0, 185, 320, 13, ink);
   if (!r.down) label(160, 195, hint, r.notice ? gold : alarm ? red : cream, 8);
   if (station) drawStation(g, r, t, art);
-  if (r.down) {
-    box(0, 0, 320, 198, '#310910aa');
-    plate(39, 36, 242, 134, ink, '#963e39');
-    label(160, 55, 'ENVELOPPE N° ' + (r.deaths || 1), rim, 9);
-    label(160, 80, 'VOUS ÊTES MORT', red, 18);
-    label(160, 99, 'Sac et butin non déposé perdus', cream, 9);
-    label(160, 114, r.banked.length + ' / 8 yeux à l’abri', mint, 9);
-    if (r.down <= 0.1) {
-      plate(72, 123, 176, 35, '#512729', gold);
-      label(160, 144, showPads ? 'Nouvelle enveloppe' : 'Nouvelle enveloppe · Entrée', cream, 10);
-    }
+  if (hurt > 0) {
+    const edge = g.createRadialGradient(160, 99, 46, 160, 99, 160);
+    edge.addColorStop(0, 'rgba(255,24,16,0)');
+    edge.addColorStop(1, 'rgba(255,24,16,' + (0.85 * hurt) + ')');
+    g.fillStyle = edge;
+    g.fillRect(0, 0, 320, 198);
+  }
+  if (r.down || r.fadeIn > 0) {
+    g.globalAlpha = r.down ? ease((1 - r.down) / 0.75) : ease(r.fadeIn / 0.8);
+    box(0, 0, 320, 198, '#000000');
   }
   g.restore();
   return { x: r.x, y: r.y - 10 };

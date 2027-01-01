@@ -49,10 +49,23 @@ function driveStep(r, dt) {
     r.mark = { x: r.x, y: r.y, cycle: Math.floor(t / 4.7) };
   }
   if (s.warn && !r.warned) {
-    clank(310, 0.15);
+    rearActionSound('rearDenied', 0.19);
     r.warned = true;
   }
   if (!s.warn) r.warned = false;
+  let active = hit;
+  if (id === 1) {
+    active = [94, 125, 155].some((y, j) =>
+      ((r.x - 63 - 94 * j) / 34) ** 2 + ((r.y - y) / 18) ** 2 < 1);
+  }
+  if (id === 2) active = Math.abs(pulse) > 0.75;
+  if (id === 3) active = u > 0.48 && u < 0.95;
+  if (active && !r.trapActive) {
+    const cue = ['rearLatch', 'rearSpit', 'rearDoor', 'rearPlayerHit',
+      'rearSpit', 'rearScrape', 'rearDoor', 'rearExtract'][id];
+    rearActionSound(cue, 0.34);
+  }
+  r.trapActive = active;
   const mob = r.guards[r.room] || [];
   for (const e of [r, ...mob]) {
     const { x, y } = e;
